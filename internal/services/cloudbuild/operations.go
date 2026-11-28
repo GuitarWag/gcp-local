@@ -39,49 +39,72 @@ func operationView(opName string, build map[string]any, done bool) map[string]an
 	return op
 }
 
-// handleGlobalOperation serves GET /v1/operations/{id}. The operation id
-// equals the build id; the build is found by scanning all stored builds.
-func (s *Service) handleGlobalOperation(w http.ResponseWriter, r *http.Request) {
+// lookupBuildOp returns the stored build JSON for an operation id. An
+// empty key scans every stored build for the id (the global route is
+// not location-scoped); a non-empty key is a direct lookup.
+func (s *Service) lookupBuildOp(opName, key string) ([]byte, error) {
+	if key != "" {
+		return s.store.Get(nsBuilds, key)
+	}
+	all, err := s.store.List(nsBuilds, "")
+	if err != nil {
+		return nil, err
+	}
+	want := opName[len("operations/"):]
+	for _, v := range all {
+		var rec map[string]any
+		if json.Unmarshal(v, &rec) != nil {
+			continue
+		}
+		if str(rec["id"]) == want {
+			return v, nil
+		}
+	}
+	return nil, state.ErrNotFound
+}
+
+// HandleOperation serves GET /v1/operations/{id} for Cloud Build. The
+// operation id equals the build id. It returns false when the id is
+// unknown, so the gateway can try the next global-operations handler.
+func (s *Service) HandleOperation(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet {
-		s.writeErr(w, http.StatusNotFound, "not found")
-		return
+		return false
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/v1/operations/")
 	if id == "" || strings.Contains(id, "/") {
-		s.writeErr(w, http.StatusNotFound, "not found")
-		return
+		return false
 	}
-	s.getOperation(w, r, "operations/"+id, "")
+	opName := "operations/" + id
+	data, err := s.lookupBuildOp(opName, "")
+	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return false
+		}
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return true
+	}
+	if data == nil {
+		return false
+	}
+	s.writeOperation(w, opName, data)
+	return true
 }
 
-// getOperation renders the operation view for the build under key. An
-// empty key scans every stored build for the id (the global route is not
-// location-scoped); a non-empty key is a direct lookup.
-func (s *Service) getOperation(w http.ResponseWriter, _ *http.Request, opName, key string) {
-	var data []byte
-	var err error
-	if key == "" {
-		var all map[string][]byte
-		all, err = s.store.List(nsBuilds, "")
-		if err == nil {
-			want := opName[len("operations/"):]
-			for _, v := range all {
-				var rec map[string]any
-				if json.Unmarshal(v, &rec) != nil {
-					continue
-				}
-				if str(rec["id"]) == want {
-					data = v
-					break
-				}
-			}
-			if data == nil {
-				err = state.ErrNotFound
-			}
-		}
-	} else {
-		data, err = s.store.Get(nsBuilds, key)
+// writeOperation renders the stored build as an Operation response.
+func (s *Service) writeOperation(w http.ResponseWriter, opName string, data []byte) {
+	var rec map[string]any
+	if err := json.Unmarshal(data, &rec); err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
+	done := str(rec["status"]) == statusSuccess || str(rec["status"]) == statusCancelled
+	httpresp.JSON(w, http.StatusOK, operationView(opName, rec, done))
+}
+
+// getOperation renders the operation view for the build under key. It
+// serves the regional route and always writes a response.
+func (s *Service) getOperation(w http.ResponseWriter, _ *http.Request, opName, key string) {
+	data, err := s.lookupBuildOp(opName, key)
 	if errors.Is(err, state.ErrNotFound) || (err == nil && data == nil) {
 		s.writeErr(w, http.StatusNotFound, "operation not found: "+opName)
 		return
@@ -90,11 +113,5 @@ func (s *Service) getOperation(w http.ResponseWriter, _ *http.Request, opName, k
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var rec map[string]any
-	if err := json.Unmarshal(data, &rec); err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	done := str(rec["status"]) == statusSuccess || str(rec["status"]) == statusCancelled
-	httpresp.JSON(w, http.StatusOK, operationView(opName, rec, done))
+	s.writeOperation(w, opName, data)
 }

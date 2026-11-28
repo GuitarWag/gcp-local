@@ -62,12 +62,6 @@ func New(store state.Store, cfg *config.Config) (*Service, error) {
 
 func (s *Service) Name() string { return "cloudbuild" }
 
-// Register mounts the global Operations route. The gateway only dispatches
-// /v1/projects/, so the service owns /v1/operations/ itself.
-func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/v1/operations/", s.handleGlobalOperation)
-}
-
 func (s *Service) Stop() { s.cancel() }
 
 // HandleV1 handles /v1/projects/{p}/... build, trigger and regional

@@ -88,10 +88,6 @@ func New(store state.Store, _ *config.Config) *Service {
 
 func (s *Service) Name() string { return "serviceusage" }
 
-func (s *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/v1/operations/", s.handleOperationGet)
-}
-
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	if len(parts) < 3 || parts[0] != "projects" {
 		return false
@@ -138,22 +134,24 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	return false
 }
 
-func (s *Service) handleOperationGet(w http.ResponseWriter, r *http.Request) {
+// HandleOperation serves GET /v1/operations/{id} for serviceusage
+// operations. It returns false when the id is unknown, so the gateway
+// can try the next global-operations handler.
+func (s *Service) HandleOperation(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		httpresp.Err(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
+		return true
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/v1/operations/")
 	if id == "" || strings.Contains(id, "/") {
-		writeGCPError(w, http.StatusNotFound, statusNotFound, "Operation not found.")
-		return
+		return false
 	}
 	data, err := s.store.Get(nsOperations, id)
 	if err != nil || len(data) == 0 {
-		writeGCPError(w, http.StatusNotFound, statusNotFound, fmt.Sprintf("Operation operations/%s not found.", id))
-		return
+		return false
 	}
 	httpresp.JSON(w, http.StatusOK, json.RawMessage(data))
+	return true
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request, project string) {

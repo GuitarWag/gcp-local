@@ -253,7 +253,6 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		svc := serviceusage.New(store, cfg)
 		g.svcu = svc
 		g.health.Set(svc.Name(), health.StatusReady)
-		svc.Register(g.mux)
 	}
 	if cfg.Services.Metadata.Enabled {
 		svc, err := metadata.New(store, cfg)
@@ -279,7 +278,13 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		g.cb = svc
 		g.health.Set(svc.Name(), health.StatusReady)
-		svc.Register(g.mux)
+	}
+
+	// serviceusage and cloudbuild both serve global operations under
+	// /v1/operations/. One mux pattern dispatches to the service that
+	// knows the id; the gateway 404s when neither does.
+	if g.svcu != nil || g.cb != nil {
+		g.mux.HandleFunc("/v1/operations/", g.dispatchGlobalOperations)
 	}
 
 	if cfg.Dashboard {
