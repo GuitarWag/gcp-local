@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
@@ -104,5 +105,48 @@ func TestStorageMissingObjectIs404(t *testing.T) {
 	_, err := client.Bucket("b1").Object("missing").Attrs(ctx)
 	if !errors.Is(err, storage.ErrObjectNotExist) {
 		t.Errorf("expected ErrObjectNotExist, got %v", err)
+	}
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) {
+		t.Fatalf("expected *googleapi.Error, got %T: %v", err, err)
+	}
+	if gerr.Code != 404 {
+		t.Errorf("expected code 404, got %d", gerr.Code)
+	}
+	if len(gerr.Errors) != 1 {
+		t.Fatalf("expected 1 error item, got %d", len(gerr.Errors))
+	}
+	if gerr.Errors[0].Reason != "notFound" {
+		t.Errorf("expected reason notFound, got %q", gerr.Errors[0].Reason)
+	}
+	if gerr.Errors[0].Message != gerr.Message {
+		t.Errorf("item message %q != top-level message %q", gerr.Errors[0].Message, gerr.Message)
+	}
+
+	_, err = client.Bucket("b1-missing").Attrs(ctx)
+	if !errors.Is(err, storage.ErrBucketNotExist) {
+		t.Errorf("expected ErrBucketNotExist, got %v", err)
+	}
+	gerr = nil
+	if !errors.As(err, &gerr) {
+		t.Fatalf("expected *googleapi.Error for missing bucket, got %T: %v", err, err)
+	}
+	if gerr.Code != 404 {
+		t.Errorf("missing bucket: expected code 404, got %d", gerr.Code)
+	}
+	if len(gerr.Errors) != 1 || gerr.Errors[0].Reason != "notFound" {
+		t.Errorf("missing bucket: expected reason notFound, got %+v", gerr.Errors)
+	}
+
+	err = client.Bucket("b1").Create(ctx, "local-project", nil)
+	gerr = nil
+	if !errors.As(err, &gerr) {
+		t.Fatalf("expected *googleapi.Error for duplicate create, got %T: %v", err, err)
+	}
+	if gerr.Code != 409 {
+		t.Errorf("duplicate create: expected code 409, got %d", gerr.Code)
+	}
+	if len(gerr.Errors) != 1 || gerr.Errors[0].Reason != "duplicate" {
+		t.Errorf("duplicate create: expected reason duplicate, got %+v", gerr.Errors)
 	}
 }
