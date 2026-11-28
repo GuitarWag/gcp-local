@@ -1,6 +1,11 @@
 package logging
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+	"sort"
+	"strings"
+)
 
 // handleLogsList serves GET /v2/projects/{p}/logs.
 func (s *Service) handleLogsList(w http.ResponseWriter, r *http.Request) {
@@ -8,7 +13,89 @@ func (s *Service) handleLogsList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	writeErr(w, http.StatusNotImplemented, "not implemented")
+	names, err := s.listLogNames(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	pageSize := 0
+	if v := q.Get("pageSize"); v != "" {
+		n, err := decodePageToken(v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid pageSize")
+			return
+		}
+		pageSize = n
+	}
+	offset := 0
+	if v := q.Get("pageToken"); v != "" {
+		off, err := decodePageToken(v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid pageToken")
+			return
+		}
+		offset = off
+	}
+	// The parent path is always part of the match set, so every log under
+	// the project qualifies; resourceNames only narrows the same set.
+	if rn := q["resourceNames"]; len(rn) > 0 {
+		names = filterResourceNames(names, rn)
+	}
+	start := min(offset, len(names))
+	end := len(names)
+	if pageSize > 0 {
+		end = min(start+pageSize, len(names))
+	}
+	out := struct {
+		LogNames      []string `json:"logNames"`
+		NextPageToken string   `json:"nextPageToken,omitempty"`
+	}{LogNames: names[start:end]}
+	if end < len(names) {
+		out.NextPageToken = encodePageToken(end)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// listLogNames returns the distinct, sorted full log names under
+// projects/{p}/logs, derived from the stored entries.
+func (s *Service) listLogNames(r *http.Request) ([]string, error) {
+	all, err := s.store.List(nsEntries, "")
+	if err != nil {
+		return nil, err
+	}
+	prefix := "projects/" + r.PathValue("p") + "/logs/"
+	seen := map[string]bool{}
+	var names []string
+	for _, v := range all {
+		var e logEntry
+		if json.Unmarshal(v, &e) != nil || e.LogName == "" {
+			continue
+		}
+		if !strings.HasPrefix(e.LogName, prefix) {
+			continue
+		}
+		if !seen[e.LogName] {
+			seen[e.LogName] = true
+			names = append(names, e.LogName)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func filterResourceNames(names, resourceNames []string) []string {
+	set := map[string]bool{}
+	for _, rn := range resourceNames {
+		set[rn] = true
+	}
+	var out []string
+	for _, n := range names {
+		if set[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // handleLogsPath serves DELETE /v2/projects/{p}/logs/{log}.
@@ -17,5 +104,32 @@ func (s *Service) handleLogsPath(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	writeErr(w, http.StatusNotImplemented, "not implemented")
+	// A log id may carry an encoded "/" (example: nginx%2Frequests), so
+	// ServeMux cannot capture it with a {param} pattern. Parse it from
+	// the raw escaped path instead.
+	seg, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v2/projects/"+r.PathValue("p")+"/logs/")
+	if !ok || seg == "" {
+		http.NotFound(w, r)
+		return
+	}
+	logID := decodeSegment(seg)
+	target := "projects/" + r.PathValue("p") + "/logs/" + logID
+	all, _ := s.store.List(nsEntries, "")
+	found := false
+	for k, v := range all {
+		var e logEntry
+		if json.Unmarshal(v, &e) != nil || e.LogName != target {
+			continue
+		}
+		found = true
+		if err := s.store.Delete(nsEntries, k); err != nil {
+			writeErr(w, http.StatusInternalServerError, "delete failed: "+err.Error())
+			return
+		}
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "log not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
