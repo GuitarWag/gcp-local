@@ -1,4 +1,4 @@
-import { Storage } from "@google-cloud/storage";
+import { ApiError, Storage } from "@google-cloud/storage";
 import { beforeAll, describe, expect, it } from "vitest";
 
 function newClient(): Storage {
@@ -36,7 +36,42 @@ describe("storage", () => {
   it("returns 404 for a missing object", async () => {
     const [bucket] = await storage.createBucket("ts-bucket-2");
     try {
-      await expect(bucket.file("nope").download()).rejects.toThrow();
+      await expect(bucket.file("nope").download()).rejects.toMatchObject({
+        code: 404,
+      });
+      let err: ApiError | undefined;
+      try {
+        await bucket.file("nope").getMetadata();
+      } catch (caught) {
+        err = caught as ApiError;
+      }
+      expect(err?.errors).toEqual([
+        { message: "object not found", domain: "global", reason: "notFound" },
+      ]);
+      expect(err?.errors?.[0].message).toBe(err?.message);
+    } finally {
+      await bucket.delete();
+    }
+  });
+
+  it("returns 409 for a duplicate bucket create", async () => {
+    const [bucket] = await storage.createBucket("ts-bucket-duplicate");
+    try {
+      let err: ApiError | undefined;
+      try {
+        await storage.createBucket("ts-bucket-duplicate");
+      } catch (caught) {
+        err = caught as ApiError;
+      }
+      expect(err?.code).toBe(409);
+      expect(err?.errors).toEqual([
+        {
+          message: "bucket already exists",
+          domain: "global",
+          reason: "duplicate",
+        },
+      ]);
+      expect(err?.errors?.[0].message).toBe(err?.message);
     } finally {
       await bucket.delete();
     }
