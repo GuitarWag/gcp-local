@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,6 +60,14 @@ func (s *Service) Name() string { return "logging" }
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/v2/entries:write", s.handleWrite)
 	mux.HandleFunc("/v2/entries:list", s.handleList)
+	mux.HandleFunc("/v2/projects/{p}/logs", s.handleLogsList)
+	mux.HandleFunc("/v2/projects/{p}/logs/", s.handleLogsPath)
+	mux.HandleFunc("/v2/projects/{p}/sinks", s.handleSinks)
+	mux.HandleFunc("/v2/projects/{p}/sinks/", s.handleSinkPath)
+	mux.HandleFunc("/v2/projects/{p}/metrics", s.handleMetrics)
+	mux.HandleFunc("/v2/projects/{p}/metrics/", s.handleMetricPath)
+	mux.HandleFunc("/v2/projects/{p}/exclusions", s.handleExclusions)
+	mux.HandleFunc("/v2/projects/{p}/exclusions/", s.handleExclusionPath)
 }
 
 func (s *Service) handleWrite(w http.ResponseWriter, r *http.Request) {
@@ -185,4 +195,50 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": msg}})
+}
+
+// decodeSegment percent-decodes one escaped path segment. It returns
+// the input unchanged when the segment is not valid percent-encoding.
+func decodeSegment(seg string) string {
+	decoded, err := url.PathUnescape(seg)
+	if err != nil {
+		return seg
+	}
+	return decoded
+}
+
+// encodePageToken encodes a zero-based list offset as a page token.
+func encodePageToken(offset int) string {
+	return strconv.Itoa(offset)
+}
+
+// decodePageToken decodes a page token into a zero-based list offset.
+// An empty token means the first page.
+func decodePageToken(token string) (int, error) {
+	if token == "" {
+		return 0, nil
+	}
+	offset, err := strconv.Atoi(token)
+	if err != nil || offset < 0 {
+		return 0, fmt.Errorf("invalid pageToken %q", token)
+	}
+	return offset, nil
+}
+
+// parseUpdateMask returns the comma-separated field names of the
+// updateMask query parameter. An absent or empty mask returns nil.
+func parseUpdateMask(r *http.Request) ([]string, error) {
+	raw := r.URL.Query().Get("updateMask")
+	if raw == "" {
+		return nil, nil
+	}
+	var fields []string
+	for _, f := range strings.Split(raw, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			return nil, fmt.Errorf("empty field in updateMask")
+		}
+		fields = append(fields, f)
+	}
+	return fields, nil
 }
