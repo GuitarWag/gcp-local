@@ -8,6 +8,14 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-11-28
+
+### Fixed
+
+- **Factory residents restart after they exit.** When the janitor or the
+  scout agent exits to the shell, the orchestrator closes its tab and starts
+  a new one. Before, it waited for the dead pane on every tick.
+
 ## [0.17.1] - 2026-11-28
 
 ### Changed
@@ -847,7 +855,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
 [0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
 [0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
 [0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
