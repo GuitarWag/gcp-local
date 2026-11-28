@@ -6,6 +6,7 @@
 |---|---|---|---|
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
+| [CVE dependency remediation for CI dependency scanning](20261128-062651-cve-dependency-remediation-for-ci-dependency.md) | accepted | 2026-11-28 | cve, deps |
 | [Remove the FizzBee verify stage](20261127-210523-remove-the-fizzbee-verify-stage.md) | accepted | 2026-11-27 | process, factory |
 | [Nudge the boss of an idle factory team](20261127-201615-nudge-the-boss-of-an-idle.md) | accepted | 2026-11-27 | process, factory, herdr |
 | [Console UI initiative role](20261127-121826-console-ui-initiative-role.md) | accepted | 2026-11-27 | process, factory, console |
@@ -22,23 +23,24 @@
 graph TD
   n0["Blocked issues for second PRs, resident pass check"]
   n1["Longer time limit for review and accept, build queue limit"]
-  n2["Remove the FizzBee verify stage"]
-  n3["Nudge the boss of an idle factory team"]
-  n4["Console UI initiative role"]
-  n5["Visible factory agents: herdr runner with resident janitor …"]
-  n6["Holdout acceptance scenarios between review and merge"]
-  n7["CI guardrails: mechanical checks over written rules"]
-  n8["Autonomous agent factory: label state machine, no human gate"]
-  n9["Spanner emulator: SQLite per database, buffered read-write …"]
-  n10["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n8
-  n1 --> n8
-  n2 --> n8
-  n3 --> n5
-  n4 --> n8
-  n5 --> n8
-  n6 --> n8
-  n7 --> n8
-  n8 --> n10
-  n9 --> n10
+  n2["CVE dependency remediation for CI dependency scanning"]
+  n3["Remove the FizzBee verify stage"]
+  n4["Nudge the boss of an idle factory team"]
+  n5["Console UI initiative role"]
+  n6["Visible factory agents: herdr runner with resident janitor …"]
+  n7["Holdout acceptance scenarios between review and merge"]
+  n8["CI guardrails: mechanical checks over written rules"]
+  n9["Autonomous agent factory: label state machine, no human gate"]
+  n10["Spanner emulator: SQLite per database, buffered read-write …"]
+  n11["Adopt adrlog CLI for architecture decision records"]
+  n0 --> n9
+  n1 --> n9
+  n10 --> n11
+  n3 --> n9
+  n4 --> n6
+  n5 --> n9
+  n6 --> n9
+  n7 --> n9
+  n8 --> n9
+  n9 --> n11
 ```
