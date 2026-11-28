@@ -8,6 +8,15 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-11-28
+
+### Changed
+
+- **Factory second PRs and resident passes.** A team that needs a second
+  PR files an issue for it and parks its own issue with `factory:blocked`
+  until that issue closes. The orchestrator sends `RUN PASS` again when a
+  resident does not start its pass.
+
 ## [0.18.0] - 2026-11-28
 
 ### Added
@@ -879,7 +888,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
 [0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
 [0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
 [0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
