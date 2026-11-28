@@ -129,11 +129,22 @@ reap_herdr_jobs() {
 
 herdr_jobs() { ls "$HOME_F"/run/*.herdr 2>/dev/null | wc -l | tr -d ' '; }
 
+# The pane stays open when the agent exits to the shell.
+agent_in_pane() {
+  hjson pane process-info --pane "$1" |
+    jq -e '[.result.process_info.foreground_processes[].name] | any(. == "opencode" or . == "pi")' >/dev/null
+}
+
 # Residents: janitor and scout stay open in the factory space.
 resident_pane() {
   local f="$HOME_F/run/resident-$1.pane" pane
   pane=$(cat "$f" 2>/dev/null)
-  if [ -n "$pane" ] && pane_alive "$pane"; then echo "$pane"; else rm -f "$f"; fi
+  if [ -n "$pane" ] && pane_alive "$pane"; then
+    if agent_in_pane "$pane"; then echo "$pane"; return; fi
+    log "resident $1 exited; close its tab"
+    [ -n "$DRY" ] || close_pane_tab "$pane"
+  fi
+  rm -f "$f"
 }
 
 ensure_resident() {
