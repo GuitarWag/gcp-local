@@ -235,6 +235,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init cloudrun: %w", err)
 		}
 		g.run = svc
+		g.mux.HandleFunc("/v1/apis/serving.knative.dev/", svc.HandleNamespaced)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Functions.Enabled {
@@ -329,6 +330,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		if g.sp != nil {
 			copts.Spanner = g.sp
+		}
+		if g.iamSA != nil {
+			copts.IAMAdmin = g.iamSA
 		}
 		cs, err := console.New(store, copts)
 		if err != nil {

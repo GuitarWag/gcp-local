@@ -8,6 +8,102 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-11-28
+
+### Changed
+
+- BigQuery table resources now carry `tableReference` (plus `id`, `type` and epoch-millisecond timestamps), so real SDK clients can create and fetch tables. Query jobs now run for real: `jobs.query` and `jobs.insert` return a `jobReference`, and `jobs.get` plus `jobs.getQueryResults` serve the cached job and rows. Part of #62.
+
+- Split `internal/services/bigtable/bigtable.go` by area: service wiring moves to `service.go`, the data plane to `data.go`, and table admin to `admin.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+### Fixed
+
+- **Emulator error responses match the real APIs where accept scenarios caught divergences.** BigQuery dataset responses now include the `datasetReference` wrapper, so the Python SDK no longer raises `KeyError` after `create_dataset`. Publishing to a missing Pub/Sub topic names the topic in the NOT_FOUND message. Storage missing-object 404s now carry the GCS-style `errors` array with `reason: "notFound"` and an `X-Goog-Gcs-Base-Ts` header. Resumable uploads with an unknown total size finalise when the client sends the empty `bytes */N` request, instead of looping until the SDK raises `ValueError: Stream is already exhausted.`
+
+## [0.17.0] - 2026-11-28
+
+### Added
+
+- **Terraform acceptance harness.** `tests/terraform/run.sh` runs the
+  hashicorp/google provider (pinned = 8.10.0) against a fresh gcp-local
+  emulator and applies the storage bucket, pubsub topic, pubsub push
+  subscription and secret manager secret resources. The harness asserts
+  each resource through the real Google SDKs, destroys cleanly, and
+  reports the Cloud Run v1 gap (issue #94) without failing the run.
+  See docs/terraform.md.
+
+### Fixed
+
+- **Pub/Sub: gRPC `GetSubscription` returns `pushConfig`.** A push
+  subscription created over REST kept its push endpoint only in the REST
+  body. The gRPC response dropped it, so SDK clients that read
+  subscription metadata over gRPC saw a subscription without a push
+  config. Closes #163.
+
+## [0.16.0] - 2026-11-28
+
+### Added
+
+- **Cloud Run v1 admin surface.** Services CRUD (create, list, get,
+  replace, delete) now works on both the regional
+  `/v1/projects/{p}/locations/{l}/services` paths and the namespaced
+  `/v1/apis/serving.knative.dev/v1/namespaces/{p}/services` prefix that
+  the pinned Terraform provider calls, plus `/v1` operations get and
+  list endpoints. Service responses match the real
+  serving.knative.dev/v1 API: `metadata.generation`, Ready conditions,
+  `status.url`, and a verbatim spec echo. Mutations return the real
+  shapes (`Service`, `Service`, empty `Status`), never an operation
+  envelope. Closes #94.
+
+## [0.15.0] - 2026-11-28
+
+### Added
+
+- **IAM Admin page in the console.** A new Service Accounts page at
+  `/console/iamadmin` lists the emulator's service accounts with their
+  display names and unique IDs, and shows each account's keys with
+  algorithm, type and validity window. You can create and delete
+  service accounts, mint and delete keys, and download the fake
+  credentials file for a key straight from the browser. Closes #84.
+
+## [0.14.4] - 2026-11-28
+
+### Changed
+
+- **Factory time limits and build queue.** Review and accept jobs get 150
+  minutes. A job that reaches its time limit while it still works no longer
+  counts as a failed attempt. The orchestrator starts no spec or plan job
+  while 8 or more issues wait in build or fix. A team start keeps a local
+  branch with commits that the last team did not push.
+
+## [0.14.3] - 2026-11-28
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (141 Go, 28 Python, 24 TypeScript, 193 total), and the AGENTS.md
+  layout lists the `serviceusage` service package. Closes #179.
+
+## [0.14.2] - 2026-11-28
+
+### Changed
+
+- Split the remaining `internal/services/bigquery/bigquery.go` by area: table endpoints move to `tables.go` and query processing to `query.go`; `bigquery.go` is deleted. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+- Split the remaining `internal/services/pubsub/pubsub.go` by area: subscription and pull endpoints move to `subscriber.go`, push delivery to `push.go`; `pubsub.go` is deleted. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+- Split `internal/services/pubsub/pubsub.go` by area: wire types move to `types.go`, service wiring to `service.go`, topic and publish endpoints to `publisher.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+- **Storage internals regrouped.** No behaviour change. The upload and
+  resumable-session code moved from `objects.go` into `upload.go` and
+  `resumable.go` to keep every file in the package under the size limit.
+
+## [0.14.1] - 2026-11-28
+
+### Changed
+
+- Split `internal/services/bigquery/bigquery.go` by area: wire types move to `types.go`, service wiring to `service.go`, dataset endpoints to `datasets.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
@@ -751,7 +847,15 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
+[0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
+[0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
+[0.15.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.15.0
+[0.14.4]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.4
+[0.14.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.3
+[0.14.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.2
+[0.14.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.1
 [0.14.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.0
 [0.13.5]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.13.5
 [0.13.4]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.13.4
