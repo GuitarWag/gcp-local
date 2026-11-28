@@ -83,6 +83,10 @@ func (s *Service) insertDatabase(w http.ResponseWriter, r *http.Request, project
 		writeErr(w, http.StatusBadRequest, "name required")
 		return
 	}
+	body.Kind = "sql#database"
+	body.Project = project
+	body.Instance = instance
+	body.SelfLink = databaseSelfLink(r, project, instance, body.Name)
 	key := databaseKey(project, instance, body.Name)
 
 	s.mu.Lock()
@@ -168,6 +172,10 @@ func (s *Service) updateDatabase(w http.ResponseWriter, r *http.Request, project
 		httpresp.Err(w, http.StatusInternalServerError, "stored database is corrupt")
 		return
 	}
+	db.Kind = "sql#database"
+	db.Project = project
+	db.Instance = instance
+	db.SelfLink = databaseSelfLink(r, project, instance, name)
 	db.Charset = body.Charset
 	db.Collation = body.Collation
 	data, err := json.Marshal(db)
@@ -205,6 +213,10 @@ func (s *Service) patchDatabase(w http.ResponseWriter, r *http.Request, project,
 		httpresp.Err(w, http.StatusInternalServerError, "stored database is corrupt")
 		return
 	}
+	db.Kind = "sql#database"
+	db.Project = project
+	db.Instance = instance
+	db.SelfLink = databaseSelfLink(r, project, instance, name)
 	if body.Charset != nil {
 		db.Charset = *body.Charset
 	}
