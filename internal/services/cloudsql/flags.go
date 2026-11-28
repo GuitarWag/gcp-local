@@ -3,8 +3,6 @@ package cloudsql
 import (
 	"net/http"
 	"slices"
-
-	"github.com/GuitarWag/gcp-local/internal/httpresp"
 )
 
 // Flag is the sqladmin v1beta4 Flag resource. minValue and maxValue are
