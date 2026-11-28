@@ -145,7 +145,8 @@ exactly like the real services for the surface you actually use.
 
 Open `http://localhost:4443/dashboard` to see buckets, topics, secrets, and
 queues update live as your app writes to them. For a richer, per-service
-view — log tail, object preview, message peek, encrypt/decrypt forms — open
+view — log tail, object preview, message peek, encrypt/decrypt forms, and a
+Bigtable page that inspects tables, column families, and rows — open
 `http://localhost:4443/console`.
 
 To poke at the console with realistic data instead of a blank slate,
