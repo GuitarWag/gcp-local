@@ -181,6 +181,14 @@ run_resident() {
   fi
   log "send RUN PASS to resident $role"
   pane_say "$pane" "RUN PASS"
+  # Text typed before the TUI is ready is lost; then retry next tick.
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    sleep 5
+    [ "$(pane_status "$pane")" = working ] && return 0
+  done
+  log "resident $role did not start the pass; retry next tick"
+  return 1
 }
 
 # Build and fix teams use herdr-shepherd, which opens its tab in the focused
