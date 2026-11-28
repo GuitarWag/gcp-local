@@ -23,7 +23,7 @@ func (s *Service) handleDatasets(w http.ResponseWriter, r *http.Request, parts [
 		return
 	case 4:
 		if parts[3] == tablesSeg {
-			s.tableCollection(w, r, parts[2])
+			s.tableCollection(w, r, parts[0], parts[2])
 			return
 		}
 	case 5:
