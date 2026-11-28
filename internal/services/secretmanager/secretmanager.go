@@ -19,6 +19,12 @@ import (
 const (
 	nsSecrets  = "secretmanager/secrets"
 	nsVersions = "secretmanager/versions"
+
+	statusInvalidArgument  = "INVALID_ARGUMENT"
+	statusNotFound         = "NOT_FOUND"
+	statusMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	statusAlreadyExists    = "ALREADY_EXISTS"
+	statusInternal         = "INTERNAL"
 )
 
 type secretResource struct {
@@ -92,9 +98,13 @@ func (s *Service) writeJSON(w http.ResponseWriter, code int, v any) {
 	httpresp.JSON(w, code, v)
 }
 
-func (s *Service) writeErr(w http.ResponseWriter, code int, msg string) {
+func (s *Service) writeErr(w http.ResponseWriter, code int, status, msg string) {
 	s.writeJSON(w, code, map[string]any{
-		"error": map[string]any{"code": code, "message": msg},
+		"error": map[string]any{
+			"code":    code,
+			"message": msg,
+			"status":  status,
+		},
 	})
 }
 
@@ -108,12 +118,12 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, parts []str
 	case http.MethodPost:
 		id := r.URL.Query().Get("secretId")
 		if id == "" {
-			s.writeErr(w, http.StatusBadRequest, "secretId query parameter required")
+			s.writeErr(w, http.StatusBadRequest, statusInvalidArgument, "secretId query parameter required")
 			return
 		}
 		name := secretName(project, id)
 		if _, err := s.store.Get(nsSecrets, name); err == nil {
-			s.writeErr(w, http.StatusConflict, "secret exists")
+			s.writeErr(w, http.StatusConflict, statusAlreadyExists, "secret exists")
 			return
 		}
 		var body struct {
@@ -125,7 +135,7 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, parts []str
 		res := secretResource{Name: name, CreateTime: time.Now().UTC(), Labels: body.Labels}
 		data, _ := json.Marshal(res)
 		if err := s.store.Put(nsSecrets, name, data); err != nil {
-			s.writeErr(w, http.StatusInternalServerError, err.Error())
+			s.writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
 			return
 		}
 		s.writeJSON(w, http.StatusOK, res)
@@ -143,7 +153,7 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, parts []str
 		}
 		s.writeJSON(w, http.StatusOK, out)
 	default:
-		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		s.writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -159,7 +169,7 @@ func (s *Service) secretItem(w http.ResponseWriter, r *http.Request, parts []str
 	case http.MethodGet:
 		data, err := s.store.Get(nsSecrets, name)
 		if errors.Is(err, state.ErrNotFound) {
-			s.writeErr(w, http.StatusNotFound, "secret not found")
+			s.writeErr(w, http.StatusNotFound, statusNotFound, "secret not found")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -167,7 +177,7 @@ func (s *Service) secretItem(w http.ResponseWriter, r *http.Request, parts []str
 		_, _ = w.Write(data)
 	case http.MethodDelete:
 		if err := s.store.Delete(nsSecrets, name); err != nil {
-			s.writeErr(w, http.StatusNotFound, "secret not found")
+			s.writeErr(w, http.StatusNotFound, statusNotFound, "secret not found")
 			return
 		}
 		// cascade delete: drop all versions belonging to this secret
@@ -182,17 +192,17 @@ func (s *Service) secretItem(w http.ResponseWriter, r *http.Request, parts []str
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		s.writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 	}
 }
 
 func (s *Service) addVersion(w http.ResponseWriter, r *http.Request, secretName string) {
 	if r.Method != http.MethodPost {
-		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		s.writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if _, err := s.store.Get(nsSecrets, secretName); err != nil {
-		s.writeErr(w, http.StatusNotFound, "secret not found")
+		s.writeErr(w, http.StatusNotFound, statusNotFound, "secret not found")
 		return
 	}
 	var body struct {
@@ -201,7 +211,7 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request, secretName 
 		} `json:"payload"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.writeErr(w, http.StatusBadRequest, "invalid json")
+		s.writeErr(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
 		return
 	}
 	s.mu.Lock()
@@ -220,7 +230,7 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request, secretName 
 		PayloadB64 string `json:"payload_b64"`
 	}{v, v.PayloadB64})
 	if err := s.store.Put(nsVersions, verName, data); err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
 		return
 	}
 	s.writeJSON(w, http.StatusOK, v)
@@ -228,7 +238,7 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request, secretName 
 
 func (s *Service) listVersions(w http.ResponseWriter, r *http.Request, parts []string) {
 	if r.Method != http.MethodGet {
-		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		s.writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return
 	}
 	project := parts[1]
@@ -265,7 +275,7 @@ func (s *Service) versionItem(w http.ResponseWriter, r *http.Request, parts []st
 			}
 		}
 		if highest == 0 {
-			s.writeErr(w, http.StatusNotFound, "no versions")
+			s.writeErr(w, http.StatusNotFound, statusNotFound, "no versions")
 			return
 		}
 		verName = strconv.Itoa(highest)
@@ -275,7 +285,7 @@ func (s *Service) versionItem(w http.ResponseWriter, r *http.Request, parts []st
 	if action == "access" {
 		data, err := s.store.Get(nsVersions, full)
 		if err != nil {
-			s.writeErr(w, http.StatusNotFound, "version not found")
+			s.writeErr(w, http.StatusNotFound, statusNotFound, "version not found")
 			return
 		}
 		var stored struct {
@@ -293,14 +303,14 @@ func (s *Service) versionItem(w http.ResponseWriter, r *http.Request, parts []st
 	case http.MethodGet:
 		data, err := s.store.Get(nsVersions, full)
 		if err != nil {
-			s.writeErr(w, http.StatusNotFound, "version not found")
+			s.writeErr(w, http.StatusNotFound, statusNotFound, "version not found")
 			return
 		}
 		var stored versionResource
 		_ = json.Unmarshal(data, &stored)
 		s.writeJSON(w, http.StatusOK, stored)
 	default:
-		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		s.writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 	}
 }
 
