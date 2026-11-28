@@ -23,6 +23,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/services/bigquery"
 	"github.com/GuitarWag/gcp-local/internal/services/bigtable"
+	"github.com/GuitarWag/gcp-local/internal/services/cloudbuild"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudrun"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudsql"
 	"github.com/GuitarWag/gcp-local/internal/services/firestore"
@@ -74,6 +75,7 @@ type Gateway struct {
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
 	iamc    *iamcredentials.Service
+	cb      *cloudbuild.Service
 	iam     *iam.Store
 	iamSA   *iamadmin.Service
 	grpc    *grpc.Server
@@ -264,6 +266,16 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.health.Set(iam.Name(), health.StatusReady)
 	}
 
+	if cfg.Services.Cloudbuild.Enabled {
+		svc, err := cloudbuild.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init cloudbuild: %w", err)
+		}
+		g.cb = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+		svc.Register(g.mux)
+	}
+
 	if cfg.Dashboard {
 		copts := console.Options{
 			Version: build.Version,
@@ -364,6 +376,8 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		"scheduler/jobs",
 		"kms/keyrings",
 		"kms/cryptokeys",
+		"cloudbuild/builds",
+		"cloudbuild/triggers",
 		"bigtable/tables",
 		"bigtable/rows",
 		iam.Namespace,
@@ -416,6 +430,9 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.iamc != nil {
 		handlers = append(handlers, g.iamc.HandleV1)
+	}
+	if g.cb != nil {
+		handlers = append(handlers, g.cb.HandleV1)
 	}
 	for _, h := range handlers {
 		if h(w, r, parts) {
@@ -570,6 +587,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 		}
 		if g.funcs != nil {
 			g.funcs.Stop()
+		}
+		if g.cb != nil {
+			g.cb.Stop()
 		}
 		stopGRPC(g.grpc, 3*time.Second)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())

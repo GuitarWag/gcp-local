@@ -43,10 +43,17 @@ type ServicesConfig struct {
 	CloudRun      CloudRun      `yaml:"cloudrun"`
 	Functions     Functions     `yaml:"functions"`
 	Metadata      Metadata      `yaml:"metadata"`
+	Cloudbuild    Cloudbuild    `yaml:"cloudbuild"`
 }
 
 type Metadata struct {
 	Enabled bool `yaml:"enabled"`
+}
+
+type Cloudbuild struct {
+	Enabled        bool    `yaml:"enabled"`
+	QueuedSeconds  float64 `yaml:"queued_seconds"`
+	WorkingSeconds float64 `yaml:"working_seconds"`
 }
 
 type SecretManager struct {
@@ -172,6 +179,7 @@ func Default() *Config {
 			CloudRun:      CloudRun{Enabled: true},
 			Functions:     Functions{Enabled: true},
 			Metadata:      Metadata{Enabled: true},
+			Cloudbuild:    Cloudbuild{Enabled: true, QueuedSeconds: 1.0, WorkingSeconds: 1.0},
 		},
 	}
 }
