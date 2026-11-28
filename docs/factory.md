@@ -139,6 +139,14 @@ job wrapper then releases the claim and records a failed attempt, and the
 next tick starts the stage again. pi runs with `--mode json` so that its
 log shows progress while it works.
 
+When a team needs a second PR, it files a new issue in `stage:review`
+for that PR and parks its own issue with `factory:blocked` and a
+`<!-- factory:blocked-by #N -->` comment. The orchestrator removes the
+label when #N closes, and a new team continues the work.
+
+A resident that does not start working after `RUN PASS` gets the text
+again on the next tick.
+
 Problems in the pipeline itself, such as flagged issues, wrong labels or
 dead worktrees, are the janitor's job.
 

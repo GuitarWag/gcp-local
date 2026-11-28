@@ -113,8 +113,21 @@ role_running() { ls "$HOME_F"/run/"$1"-*.pid "$HOME_F"/run/"$1"-*.herdr >/dev/nu
 issues_in() {
   gh issue list -R "$REPO" --state open --label "stage:$1" --limit 100 --json number,author,labels -q "
     [.[] | select(.author.login == \"$OWNER\")
-         | select([.labels[].name] | (index(\"factory:claimed\") or index(\"factory:flagged\") or index(\"factory:ignore\")) | not)]
+         | select([.labels[].name] | (index(\"factory:claimed\") or index(\"factory:flagged\") or index(\"factory:ignore\") or index(\"factory:blocked\")) | not)]
     | sort_by(.number) | .[].number"
+}
+
+# A blocked issue waits for the issue in its last blocked-by comment.
+unblock_issues() {
+  local issue dep
+  for issue in $(gh issue list -R "$REPO" --state open --label factory:blocked --json number -q '.[].number'); do
+    dep=$(gh issue view "$issue" -R "$REPO" --json comments -q '
+      [.comments[].body | capture("<!-- factory:blocked-by #(?<n>[0-9]+) -->").n][-1] // ""')
+    if [ -z "$dep" ] || [ "$(gh issue view "$dep" -R "$REPO" --json state -q .state)" = CLOSED ]; then
+      log "unblock #$issue${dep:+ (#$dep is closed)}"
+      [ -n "$DRY" ] || gh issue edit "$issue" -R "$REPO" --remove-label factory:blocked >/dev/null
+    fi
+  done
 }
 
 count_label() {
@@ -226,6 +239,7 @@ tick() {
   watchdog
   reap_herdr_jobs
   close_finished_teams
+  unblock_issues
 
   local role issue wip
   wip=$(($(count_label stage:build) + $(count_label stage:fix)))
