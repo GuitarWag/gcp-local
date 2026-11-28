@@ -8,6 +8,30 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-28
+
+### Added
+
+- **CVE dependency scan in CI.** CI now scans the dependencies for CVEs
+  on every push and pull request to main, and on a weekly schedule
+  (Monday 06:00 UTC). The scan uses govulncheck for Go, pnpm audit for
+  the TypeScript dependencies, and pip-audit for Python. A high or
+  critical finding fails CI. Closes #45.
+
+### Fixed
+
+- **Secret Manager.** REST error bodies now carry the `status` field (for example `NOT_FOUND` on a missing secret), matching the real API. Closes #162.
+
+### Security
+
+- **Dependency CVE remediation.** Bump the Go module (otel v1.47.0 family,
+  x/net v0.62.0, x/text v0.44.0, x/crypto v0.58.0, x/sync v0.25.0,
+  x/sys v0.49.0, klauspost/compress v1.20.5, grpc v1.83.2, protobuf v1.36.12),
+  the tests/go module (grpc v1.83.2, x/net v0.62.0, x/text v0.44.0) and the
+  tests/typescript dependencies (vitest v4.1.x, mysql2 v3.23.1) to versions
+  that clear the govulncheck and pnpm audit findings reported by the CVE scan.
+  The Go directive moves to 1.26.0; CI must pin Go >= 1.26.
+
 ## [0.17.2] - 2026-11-28
 
 ### Fixed
@@ -855,7 +879,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
 [0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
 [0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
 [0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
