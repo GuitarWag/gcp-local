@@ -8,6 +8,26 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-28
+
+### Added
+
+- **Terraform acceptance harness.** `tests/terraform/run.sh` runs the
+  hashicorp/google provider (pinned = 8.10.0) against a fresh gcp-local
+  emulator and applies the storage bucket, pubsub topic, pubsub push
+  subscription and secret manager secret resources. The harness asserts
+  each resource through the real Google SDKs, destroys cleanly, and
+  reports the Cloud Run v1 gap (issue #94) without failing the run.
+  See docs/terraform.md.
+
+### Fixed
+
+- **Pub/Sub: gRPC `GetSubscription` returns `pushConfig`.** A push
+  subscription created over REST kept its push endpoint only in the REST
+  body. The gRPC response dropped it, so SDK clients that read
+  subscription metadata over gRPC saw a subscription without a push
+  config. Closes #163.
+
 ## [0.16.0] - 2026-11-28
 
 ### Added
@@ -815,7 +835,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
 [0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
 [0.15.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.15.0
 [0.14.4]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.4
