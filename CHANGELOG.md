@@ -8,6 +8,18 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-11-28
+
+### Changed
+
+- BigQuery table resources now carry `tableReference` (plus `id`, `type` and epoch-millisecond timestamps), so real SDK clients can create and fetch tables. Query jobs now run for real: `jobs.query` and `jobs.insert` return a `jobReference`, and `jobs.get` plus `jobs.getQueryResults` serve the cached job and rows. Part of #62.
+
+- Split `internal/services/bigtable/bigtable.go` by area: service wiring moves to `service.go`, the data plane to `data.go`, and table admin to `admin.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+### Fixed
+
+- **Emulator error responses match the real APIs where accept scenarios caught divergences.** BigQuery dataset responses now include the `datasetReference` wrapper, so the Python SDK no longer raises `KeyError` after `create_dataset`. Publishing to a missing Pub/Sub topic names the topic in the NOT_FOUND message. Storage missing-object 404s now carry the GCS-style `errors` array with `reason: "notFound"` and an `X-Goog-Gcs-Base-Ts` header. Resumable uploads with an unknown total size finalise when the client sends the empty `bytes */N` request, instead of looping until the SDK raises `ValueError: Stream is already exhausted.`
+
 ## [0.17.0] - 2026-11-28
 
 ### Added
@@ -835,7 +847,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
 [0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
 [0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
 [0.15.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.15.0
