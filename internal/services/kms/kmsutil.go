@@ -1,6 +1,8 @@
 package kms
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"strconv"
 )
@@ -27,6 +29,19 @@ func checkCRC32C(checksum string, data []byte) bool {
 		return true
 	}
 	return checksum == crc32c(data)
+}
+
+// hmacSum computes the HMAC tag with the SHA variant the algorithm names.
+// HMAC_SHA224 uses the SHA-224 hash; crypto.Hash has no HMAC-friendly
+// constant for SHA-224, so the crypto/sha256 package supplies the constructor.
+func hmacSum(hashName string, secret, data []byte) []byte {
+	h := hashAlgo(hashName).New
+	if hashName == digestSHA224 {
+		h = sha256.New224
+	}
+	mac := hmac.New(h, secret)
+	mac.Write(data)
+	return mac.Sum(nil)
 }
 
 // decodeEnum accepts a JSON enum field as either the name string or the
