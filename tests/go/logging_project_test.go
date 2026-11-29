@@ -137,8 +137,8 @@ func TestProjectSinksCRUD(t *testing.T) {
 	if err != nil || got.Name != "s-a" || got.ResourceName != parent+"/sinks/s-a" {
 		t.Fatalf("sinks.get: %v %+v", err, got)
 	}
-	// Writer identities derive from the project: default is the project-level
-	// account, uniqueWriterIdentity adds the -sink suffix.
+	// Writer identities: the default is the legacy system service account,
+	// shared across projects; uniqueWriterIdentity adds the -sink suffix.
 	def, err := svc.Projects.Sinks.Create(parent, &logging.LogSink{Name: "s-def", Destination: "x"}).Do()
 	if err != nil {
 		t.Fatalf("sinks.create default: %v", err)
@@ -147,7 +147,7 @@ func TestProjectSinksCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sinks.create uw1: %v", err)
 	}
-	if def.WriterIdentity != "serviceAccount:service-"+project+"@gcp-sa-logging.iam.gserviceaccount.com" {
+	if def.WriterIdentity != "serviceAccount:cloud-logs@system.gserviceaccount.com" {
 		t.Errorf("default identity = %q", def.WriterIdentity)
 	}
 	if u1.WriterIdentity != "serviceAccount:service-"+project+"-sink@gcp-sa-logging.iam.gserviceaccount.com" {

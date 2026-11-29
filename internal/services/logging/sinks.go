@@ -113,10 +113,11 @@ func sinkKey(project, id string) string {
 	return "projects/" + project + "/sinks/" + id
 }
 
-// writerIdentity derives the sink's writer identity. The default is one
-// per-project service account, matching the real default. A per-sink
-// identity only exists when the create or update request sets
-// uniqueWriterIdentity, and a customWriterIdentity request replaces it.
+// writerIdentity derives the sink's writer identity. The default is the
+// legacy Cloud Logging system service account, shared across projects,
+// not project-derived. A per-sink identity only exists when the create or
+// update request sets uniqueWriterIdentity, and a customWriterIdentity
+// request replaces it.
 func sinkWriterIdentity(project string, rec sinkRecord) string {
 	if rec.CustomWriterIdentity != "" {
 		return rec.CustomWriterIdentity
@@ -124,7 +125,7 @@ func sinkWriterIdentity(project string, rec sinkRecord) string {
 	if rec.UniqueWriterIdentity {
 		return fmt.Sprintf("serviceAccount:service-%s-sink@gcp-sa-logging.iam.gserviceaccount.com", project)
 	}
-	return "serviceAccount:service-" + project + "@gcp-sa-logging.iam.gserviceaccount.com"
+	return "serviceAccount:cloud-logs@system.gserviceaccount.com"
 }
 
 func (s *Service) loadSink(project, id string) (sinkRecord, bool, error) {
