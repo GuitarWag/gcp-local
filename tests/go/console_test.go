@@ -1041,6 +1041,21 @@ func TestConsoleMetadataAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown subpath status = %d want 404 body=%s", resp.StatusCode, body)
 	}
+	var notFound struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Fatalf("decode 404: %v body=%s", err, body)
+	}
+	if notFound.Error.Code != http.StatusNotFound {
+		t.Errorf("404 code = %d, want 404", notFound.Error.Code)
+	}
+	if notFound.Error.Message == "" {
+		t.Errorf("404 message is empty")
+	}
 }
 
 // TestConsoleMetadataDisabled verifies a config with the metadata

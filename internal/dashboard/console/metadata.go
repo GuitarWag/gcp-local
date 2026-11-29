@@ -146,6 +146,6 @@ func (s *Service) apiMetadata(w http.ResponseWriter, r *http.Request) {
 	case "jwks":
 		writeJSON(w, http.StatusOK, s.opts.Metadata.ConsoleJWKS())
 	default:
-		http.NotFound(w, r)
+		writeErr(w, http.StatusNotFound, "unknown metadata endpoint")
 	}
 }
