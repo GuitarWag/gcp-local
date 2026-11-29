@@ -79,12 +79,14 @@ func (s *Service) Name() string { return "storage" }
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/storage/v1/b", s.handleBuckets)
 	mux.HandleFunc("/storage/v1/b/", s.handleBucketPath)
+	mux.HandleFunc("/storage/v1/projects/", s.handleStorageProjects)
 	mux.HandleFunc("/upload/storage/v1/b/", s.handleUpload)
 	mux.HandleFunc("/download/storage/v1/b/", s.handleDownload)
 	// Some SDKs (notably @google-cloud/storage for Node) strip the /storage/v1
 	// prefix when apiEndpoint points at an emulator. Mirror the routes at root.
 	mux.HandleFunc("/b", s.handleBuckets)
 	mux.HandleFunc("/b/", s.handleBucketPath)
+	mux.HandleFunc("/projects/", s.handleProjectsRoot)
 	mux.HandleFunc("/upload/b/", s.handleUploadRoot)
 	mux.HandleFunc("/download/b/", s.handleDownloadRoot)
 }
@@ -92,6 +94,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 func (s *Service) handleUploadRoot(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = "/upload/storage/v1" + r.URL.Path[len("/upload"):]
 	s.handleUpload(w, r)
+}
+
+// handleProjectsRoot rewrites bare /projects/... to /storage/v1/projects/...
+// before dispatch; TypeScript SDKs strip the /storage/v1 prefix when the
+// apiEndpoint points at an emulator.
+func (s *Service) handleProjectsRoot(w http.ResponseWriter, r *http.Request) {
+	r.URL.Path = "/storage/v1" + r.URL.Path
+	s.handleStorageProjects(w, r)
 }
 
 func (s *Service) handleDownloadRoot(w http.ResponseWriter, r *http.Request) {

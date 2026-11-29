@@ -15,6 +15,7 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, ns := range []string{
 		"storage/buckets",
+		"storage/hmacKeys",
 		"pubsub/topics",
 		"pubsub/subscriptions",
 		"secretmanager/secrets",
