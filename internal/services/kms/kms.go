@@ -21,6 +21,9 @@ import (
 const (
 	nsKeyRings   = "kms/keyrings"
 	nsCryptoKeys = "kms/cryptokeys"
+
+	segmentCryptoKeyVersions = "cryptoKeyVersions"
+	segmentPublicKey         = "publicKey"
 )
 
 type keyRingResource struct {
@@ -91,6 +94,25 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	case 8:
 		if parts[6] == "cryptoKeys" {
 			s.cryptoKeyItem(w, r, parts)
+			return true
+		}
+		return false
+	case 9:
+		if parts[6] == "cryptoKeys" && parts[8] == segmentCryptoKeyVersions {
+			s.cryptoKeyVersionCollection(w, r, parts)
+			return true
+		}
+		return false
+	case 10:
+		if parts[6] == "cryptoKeys" && parts[8] == segmentCryptoKeyVersions {
+			s.versionItem(w, r, parts)
+			return true
+		}
+		return false
+	case 11:
+		if parts[6] == "cryptoKeys" && parts[8] == segmentCryptoKeyVersions && parts[10] == segmentPublicKey {
+			parent := cryptoKeyName(parts[1], parts[3], parts[5], parts[7])
+			s.publicKey(w, r, parent, parts[9])
 			return true
 		}
 		return false
@@ -267,6 +289,19 @@ func (s *Service) loadKey(name string) ([]byte, error) {
 		return nil, err
 	}
 	return base64.StdEncoding.DecodeString(st.Key)
+}
+
+// loadStoredKey fetches the full stored crypto key, including its purpose.
+func (s *Service) loadStoredKey(name string) (*cryptoKeyStored, error) {
+	data, err := s.store.Get(nsCryptoKeys, name)
+	if err != nil {
+		return nil, err
+	}
+	var st cryptoKeyStored
+	if err := json.Unmarshal(data, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
 }
 
 func (s *Service) encrypt(w http.ResponseWriter, r *http.Request, name string) {
