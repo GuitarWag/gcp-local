@@ -44,6 +44,30 @@ type objectsList struct {
 	Items []objectResource `json:"items"`
 }
 
+type HmacKeyMetadata struct {
+	Kind                string    `json:"kind"`
+	AccessID            string    `json:"accessId"`
+	Etag                string    `json:"etag"`
+	ID                  string    `json:"id"`
+	ProjectID           string    `json:"projectId"`
+	ServiceAccountEmail string    `json:"serviceAccountEmail"`
+	State               string    `json:"state"`
+	TimeCreated         time.Time `json:"timeCreated"`
+	Updated             time.Time `json:"updated"`
+}
+
+type HmacKey struct {
+	Kind     string          `json:"kind"`
+	Metadata HmacKeyMetadata `json:"metadata"`
+	Secret   string          `json:"secret,omitempty"`
+}
+
+type HmacKeysMetadata struct {
+	Kind          string            `json:"kind"`
+	Items         []HmacKeyMetadata `json:"items"`
+	NextPageToken string            `json:"nextPageToken,omitempty"`
+}
+
 type errorResponse struct {
 	Error errorBody `json:"error"`
 }
