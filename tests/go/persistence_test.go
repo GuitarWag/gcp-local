@@ -59,6 +59,7 @@ func startEmulator(t *testing.T, cfgPath string) *managedEmulator {
 		"--port="+strconv.Itoa(port),
 		"--config="+cfgPath,
 		"--no-daemon",
+		"--exit-with-parent",
 	)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard

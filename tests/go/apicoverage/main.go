@@ -281,7 +281,7 @@ func startEmulator() (string, func(), error) {
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 
-	cmd := exec.Command(bin, "start", "--port="+strconv.Itoa(port), "--no-daemon")
+	cmd := exec.Command(bin, "start", "--port="+strconv.Itoa(port), "--no-daemon", "--exit-with-parent")
 	if err := cmd.Start(); err != nil {
 		return "", nil, err
 	}

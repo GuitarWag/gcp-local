@@ -57,7 +57,7 @@ export async function setup(): Promise<void> {
   const binPath = buildBinary();
   const port = await freePort();
   const host = `localhost:${port}`;
-  proc = spawn(binPath, ["start", `--port=${port}`, "--no-daemon"], {
+  proc = spawn(binPath, ["start", `--port=${port}`, "--no-daemon", "--exit-with-parent"], {
     stdio: "ignore",
     detached: false,
   });
