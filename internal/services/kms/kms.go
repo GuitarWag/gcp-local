@@ -22,9 +22,10 @@ import (
 // (unspecified) is absent so the ENCRYPT_DECRYPT default applies.
 var purposeNumbers = map[int64]string{
 	1: "ENCRYPT_DECRYPT",
-	2: purposeSign,
-	3: purposeDecrypt,
-	5: purposeMAC,
+	5: purposeSign,
+	6: purposeDecrypt,
+	7: "RAW_ENCRYPT_DECRYPT",
+	9: purposeMAC,
 }
 
 const (
@@ -224,7 +225,7 @@ func (s *Service) cryptoKeyCollection(w http.ResponseWriter, r *http.Request, pa
 			return
 		}
 		if purpose == "" {
-			purpose = "ENCRYPT_DECRYPT"
+			purpose = defaultPurpose
 		}
 		name := cryptoKeyName(project, loc, ring, id)
 		if _, err := s.store.Get(nsCryptoKeys, name); err == nil {
