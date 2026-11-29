@@ -1,4 +1,4 @@
-import { Logging, protos } from "@google-cloud/logging";
+import { Logging } from "@google-cloud/logging";
 import type { CreateSinkRequest } from "@google-cloud/logging";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -46,10 +46,10 @@ describe("logging project config (SDK)", () => {
   // The metrics gapic is reachable only through the runtime v2 export.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let metrics: any;
-  let loggingSvc: NonNullable<Logging["loggingService"]>;
 
   beforeAll(async () => {
     const [h, p] = host().split(":");
+    // projectId option replaces GOOGLE_CLOUD_PROJECT here.
     const clientOptions = {
       projectId: PROJECT,
       apiEndpoint: h,
@@ -62,7 +62,6 @@ describe("logging project config (SDK)", () => {
     config = logging.configService!;
     const { v2: runtimeV2 } = await import("@google-cloud/logging");
     metrics = new runtimeV2.MetricsServiceV2Client(clientOptions);
-    loggingSvc = logging.loggingService!;
   });
 
   describe("logs", () => {
@@ -76,7 +75,7 @@ describe("logging project config (SDK)", () => {
     });
 
     it("deleteLog removes the log and it reappears after a new entry", async () => {
-      await loggingSvc.deleteLog({ logName: `projects/${PROJECT}/logs/${logId}` });
+      await logging.log(logId).delete();
       const [logs] = await logging.getLogs();
       const names = logs.map((l) => l.formattedName_ as string);
       expect(names).not.toContain(`projects/${PROJECT}/logs/${logId}`);
