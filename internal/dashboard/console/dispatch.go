@@ -94,6 +94,11 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageIAMAdmin, true
+	case "iamcredentials":
+		if s.opts.IAMCredentials == nil {
+			return nil, false
+		}
+		return s.pageIAMCredentials, true
 	}
 	return nil, false
 }
@@ -188,6 +193,11 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiIAMAdmin, true
+	case "iamcredentials":
+		if s.opts.IAMCredentials == nil {
+			return nil, false
+		}
+		return s.apiIAMCredentials, true
 	}
 	return nil, false
 }
