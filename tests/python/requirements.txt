@@ -7,3 +7,4 @@ google-auth>=2.20
 psycopg2-binary>=2.9
 mysql-connector-python>=8.0
 google-cloud-secret-manager>=2.20
+google-cloud-kms>=2.19
