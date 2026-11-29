@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bytes"
 	"encoding/json"
 	"html/template"
 	"net/http"
@@ -29,6 +30,19 @@ window.__page = function () {
     });
   }
 
+  function renderFamilies(tables) {
+    famTbl.innerHTML = '';
+    var t = tables.filter(function (x) { return x.name === state.table; })[0];
+    (t && t.families || []).forEach(function (f) {
+      famTbl.appendChild(gcp.el('tr', null, [
+        gcp.el('td', { text: f.name }),
+        gcp.el('td', { text: String(f.order), class: 'num' }),
+        gcp.el('td', { text: f.gcRule || '', class: 'muted' }),
+        gcp.el('td', { text: f.valueType || '', class: 'muted' }),
+      ]));
+    });
+  }
+
   function loadTables() {
     return gcp.getJSON('/console/api/bigtable/tables').then(function (data) {
       var tables = data.tables || [];
@@ -38,6 +52,7 @@ window.__page = function () {
         state.table = '';
         state.row = '';
         tblUl.innerHTML = '';
+        renderFamilies([]);
         return;
       }
       if (!state.table || !tables.some(function (t) { return t.name === state.table; })) {
@@ -47,18 +62,20 @@ window.__page = function () {
       tblUl.innerHTML = '';
       tables.forEach(function (t) {
         var li = gcp.el('li', { 'data-name': t.name }, [
-          gcp.el('span', { text: t.id }),
+          gcp.el('span', { text: t.name }),
           gcp.el('small', { text: (t.families || []).length + ' fam · ' + String(t.rows || 0) + ' rows' }),
         ]);
         li.addEventListener('click', function () {
           state.table = t.name;
           state.row = '';
           setActive(tblUl, t.name);
+          renderFamilies(tables);
           loadRows();
         });
         tblUl.appendChild(li);
       });
       setActive(tblUl, state.table);
+      renderFamilies(tables);
       return loadRows();
     });
   }
@@ -168,6 +185,10 @@ func (s *Service) bigtableBootstrap() string {
 	if err != nil {
 		return ""
 	}
+	// Escape HTML delimiters so a value with </script> cannot close the tag.
+	raw = bytes.ReplaceAll(raw, []byte("&"), []byte("\\u0026"))
+	raw = bytes.ReplaceAll(raw, []byte("<"), []byte("\\u003c"))
+	raw = bytes.ReplaceAll(raw, []byte(">"), []byte("\\u003e"))
 	return string(raw)
 }
 
