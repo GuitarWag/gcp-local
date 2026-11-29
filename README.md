@@ -359,6 +359,7 @@ services:
 | Memorystore      | working           | miniredis on its own port. Disabled by default.    |
 | Cloud Run        | working (subset)  | REST CRUD + invoke. Either proxies to `backendUrl` or spawns the configured `command` on first invoke (PORT + K_SERVICE env, cached child handle, terminated on resource delete / shutdown). No container image support. |
 | Cloud Functions  | working (subset)  | Same shape as Cloud Run.                           |
+| Cloud Build      | working (subset)  | Builds CRUD + trigger stub over REST — global and regional paths — with fixture `QUEUED -> WORKING -> SUCCESS` lifecycle and no container execution. |
 | CloudSQL         | working (subset)  | REST instance admin + real Postgres or MySQL wire protocol. Engines: `sqlite` (default, Postgres-wire), `mysql` (MySQL-wire). Both backed by in-memory sqlite. Per-instance TCP listener, schema + CRUD + transactions. pgembedded opt-in not yet implemented. |
 | Metadata server  | working           | `/computeMetadata/v1/...` shaped like GCE/Cloud Run's metadata service. `instance/service-accounts/default/{token,email,scopes,identity}`, `project/{project-id,numeric-project-id}`. Identity endpoint returns an RS256-signed JWT carrying the requested `audience`. |
 | IAM credentials  | working           | `iamcredentials.googleapis.com` `generateAccessToken` and `generateIdToken` for service-account impersonation. Shares signing key with metadata server. |
