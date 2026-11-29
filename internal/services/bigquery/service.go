@@ -17,6 +17,8 @@ type Service struct {
 	mu       sync.Mutex
 	datasets map[string]*dataset
 	tables   map[string]map[string]*table // datasetID -> tableID -> table
+	jobs     map[string]*jobRecord        // jobID -> cached job resource + results
+	jobOrder []string                     // FIFO of jobIDs for cache eviction
 }
 
 func New(_ any, cfg *config.Config) (*Service, error) {
@@ -29,6 +31,7 @@ func New(_ any, cfg *config.Config) (*Service, error) {
 		db:       db,
 		datasets: map[string]*dataset{},
 		tables:   map[string]map[string]*table{},
+		jobs:     map[string]*jobRecord{},
 	}, nil
 }
 
@@ -59,7 +62,15 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 	case "datasets":
 		s.handleDatasets(w, r, parts)
 	case "queries":
-		s.handleQuery(w, r)
+		if len(parts) == 3 {
+			if r.Method != http.MethodGet {
+				s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			s.queryResults(w, parts[2])
+			return
+		}
+		s.handleQuery(w, r, parts[0])
 	case "jobs":
 		s.handleJobs(w, r, parts)
 	default:

@@ -42,7 +42,7 @@ Other processes:
 
 | Process | Interval | Job |
 |---|---|---|
-| `orchestrator.sh` | every 5 minutes | Reaps expired claims and orphan test emulators, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, runs the release script. |
+| `orchestrator.sh` | every 5 minutes | Reaps expired claims and orphan test emulators, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, closes a team that gets 3 nudges with no new commit, runs the release script. |
 | `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md` and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
 | janitor agent | every hour | Removes dead worktrees, branches and herdr tabs. Fixes labels. Resets flagged issues once, closes them on the second flag. Files issues for code and docs drift. |
 | scout agent | every 24 hours | Files at most 3 new feature issues, only when fewer than 5 issues wait in spec and plan. |
@@ -130,12 +130,22 @@ A model request that gets no answer never times out, so an agent can hang
 for good and keep its job slot. On every tick, the orchestrator stops an
 agent whose output has not changed for `FACTORY_STALL_MIN` minutes
 (default 20), or that has run for `FACTORY_JOB_MAX_MIN` minutes (default
-90). For headless jobs it watches the log file; for herdr jobs it watches
+90; review and accept get `FACTORY_JOB_MAX_MIN_LONG`, default 150). A herdr
+job that reaches the time limit while its screen still changes ends
+without a failed attempt. For headless jobs it watches the log file; for herdr jobs it watches
 the pane's screen, without the bottom lines where agents animate a
 spinner. A herdr job whose tab you close counts as a failed attempt. The
 job wrapper then releases the claim and records a failed attempt, and the
 next tick starts the stage again. pi runs with `--mode json` so that its
 log shows progress while it works.
+
+When a team needs a second PR, it files a new issue in `stage:review`
+for that PR and parks its own issue with `factory:blocked` and a
+`<!-- factory:blocked-by #N -->` comment. The orchestrator removes the
+label when #N closes, and a new team continues the work.
+
+A resident that does not start working after `RUN PASS` gets the text
+again on the next tick.
 
 Problems in the pipeline itself, such as flagged issues, wrong labels or
 dead worktrees, are the janitor's job.
@@ -147,6 +157,8 @@ dead worktrees, are the janitor's job.
 | Ephemeral jobs at the same time | 3 | `FACTORY_MAX_JOBS` |
 | herdr teams at the same time | 6 | `FACTORY_MAX_TEAMS` |
 | Minutes a whole team is idle before the orchestrator nudges the boss | 10 | `FACTORY_TEAM_IDLE` |
+| Nudges with no new commit before the orchestrator closes the team and drops its claim | 3 | `FACTORY_TEAM_NUDGES` |
+| Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
 | Scout issues per run | 3 | (scout role) |
@@ -200,8 +212,8 @@ Logs are in `~/.factory/logs/`. Job worktrees are in `~/.factory/wt/`.
   model family that differs from the builders' models. A reviewer that
   shares the builders' model shares their blind spots.
 - Teams use `FACTORY_BOSS` (default `pi`) and `FACTORY_WORKER`
-  (default `pi`). pi uses its configured default model. opencode uses the
-  last model selected in opencode.
+  (default `pi`). Each takes `agent` or `agent:provider/model`, for
+  example `opencode:yld/inkling-2-mini`.
 
 ## Hard rules
 

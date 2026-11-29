@@ -115,9 +115,13 @@ reap_herdr_jobs() {
       fi
       idle=$(((now - $(mtime "$hf")) / 60))
       age=$(((now - $(mtime "$f")) / 60))
-      if [ "$idle" -ge "$STALL_MIN" ] || [ "$age" -ge "$JOB_MAX_MIN" ]; then
+      if [ "$idle" -ge "$STALL_MIN" ]; then
         log "watchdog: stop $id (screen unchanged ${idle}m, running ${age}m)"
         [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
+      elif [ "$age" -ge "$(max_min "$id")" ]; then
+        # ponytail: no retry cap; add one if jobs loop.
+        log "watchdog: stop $id at the time limit (running ${age}m); no failed attempt"
+        [ -n "$DRY" ] || { "$CLAIM" release "$issue" "$id"; end_herdr_job "$id" "$pane" "$issue"; }
       fi
     fi
   done
@@ -125,11 +129,22 @@ reap_herdr_jobs() {
 
 herdr_jobs() { ls "$HOME_F"/run/*.herdr 2>/dev/null | wc -l | tr -d ' '; }
 
+# The pane stays open when the agent exits to the shell.
+agent_in_pane() {
+  hjson pane process-info --pane "$1" |
+    jq -e '[.result.process_info.foreground_processes[].name] | any(. == "opencode" or . == "pi")' >/dev/null
+}
+
 # Residents: janitor and scout stay open in the factory space.
 resident_pane() {
   local f="$HOME_F/run/resident-$1.pane" pane
   pane=$(cat "$f" 2>/dev/null)
-  if [ -n "$pane" ] && pane_alive "$pane"; then echo "$pane"; else rm -f "$f"; fi
+  if [ -n "$pane" ] && pane_alive "$pane"; then
+    if agent_in_pane "$pane"; then echo "$pane"; return; fi
+    log "resident $1 exited; close its tab"
+    [ -n "$DRY" ] || close_pane_tab "$pane"
+  fi
+  rm -f "$f"
 }
 
 ensure_resident() {
@@ -166,6 +181,14 @@ run_resident() {
   fi
   log "send RUN PASS to resident $role"
   pane_say "$pane" "RUN PASS"
+  # Text typed before the TUI is ready is lost; then retry next tick.
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    sleep 5
+    [ "$(pane_status "$pane")" = working ] && return 0
+  done
+  log "resident $role did not start the pass; retry next tick"
+  return 1
 }
 
 # Build and fix teams use herdr-shepherd, which opens its tab in the focused
@@ -224,6 +247,9 @@ spawn_team() {
   if [ ! -d "$wt" ]; then
     if git -C "$ROOT" ls-remote --exit-code --heads origin "$branch" >/dev/null; then
       git -C "$ROOT" worktree add -q -B "$branch" "$wt" "origin/$branch"
+    elif git -C "$ROOT" show-ref -q --verify "refs/heads/$branch"; then
+      # A closed team can leave commits that it did not push.
+      git -C "$ROOT" worktree add -q "$wt" "$branch"
     else
       git -C "$ROOT" worktree add -q -b "$branch" "$wt" origin/main
     fi || { log "worktree for $branch failed"; "$CLAIM" drop "$issue" "$id"; return; }
@@ -272,7 +298,19 @@ nudge_idle_team() {
   [ -f "$f" ] || { echo "$now" >"$f"; return; }
   since=$(cat "$f")
   [ $((now - since)) -ge $((TEAM_IDLE * 60)) ] || return 0
-  log "team f$issue idle $(((now - since) / 60))m; nudge boss"
+  # A nudge makes the boss work, so count nudges per commit.
+  local nf="$HOME_F/run/team-f$issue.nudges" head last="" n=0
+  head=$(git -C "$HOME_F/wt/f$issue" rev-parse HEAD 2>/dev/null)
+  read -r last n 2>/dev/null <"$nf" || true
+  if [ "$last" = "$head" ]; then n=$((n + 1)); else n=1; fi
+  if [ "$n" -gt "$TEAM_NUDGES" ]; then
+    log "team f$issue: $TEAM_NUDGES nudges and no new commit; close the team and drop the claim"
+    rm -f "$f" "$nf"
+    [ -n "$DRY" ] || { close_team "$issue"; "$CLAIM" drop "$issue" "team-f$issue"; }
+    return
+  fi
+  echo "$head $n" >"$nf"
+  log "team f$issue idle $(((now - since) / 60))m; nudge boss ($n of $TEAM_NUDGES)"
   echo "$now" >"$f"
   [ -n "$DRY" ] || herdr-shepherd "f$issue" --send boss --message "Every agent in team f$issue is idle, but #$issue is still in build or fix. \
 Check each worker's report and the git log. Send again any task or report that a worker missed. \
