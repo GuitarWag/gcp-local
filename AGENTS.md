@@ -30,7 +30,7 @@ internal/
     bigquery/         SQLite-backed
     bigtable/         gRPC data path on state.Store
     spanner/          gRPC data path, SQLite per database
-    cloudsql/         REST instance management
+    cloudsql/         REST instance management + sqladmin v1beta4 admin surface
     memorystore/      miniredis (own port)
     cloudrun/         Used for both Cloud Run and Functions
     metadata/         GCE-shaped metadata server

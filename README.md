@@ -502,19 +502,19 @@ OTLP-gRPC collector. Any other value is rejected at start-up.
 # Go (173 tests, race-detector clean)
 cd tests/go && go test -race ./...
 
-# Python (29 tests)
+# Python (48 tests)
 cd tests/python
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 
-# TypeScript (25 tests)
+# TypeScript (51 tests)
 cd tests/typescript
 pnpm install
 pnpm test
 ```
 
-227 integration tests total. Tests use the real GCP client libraries — they
+272 integration tests total. Tests use the real GCP client libraries — they
 exercise the same wire surface your production code will hit.
 
 ## Divergences from the design spec
