@@ -17,6 +17,7 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		"storage/buckets",
 		"pubsub/topics",
 		"pubsub/subscriptions",
+		"pubsub/snapshots",
 		"secretmanager/secrets",
 		"secretmanager/versions",
 		"tasks/queues",

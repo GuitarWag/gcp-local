@@ -3,6 +3,7 @@ package pubsub
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -137,30 +138,32 @@ func snapshotJSON(snap snapshotResource) map[string]any {
 }
 
 func (s *Service) handleSnapshots(w http.ResponseWriter, r *http.Request, project, name, action string) {
-	_ = project
 	if action != "" {
 		s.writeErr(w, http.StatusNotFound, "unknown action: "+action)
 		return
 	}
+	// REST paths carry the bare snapshot ID; the store keys on the full
+	// resource name so REST and gRPC see the same snapshots.
+	full := fmt.Sprintf("projects/%s/snapshots/%s", project, name)
 	switch r.Method {
 	case http.MethodPut:
-		s.snapshotCreate(w, r, name)
+		s.snapshotCreate(w, r, full, name)
 	case http.MethodGet:
 		if name == "" {
 			s.snapshotList(w, r)
 			return
 		}
-		s.snapshotGet(w, r, name)
+		s.snapshotGet(w, r, full)
 	case http.MethodDelete:
-		s.snapshotDelete(w, r, name)
+		s.snapshotDelete(w, r, full)
 	case http.MethodPatch:
-		s.snapshotUpdate(w, r, name)
+		s.snapshotUpdate(w, r, full)
 	default:
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, name string) {
+func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, full, bare string) {
 	var body struct {
 		Snapshot struct {
 			Name         string            `json:"name"`
@@ -172,11 +175,11 @@ func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, name st
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if body.Snapshot.Name != "" && body.Snapshot.Name != name {
+	if body.Snapshot.Name != "" && body.Snapshot.Name != bare && body.Snapshot.Name != full {
 		s.writeErr(w, http.StatusBadRequest, "snapshot name mismatch")
 		return
 	}
-	snap, err := s.CreateSnapshot(name, body.Snapshot.Subscription, body.Snapshot.Labels)
+	snap, err := s.CreateSnapshot(full, body.Snapshot.Subscription, body.Snapshot.Labels)
 	if err != nil {
 		s.writeSnapshotErr(w, err)
 		return
