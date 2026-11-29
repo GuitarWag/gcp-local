@@ -8,10 +8,7 @@ import (
 	"strings"
 )
 
-const (
-	iamadminPageID = "iamadmin"
-	pageScriptKey  = "PageScript"
-)
+const iamadminPageID = "iamadmin"
 
 const iamadminPageJS = `
 window.__page = function () {

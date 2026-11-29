@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/bigtable"
 	"cloud.google.com/go/spanner"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	sppb "cloud.google.com/go/spanner/apiv1/spannerpb"
@@ -504,6 +505,331 @@ func TestConsoleIAMAdminAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("second delete status = %d want 404 body=%s", resp.StatusCode, body)
 	}
+}
+
+// bigtableConsoleHost returns the host of the emulator that
+// bigtableClients dialed. bigtableClients sets BIGTABLE_EMULATOR_HOST
+// for the test, so the console API can hit the same instance the SDK
+// seeded.
+func bigtableConsoleHost(t *testing.T) string {
+	t.Helper()
+	host := os.Getenv("BIGTABLE_EMULATOR_HOST")
+	if host == "" {
+		t.Fatal("BIGTABLE_EMULATOR_HOST not set; call bigtableClients first")
+	}
+	return host
+}
+
+// bigtableGet fetches one URL and returns the response with its body
+// already read. The status code stays valid after the body is closed.
+func bigtableGet(t *testing.T, url string) (*http.Response, []byte) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("get %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", url, err)
+	}
+	return resp, body
+}
+
+// TestConsoleBigtableAPI seeds a table through the real Go admin and
+// data SDKs over BIGTABLE_EMULATOR_HOST, then verifies the console page
+// and the console API reflect the seeded table, family and row.
+func TestConsoleBigtableAPI(t *testing.T) {
+	data, admin := bigtableClients(t)
+	base := "http://" + bigtableConsoleHost(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	// Seed: one table with one family that carries an explicit value
+	// type and a GC policy, then one row with an explicit-timestamp
+	// cell and a printable-text cell.
+	conf := &bigtable.TableConf{
+		TableID: "console-t",
+		ColumnFamilies: map[string]bigtable.Family{
+			"cf": {
+				ValueType: bigtable.StringType{},
+				GCPolicy:  bigtable.MaxVersionsPolicy(3),
+			},
+		},
+	}
+	if err := admin.CreateTableFromConf(ctx, conf); err != nil {
+		t.Fatalf("CreateTableWithConfig(console-t): %v", err)
+	}
+	tbl := data.Open("console-t")
+	mut := bigtable.NewMutation()
+	mut.Set("cf", "qual-ts", 1_700_000_000_000_000, []byte("v-ts"))
+	mut.Set("cf", "qual-text", bigtable.ServerTime, []byte("hello console"))
+	if err := tbl.Apply(ctx, "row1", mut); err != nil {
+		t.Fatalf("Apply row1: %v", err)
+	}
+
+	fullName := "projects/testproj/instances/testinst/tables/console-t"
+
+	// Page: 200 and the seeded identifiers in the HTML body.
+	resp, body := bigtableGet(t, base+"/console/bigtable")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	for _, want := range []string{"console-t", "cf", "row1", "hello console"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("page body missing %q", want)
+		}
+	}
+
+	// Bootstrap script: the page embeds its first-load data as JSON in
+	// a script tag. json.Marshal escapes <, > and & as \u003c etc., so
+	// decode the payload and compare the decoded strings, not the raw
+	// body text.
+	const bootOpen = `<script type="application/json" id="bigtable-bootstrap">`
+	const bootClose = `</script>`
+	start := strings.Index(string(body), bootOpen)
+	if start < 0 {
+		t.Fatalf("page body missing %q", bootOpen)
+	}
+	payload := string(body[start+len(bootOpen):])
+	end := strings.Index(payload, bootClose)
+	if end < 0 {
+		t.Fatalf("page body missing %q after %q", bootClose, bootOpen)
+	}
+	payload = payload[:end]
+	var boot struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			ID       string `json:"id"`
+			Rows     int    `json:"rows"`
+			Families []struct {
+				ID        string `json:"id"`
+				ValueType string `json:"valueType"`
+				GcRule    string `json:"gcRule"`
+			} `json:"families"`
+		} `json:"tables"`
+		Rows []struct {
+			Key      string `json:"key"`
+			Families []struct {
+				Cells []struct {
+					Value string `json:"value"`
+				} `json:"cells"`
+			} `json:"families"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(payload), &boot); err != nil {
+		t.Fatalf("decode bootstrap: %v (%s)", err, payload)
+	}
+	if len(boot.Tables) != 1 {
+		t.Fatalf("bootstrap tables = %d, want 1 (%s)", len(boot.Tables), payload)
+	}
+	bt := boot.Tables[0]
+	if bt.Name != fullName {
+		t.Errorf("bootstrap table name = %q, want %q", bt.Name, fullName)
+	}
+	if len(bt.Families) != 1 {
+		t.Fatalf("bootstrap families = %d, want 1 (%s)", len(bt.Families), payload)
+	}
+	bf := bt.Families[0]
+	if bf.ID != "cf" {
+		t.Errorf("bootstrap family id = %q, want cf", bf.ID)
+	}
+	if bf.ValueType != "STRING" {
+		t.Errorf("bootstrap family valueType = %q, want STRING", bf.ValueType)
+	}
+	if bf.GcRule != "versions > 3" {
+		t.Errorf("bootstrap family gcRule = %q, want %q", bf.GcRule, "versions > 3")
+	}
+	var bootRow, bootHello bool
+	for _, br := range boot.Rows {
+		if br.Key != "row1" {
+			continue
+		}
+		bootRow = true
+		for _, f := range br.Families {
+			for _, c := range f.Cells {
+				if c.Value == "hello console" {
+					bootHello = true
+				}
+			}
+		}
+	}
+	if !bootRow {
+		t.Errorf("bootstrap rows missing key row1 (%s)", payload)
+	}
+	if !bootHello {
+		t.Errorf("bootstrap row row1 missing cell value %q (%s)", "hello console", payload)
+	}
+
+	// Tables endpoint: the seeded table with its family config.
+	resp, body = bigtableGet(t, base+"/console/api/bigtable/tables")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("tables status = %d: %s", resp.StatusCode, body)
+	}
+	var tablesOut struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			ID       string `json:"id"`
+			Rows     int    `json:"rows"`
+			Families []struct {
+				ID        string `json:"id"`
+				ValueType string `json:"valueType"`
+				GcRule    string `json:"gcRule"`
+			} `json:"families"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal(body, &tablesOut); err != nil {
+		t.Fatalf("decode tables: %v (%s)", err, body)
+	}
+	if len(tablesOut.Tables) != 1 {
+		t.Fatalf("tables = %d, want 1 (%s)", len(tablesOut.Tables), body)
+	}
+	tb := tablesOut.Tables[0]
+	if tb.Name != fullName {
+		t.Errorf("table name = %q, want %q", tb.Name, fullName)
+	}
+	if tb.ID != "console-t" {
+		t.Errorf("table id = %q, want console-t", tb.ID)
+	}
+	if tb.Rows != 1 {
+		t.Errorf("table rows = %d, want 1", tb.Rows)
+	}
+	if len(tb.Families) != 1 {
+		t.Fatalf("families = %d, want 1 (%s)", len(tb.Families), body)
+	}
+	fam := tb.Families[0]
+	if fam.ID != "cf" {
+		t.Errorf("family id = %q, want cf", fam.ID)
+	}
+	if fam.ValueType != "STRING" {
+		t.Errorf("family valueType = %q, want STRING", fam.ValueType)
+	}
+	if fam.GcRule == "" {
+		t.Errorf("family gcRule is empty, want the seeded policy")
+	}
+
+	// Rows endpoint: the seeded row with timestamp, text and cell count.
+	resp, body = bigtableGet(t, base+"/console/api/bigtable/rows?table="+fullName)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("rows status = %d: %s", resp.StatusCode, body)
+	}
+	var rowsOut struct {
+		Rows []struct {
+			Key       string `json:"key"`
+			CellCount int    `json:"cellCount"`
+			Families  []struct {
+				Cells []struct {
+					Qualifier string `json:"qualifier"`
+					Ts        int64  `json:"ts"`
+					Value     string `json:"value"`
+				} `json:"cells"`
+			} `json:"families"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(body, &rowsOut); err != nil {
+		t.Fatalf("decode rows: %v (%s)", err, body)
+	}
+	if len(rowsOut.Rows) != 1 {
+		t.Fatalf("rows = %d, want 1 (%s)", len(rowsOut.Rows), body)
+	}
+	row := rowsOut.Rows[0]
+	if row.Key != "row1" {
+		t.Errorf("row key = %q, want row1", row.Key)
+	}
+	if row.CellCount != 2 {
+		t.Errorf("cellCount = %d, want 2", row.CellCount)
+	}
+	var sawTs, sawText bool
+	for _, f := range row.Families {
+		for _, c := range f.Cells {
+			if c.Ts == 1_700_000_000_000_000 {
+				sawTs = true
+			}
+			if c.Value == "hello console" {
+				sawText = true
+			}
+		}
+	}
+	if !sawTs {
+		t.Errorf("no cell with seeded timestamp 1700000000000000 (%s)", body)
+	}
+	if !sawText {
+		t.Errorf("no cell with text %q (%s)", "hello console", body)
+	}
+
+	// limit=1 returns exactly one row.
+	resp, body = bigtableGet(t, base+"/console/api/bigtable/rows?table="+fullName+"&limit=1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("rows limit=1 status = %d: %s", resp.StatusCode, body)
+	}
+	var limited struct {
+		Rows []struct {
+			Key string `json:"key"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(body, &limited); err != nil {
+		t.Fatalf("decode limited rows: %v (%s)", err, body)
+	}
+	if len(limited.Rows) != 1 || limited.Rows[0].Key != "row1" {
+		t.Errorf("limit=1 rows = %s, want exactly row1", body)
+	}
+
+	// Unknown table: 404 with a GCP-style error body.
+	resp, body = bigtableGet(t, base+"/console/api/bigtable/rows?table=projects/testproj/instances/testinst/tables/unknown-t")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown table status = %d, want 404", resp.StatusCode)
+	}
+	var errOut struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &errOut); err != nil {
+		t.Errorf("decode unknown-table error: %v (%s)", err, body)
+	} else {
+		if errOut.Error.Code != http.StatusNotFound {
+			t.Errorf("error.code = %d, want 404", errOut.Error.Code)
+		}
+		if errOut.Error.Message == "" {
+			t.Errorf("error.message is empty")
+		}
+	}
+
+	// Missing table param and limit=0 are client errors.
+	if resp, _ := bigtableGet(t, base+"/console/api/bigtable/rows"); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("missing table status = %d, want 400", resp.StatusCode)
+	}
+	if resp, _ := bigtableGet(t, base+"/console/api/bigtable/rows?table="+fullName+"&limit=0"); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("limit=0 status = %d, want 400", resp.StatusCode)
+	}
+
+	// Fresh emulator: the page renders the empty-state note and the
+	// tables endpoint returns an empty list.
+	t.Run("fresh", func(t *testing.T) {
+		fresh := testutil.Start(t)
+		resp, body := bigtableGet(t, fresh.URL("/console/bigtable"))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("fresh page status = %d", resp.StatusCode)
+		}
+		if !strings.Contains(string(body), "No tables yet") {
+			t.Errorf("fresh page body missing \"No tables yet\"")
+		}
+		resp, body = bigtableGet(t, fresh.URL("/console/api/bigtable/tables"))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("fresh tables status = %d: %s", resp.StatusCode, body)
+		}
+		var freshOut struct {
+			Tables []map[string]any `json:"tables"`
+		}
+		if err := json.Unmarshal(body, &freshOut); err != nil {
+			t.Fatalf("decode fresh tables: %v (%s)", err, body)
+		}
+		if len(freshOut.Tables) != 0 {
+			t.Errorf("fresh tables = %s, want []", body)
+		}
+	})
 }
 
 // TestConsoleSpannerAPI seeds a database and tables through the real

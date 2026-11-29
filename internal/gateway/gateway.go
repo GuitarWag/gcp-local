@@ -39,6 +39,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/services/spanner"
 	"github.com/GuitarWag/gcp-local/internal/services/storage"
 	"github.com/GuitarWag/gcp-local/internal/services/tasks"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
@@ -73,6 +74,7 @@ type Gateway struct {
 	run     *cloudrun.Service
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
+	wf      *workflows.Service
 	iamc    *iamcredentials.Service
 	cb      *cloudbuild.Service
 	svcu    *serviceusage.Service
@@ -251,6 +253,14 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	if cfg.Services.ServiceUsage.Enabled {
 		svc := serviceusage.New(store, cfg)
 		g.svcu = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+	if cfg.Services.Workflows.Enabled {
+		svc, err := workflows.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init workflows: %w", err)
+		}
+		g.wf = svc
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Metadata.Enabled {

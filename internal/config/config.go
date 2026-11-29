@@ -45,6 +45,7 @@ type ServicesConfig struct {
 	Metadata      Metadata      `yaml:"metadata"`
 	Cloudbuild    Cloudbuild    `yaml:"cloudbuild"`
 	ServiceUsage  ServiceUsage  `yaml:"serviceusage"`
+	Workflows     Workflows     `yaml:"workflows"`
 }
 
 type Metadata struct {
@@ -134,6 +135,10 @@ type Functions struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+type Workflows struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 type Storage struct {
 	Enabled bool     `yaml:"enabled"`
 	Buckets []Bucket `yaml:"buckets"`
@@ -186,6 +191,7 @@ func Default() *Config {
 			Metadata:      Metadata{Enabled: true},
 			Cloudbuild:    Cloudbuild{Enabled: true, QueuedSeconds: 1.0, WorkingSeconds: 1.0},
 			ServiceUsage:  ServiceUsage{Enabled: true},
+			Workflows:     Workflows{Enabled: true},
 		},
 	}
 }

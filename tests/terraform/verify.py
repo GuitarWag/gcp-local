@@ -64,12 +64,14 @@ def error_body(exc):
         return None
 
 
-def check_rest_absent(resource, exc, missing_field, missing_real):
+def check_rest_absent(resource, exc, missing_field, missing_real, expected=None):
     """Shared absent-mode checks for the REST-based services.
 
-    The emulator returns a bare {"error": {"code", "message"}} body. The
-    real APIs also carry the named detail field, so report its absence as
-    a divergence instead of failing.
+    The real APIs carry the named detail field on the error body, either
+    top-level or inside the first errors[] item. When the body carries
+    the field, it must equal expected; a mismatch fails. When the field
+    is absent, report the divergence instead of failing (a service
+    without the field yet still passes).
     """
     body = error_body(exc)
     if exc.code != 404:
@@ -82,10 +84,25 @@ def check_rest_absent(resource, exc, missing_field, missing_real):
     if err.get("code") != 404 or not err.get("message"):
         fail(resource, f"expected error.code=404 and error.message, got {err!r}")
         return
-    if missing_field not in err:
+    value = err.get(missing_field)
+    if value is None:
+        items = err.get("errors")
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            value = items[0].get(missing_field)
+    if value is None:
         note(resource, f"404 body has no {missing_field} field "
                        f"(real API carries {missing_real}); divergence, follow-up")
-    ok(resource, "absent with 404 error body {code,message}")
+        ok(resource, "absent with 404 error body {code,message}")
+        return
+    if expected is None:
+        note(resource, f"404 body carries {missing_field}={value!r} but this "
+                       f"check has no expected value; divergence, follow-up")
+        ok(resource, "absent with 404 error body {code,message}")
+        return
+    if value != expected:
+        fail(resource, f"404 body {missing_field}={value!r}, expected {expected!r}")
+        return
+    ok(resource, f"absent with 404 error body, {missing_field}={expected!r}")
 
 
 def check_grpc_absent(resource, exc):
@@ -101,7 +118,8 @@ def check_bucket(client, mode):
         bucket = client.get_bucket(BUCKET)
     except NotFound as exc:
         if mode == "absent":
-            check_rest_absent(resource, exc, "reason", "reason: notFound")
+            check_rest_absent(resource, exc, "reason", "reason: notFound",
+                              expected="notFound")
         else:
             fail(resource, f"not found: {exc}")
         return
