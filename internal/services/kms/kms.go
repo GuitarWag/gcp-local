@@ -18,6 +18,15 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
+// purposeNumbers maps the proto3 enum numbers of CryptoKeyPurpose. Number 0
+// (unspecified) is absent so the ENCRYPT_DECRYPT default applies.
+var purposeNumbers = map[int64]string{
+	1: "ENCRYPT_DECRYPT",
+	2: purposeSign,
+	3: purposeDecrypt,
+	5: purposeMAC,
+}
+
 const (
 	nsKeyRings   = "kms/keyrings"
 	nsCryptoKeys = "kms/cryptokeys"
@@ -202,12 +211,20 @@ func (s *Service) cryptoKeyCollection(w http.ResponseWriter, r *http.Request, pa
 			s.writeErr(w, http.StatusBadRequest, "cryptoKeyId required")
 			return
 		}
-		var body struct {
-			Purpose string `json:"purpose"`
+		var raw struct {
+			Purpose json.RawMessage `json:"purpose"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.Purpose == "" {
-			body.Purpose = "ENCRYPT_DECRYPT"
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			s.writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		purpose, ok := decodeEnum(raw.Purpose, purposeNumbers)
+		if !ok {
+			s.writeErr(w, http.StatusBadRequest, "purpose not valid")
+			return
+		}
+		if purpose == "" {
+			purpose = "ENCRYPT_DECRYPT"
 		}
 		name := cryptoKeyName(project, loc, ring, id)
 		if _, err := s.store.Get(nsCryptoKeys, name); err == nil {
@@ -221,7 +238,7 @@ func (s *Service) cryptoKeyCollection(w http.ResponseWriter, r *http.Request, pa
 		}
 		stored := cryptoKeyStored{
 			Name:       name,
-			Purpose:    body.Purpose,
+			Purpose:    purpose,
 			CreateTime: time.Now().UTC(),
 			Key:        base64.StdEncoding.EncodeToString(keyBytes),
 		}

@@ -44,8 +44,42 @@ const (
 	protectionSoftware    = "SOFTWARE"
 	stateDestroyScheduled = "DESTROY_SCHEDULED"
 
+	errAlgorithmPurpose = "algorithm not supported for purpose"
+
 	destroyDelay = 30 * 24 * time.Hour
 )
+
+// algorithmNumbers maps the proto3 enum numbers of CryptoKeyVersionAlgorithm
+// to the algorithm names. The REST SDKs send numbers in request bodies.
+var algorithmNumbers = map[int64]string{
+	12: "RSA_SIGN_PKCS1_2048_SHA256",
+	13: "RSA_SIGN_PKCS1_3072_SHA256",
+	14: "RSA_SIGN_PKCS1_4096_SHA256",
+	15: "RSA_SIGN_PKCS1_4096_SHA512",
+	19: "RSA_DECRYPT_OAEP_2048_SHA256",
+	20: "RSA_DECRYPT_OAEP_3072_SHA256",
+	21: "RSA_DECRYPT_OAEP_4096_SHA256",
+	22: "RSA_DECRYPT_OAEP_4096_SHA512",
+	23: "RSA_DECRYPT_OAEP_2048_SHA1",
+	24: "RSA_DECRYPT_OAEP_3072_SHA1",
+	25: "RSA_DECRYPT_OAEP_4096_SHA1",
+	26: "EC_SIGN_P256_SHA256",
+	27: "EC_SIGN_P384_SHA384",
+	29: "EC_SIGN_ED25519",
+	30: "HMAC_SHA256",
+	31: "HMAC_SHA1",
+	32: "HMAC_SHA384",
+	33: "HMAC_SHA512",
+	34: "HMAC_SHA224",
+}
+
+// stateNumbers maps the proto3 enum numbers of CryptoKeyVersionState. State
+// 0 (unspecified) maps to the empty string so the request error stays the
+// same as an absent field.
+var stateNumbers = map[int64]string{
+	2: stateEnabled,
+	3: stateDisabled,
+}
 
 // algorithmInfo describes one supported CryptoKeyVersionAlgorithm.
 type algorithmInfo struct {
@@ -159,33 +193,17 @@ func (s *Service) createVersion(w http.ResponseWriter, r *http.Request, keyName 
 		s.writeErr(w, http.StatusNotFound, "cryptoKey not found")
 		return
 	}
-	var body struct {
-		Algorithm       string `json:"algorithm"`
-		ProtectionLevel string `json:"protectionLevel"`
+	var raw struct {
+		Algorithm       json.RawMessage `json:"algorithm"`
+		ProtectionLevel string          `json:"protectionLevel"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	info, ok := algorithms[body.Algorithm]
-	if !ok {
-		s.writeErr(w, http.StatusBadRequest, "algorithm not supported for purpose")
-		return
-	}
-	if body.ProtectionLevel == "" {
-		body.ProtectionLevel = protectionSoftware
-	}
-	if body.ProtectionLevel != info.protection {
-		s.writeErr(w, http.StatusBadRequest, "protectionLevel not valid for algorithm")
-		return
-	}
-	keySt, err := s.loadStoredKey(keyName)
-	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "cryptoKey not found")
-		return
-	}
-	if keySt.Purpose != info.purpose {
-		s.writeErr(w, http.StatusBadRequest, "algorithm not supported for purpose")
+	info, reqErr := s.checkVersionRequest(keyName, raw.Algorithm, raw.ProtectionLevel)
+	if reqErr != nil {
+		s.writeErr(w, reqErr.status, reqErr.msg)
 		return
 	}
 	n, err := s.nextVersionNumber(keyName)
@@ -197,15 +215,15 @@ func (s *Service) createVersion(w http.ResponseWriter, r *http.Request, keyName 
 	stored := cryptoKeyVersionStored{
 		Name:            versionName(keyName, strconv.Itoa(n)),
 		State:           stateEnabled,
-		Algorithm:       body.Algorithm,
-		ProtectionLevel: body.ProtectionLevel,
-		Purpose:         keySt.Purpose,
+		Algorithm:       info.name,
+		ProtectionLevel: info.protectionLevel,
+		Purpose:         info.purpose,
 		CreateTime:      now,
 		GenerateTime:    now,
 	}
 	switch info.purpose {
 	case purposeSign, purposeDecrypt:
-		pemStr, err := generatePrivateKeyPEM(info)
+		pemStr, err := generatePrivateKeyPEM(info.algorithmInfo)
 		if err != nil {
 			s.writeErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -225,6 +243,56 @@ func (s *Service) createVersion(w http.ResponseWriter, r *http.Request, keyName 
 		return
 	}
 	s.writeJSON(w, http.StatusOK, versionResource(stored))
+}
+
+// versionRequestError carries a rejected create request outcome. It exists
+// beside error so the caller can map the outcome to a status code without a
+// type switch.
+type versionRequestError struct {
+	status int
+	msg    string
+}
+
+func (e *versionRequestError) Error() string { return e.msg }
+
+// versionRequestInfo carries the validated fields of a create request.
+type versionRequestInfo struct {
+	algorithmInfo
+	name            string
+	protectionLevel string
+	purpose         string
+}
+
+// checkVersionRequest validates the algorithm, protection level and parent
+// key purpose of a CreateCryptoKeyVersion request.
+func (s *Service) checkVersionRequest(keyName string, algorithmRaw json.RawMessage, protectionLevel string) (versionRequestInfo, *versionRequestError) {
+	algorithm, ok := decodeEnum(algorithmRaw, algorithmNumbers)
+	if !ok {
+		return versionRequestInfo{}, &versionRequestError{http.StatusBadRequest, errAlgorithmPurpose}
+	}
+	info, ok := algorithms[algorithm]
+	if !ok {
+		return versionRequestInfo{}, &versionRequestError{http.StatusBadRequest, errAlgorithmPurpose}
+	}
+	if protectionLevel == "" {
+		protectionLevel = protectionSoftware
+	}
+	if protectionLevel != info.protection {
+		return versionRequestInfo{}, &versionRequestError{http.StatusBadRequest, "protectionLevel not valid for algorithm"}
+	}
+	keySt, err := s.loadStoredKey(keyName)
+	if err != nil {
+		return versionRequestInfo{}, &versionRequestError{http.StatusNotFound, "cryptoKey not found"}
+	}
+	if keySt.Purpose != info.purpose {
+		return versionRequestInfo{}, &versionRequestError{http.StatusBadRequest, errAlgorithmPurpose}
+	}
+	return versionRequestInfo{
+		algorithmInfo:   info,
+		name:            algorithm,
+		protectionLevel: protectionLevel,
+		purpose:         keySt.Purpose,
+	}, nil
 }
 
 func generatePrivateKeyPEM(info algorithmInfo) (string, error) {
@@ -351,14 +419,15 @@ func (s *Service) patchVersion(w http.ResponseWriter, r *http.Request, parent, n
 		s.writeErr(w, http.StatusNotFound, "cryptoKeyVersion not found")
 		return
 	}
-	var body struct {
-		State string `json:"state"`
+	var raw struct {
+		State json.RawMessage `json:"state"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if body.State != stateEnabled && body.State != stateDisabled {
+	newState, ok := decodeEnum(raw.State, stateNumbers)
+	if !ok || (newState != stateEnabled && newState != stateDisabled) {
 		s.writeErr(w, http.StatusBadRequest, "state can only be ENABLED or DISABLED")
 		return
 	}
@@ -366,7 +435,7 @@ func (s *Service) patchVersion(w http.ResponseWriter, r *http.Request, parent, n
 		s.writeErr(w, http.StatusBadRequest, "only ENABLED or DISABLED versions can be updated")
 		return
 	}
-	st.State = body.State
+	st.State = newState
 	data, _ := json.Marshal(st)
 	if err := s.store.Put(nsCryptoKeyVersions, st.Name, data); err != nil {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())

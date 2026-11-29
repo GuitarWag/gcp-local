@@ -28,7 +28,8 @@ func (s *Service) macSign(w http.ResponseWriter, r *http.Request, parent, n stri
 		return
 	}
 	var body struct {
-		Data string `json:"data"`
+		Data       string `json:"data"`
+		DataCrc32c string `json:"dataCrc32c"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
@@ -37,6 +38,10 @@ func (s *Service) macSign(w http.ResponseWriter, r *http.Request, parent, n stri
 	data, err := base64.StdEncoding.DecodeString(body.Data)
 	if err != nil {
 		s.writeErr(w, http.StatusBadRequest, "data not base64")
+		return
+	}
+	if !checkCRC32C(body.DataCrc32c, data) {
+		s.writeErr(w, http.StatusBadRequest, "dataCrc32c mismatch")
 		return
 	}
 	mac := hmacSum(info.hmacHash, st.HMACSecret, data)
@@ -77,8 +82,10 @@ func (s *Service) macVerify(w http.ResponseWriter, r *http.Request, parent, n st
 		return
 	}
 	var body struct {
-		Data string `json:"data"`
-		Mac  string `json:"mac"`
+		Data       string `json:"data"`
+		DataCrc32c string `json:"dataCrc32c"`
+		Mac        string `json:"mac"`
+		MacCrc32c  string `json:"macCrc32c"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
@@ -89,9 +96,17 @@ func (s *Service) macVerify(w http.ResponseWriter, r *http.Request, parent, n st
 		s.writeErr(w, http.StatusBadRequest, "data not base64")
 		return
 	}
+	if !checkCRC32C(body.DataCrc32c, data) {
+		s.writeErr(w, http.StatusBadRequest, "dataCrc32c mismatch")
+		return
+	}
 	tag, err := base64.StdEncoding.DecodeString(body.Mac)
 	if err != nil {
 		s.writeErr(w, http.StatusBadRequest, "mac not base64")
+		return
+	}
+	if !checkCRC32C(body.MacCrc32c, tag) {
+		s.writeErr(w, http.StatusBadRequest, "macCrc32c mismatch")
 		return
 	}
 	want := hmacSum(info.hmacHash, st.HMACSecret, data)
