@@ -373,6 +373,86 @@ func TestConsoleBigtableAPI(t *testing.T) {
 		}
 	}
 
+	// Bootstrap script: the page embeds its first-load data as JSON in
+	// a script tag. json.Marshal escapes <, > and & as \u003c etc., so
+	// decode the payload and compare the decoded strings, not the raw
+	// body text.
+	const bootOpen = `<script type="application/json" id="bigtable-bootstrap">`
+	const bootClose = `</script>`
+	start := strings.Index(string(body), bootOpen)
+	if start < 0 {
+		t.Fatalf("page body missing %q", bootOpen)
+	}
+	payload := string(body[start+len(bootOpen):])
+	end := strings.Index(payload, bootClose)
+	if end < 0 {
+		t.Fatalf("page body missing %q after %q", bootClose, bootOpen)
+	}
+	payload = payload[:end]
+	var boot struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			ID       string `json:"id"`
+			Rows     int    `json:"rows"`
+			Families []struct {
+				ID        string `json:"id"`
+				ValueType string `json:"valueType"`
+				GcRule    string `json:"gcRule"`
+			} `json:"families"`
+		} `json:"tables"`
+		Rows []struct {
+			Key      string `json:"key"`
+			Families []struct {
+				Cells []struct {
+					Value string `json:"value"`
+				} `json:"cells"`
+			} `json:"families"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(payload), &boot); err != nil {
+		t.Fatalf("decode bootstrap: %v (%s)", err, payload)
+	}
+	if len(boot.Tables) != 1 {
+		t.Fatalf("bootstrap tables = %d, want 1 (%s)", len(boot.Tables), payload)
+	}
+	bt := boot.Tables[0]
+	if bt.Name != fullName {
+		t.Errorf("bootstrap table name = %q, want %q", bt.Name, fullName)
+	}
+	if len(bt.Families) != 1 {
+		t.Fatalf("bootstrap families = %d, want 1 (%s)", len(bt.Families), payload)
+	}
+	bf := bt.Families[0]
+	if bf.ID != "cf" {
+		t.Errorf("bootstrap family id = %q, want cf", bf.ID)
+	}
+	if bf.ValueType != "STRING" {
+		t.Errorf("bootstrap family valueType = %q, want STRING", bf.ValueType)
+	}
+	if bf.GcRule != "versions > 3" {
+		t.Errorf("bootstrap family gcRule = %q, want %q", bf.GcRule, "versions > 3")
+	}
+	var bootRow, bootHello bool
+	for _, br := range boot.Rows {
+		if br.Key != "row1" {
+			continue
+		}
+		bootRow = true
+		for _, f := range br.Families {
+			for _, c := range f.Cells {
+				if c.Value == "hello console" {
+					bootHello = true
+				}
+			}
+		}
+	}
+	if !bootRow {
+		t.Errorf("bootstrap rows missing key row1 (%s)", payload)
+	}
+	if !bootHello {
+		t.Errorf("bootstrap row row1 missing cell value %q (%s)", "hello console", payload)
+	}
+
 	// Tables endpoint: the seeded table with its family config.
 	resp, body = bigtableGet(t, base+"/console/api/bigtable/tables")
 	if resp.StatusCode != http.StatusOK {
@@ -429,7 +509,7 @@ func TestConsoleBigtableAPI(t *testing.T) {
 		Rows []struct {
 			Key       string `json:"key"`
 			CellCount int    `json:"cellCount"`
-			Families []struct {
+			Families  []struct {
 				Cells []struct {
 					Qualifier string `json:"qualifier"`
 					Ts        int64  `json:"ts"`
