@@ -8,6 +8,13 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-11-29
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (155 Go, 29 Python, 25 TypeScript, 209 total). Closes #231.
+
 ## [0.18.1] - 2026-11-28
 
 ### Changed
@@ -888,7 +895,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.2...HEAD
+[0.18.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.2
 [0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
 [0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
 [0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
