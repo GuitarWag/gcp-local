@@ -1059,17 +1059,37 @@ func TestConsoleMetadataDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("page: %v", err)
 	}
-	pageBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("page status = %d want 404", resp.StatusCode)
-	}
-	if strings.Contains(string(pageBody), `href="/console/metadata"`) {
-		t.Errorf("sidebar still links /console/metadata:\n%s", pageBody)
 	}
 
 	resp2, body := doJSON(t, http.MethodGet, em.URL("/console/api/metadata/status"), nil)
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("api status = %d want 404 body=%s", resp2.StatusCode, body)
+	}
+
+	// The 404 page renders no sidebar, so the sidebar-drop check must
+	// run against the overview page's sidebar nav. The overview's
+	// summary table still links every page, so the whole body is not
+	// the right place to look for the href.
+	overview, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("overview: %v", err)
+	}
+	overviewBody, _ := io.ReadAll(overview.Body)
+	overview.Body.Close()
+	if overview.StatusCode != http.StatusOK {
+		t.Fatalf("overview status = %d want 200", overview.StatusCode)
+	}
+	overviewText := string(overviewBody)
+	navStart := strings.Index(overviewText, `<nav class="sidebar">`)
+	navEnd := strings.Index(overviewText, "</nav>")
+	if navStart < 0 || navEnd < 0 || navEnd < navStart {
+		t.Fatalf("sidebar not found in overview body:\n%s", overviewText)
+	}
+	sidebar := overviewText[navStart:navEnd]
+	if strings.Contains(sidebar, `href="/console/metadata"`) {
+		t.Errorf("sidebar links /console/metadata:\n%s", sidebar)
 	}
 }
