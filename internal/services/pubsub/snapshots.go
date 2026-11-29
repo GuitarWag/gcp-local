@@ -28,7 +28,7 @@ func (s *Service) putSnapshot(rec snapshotRecord) error {
 	return s.store.Put(nsSnapshots, rec.Name, data)
 }
 
-func (s *Service) getSnapshot(name string) (snapshotRecord, error) {
+func (s *Service) loadSnapshot(name string) (snapshotRecord, error) {
 	data, err := s.store.Get(nsSnapshots, name)
 	if err != nil {
 		return snapshotRecord{}, ErrSnapshotMissing
@@ -42,7 +42,7 @@ func (s *Service) getSnapshot(name string) (snapshotRecord, error) {
 
 // CreateSnapshot captures the subscription's current sequence counter as the
 // offset. ExpireTime is stored and echoed but never enforced.
-func (s *Service) CreateSnapshot(name, subName string, labels map[string]string) (snapshotResource, error) {
+func (s *Service) createSnapshot(name, subName string, labels map[string]string) (snapshotResource, error) {
 	sub, err := s.getSubscription(subName)
 	if err != nil {
 		return snapshotResource{}, ErrSubMissing
@@ -50,7 +50,7 @@ func (s *Service) CreateSnapshot(name, subName string, labels map[string]string)
 	if name == "" {
 		return snapshotResource{}, ErrInvalidMask
 	}
-	if _, err := s.getSnapshot(name); err == nil {
+	if _, err := s.loadSnapshot(name); err == nil {
 		return snapshotResource{}, ErrAlreadyExists
 	}
 	s.mu.Lock()
@@ -73,15 +73,15 @@ func (s *Service) CreateSnapshot(name, subName string, labels map[string]string)
 	return rec.snapshotResource, nil
 }
 
-func (s *Service) GetSnapshot(name string) (snapshotResource, error) {
-	rec, err := s.getSnapshot(name)
+func (s *Service) getSnapshot(name string) (snapshotResource, error) {
+	rec, err := s.loadSnapshot(name)
 	if err != nil {
 		return snapshotResource{}, err
 	}
 	return rec.snapshotResource, nil
 }
 
-func (s *Service) ListSnapshots(projectPrefix string) ([]snapshotResource, error) {
+func (s *Service) listSnapshots(projectPrefix string) ([]snapshotResource, error) {
 	all, err := s.store.List(nsSnapshots, projectPrefix)
 	if err != nil {
 		return nil, err
@@ -100,8 +100,8 @@ func (s *Service) ListSnapshots(projectPrefix string) ([]snapshotResource, error
 
 // UpdateSnapshot mutates only labels. Any other path, and an empty mask,
 // is rejected the same way UpdateSubscription rejects them.
-func (s *Service) UpdateSnapshot(name string, mask []string, labels map[string]string) (snapshotResource, error) {
-	rec, err := s.getSnapshot(name)
+func (s *Service) updateSnapshot(name string, mask []string, labels map[string]string) (snapshotResource, error) {
+	rec, err := s.loadSnapshot(name)
 	if err != nil {
 		return snapshotResource{}, err
 	}
@@ -179,7 +179,7 @@ func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, full, b
 		s.writeErr(w, http.StatusBadRequest, "snapshot name mismatch")
 		return
 	}
-	snap, err := s.CreateSnapshot(full, body.Snapshot.Subscription, body.Snapshot.Labels)
+	snap, err := s.createSnapshot(full, body.Snapshot.Subscription, body.Snapshot.Labels)
 	if err != nil {
 		s.writeSnapshotErr(w, err)
 		return
@@ -187,8 +187,8 @@ func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, full, b
 	s.writeJSON(w, http.StatusOK, snapshotJSON(snap))
 }
 
-func (s *Service) snapshotGet(w http.ResponseWriter, r *http.Request, name string) {
-	snap, err := s.GetSnapshot(name)
+func (s *Service) snapshotGet(w http.ResponseWriter, _ *http.Request, name string) {
+	snap, err := s.getSnapshot(name)
 	if err != nil {
 		s.writeSnapshotErr(w, err)
 		return
@@ -209,7 +209,7 @@ func (s *Service) snapshotList(w http.ResponseWriter, r *http.Request) {
 			start = n
 		}
 	}
-	snaps, err := s.ListSnapshots("")
+	snaps, err := s.listSnapshots("")
 	if err != nil {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -252,7 +252,7 @@ func (s *Service) snapshotUpdate(w http.ResponseWriter, r *http.Request, name st
 	if body.UpdateMask != "" {
 		mask = strings.Split(body.UpdateMask, ",")
 	}
-	snap, err := s.UpdateSnapshot(name, mask, body.Snapshot.Labels)
+	snap, err := s.updateSnapshot(name, mask, body.Snapshot.Labels)
 	if err != nil {
 		s.writeSnapshotErr(w, err)
 		return
@@ -260,7 +260,7 @@ func (s *Service) snapshotUpdate(w http.ResponseWriter, r *http.Request, name st
 	s.writeJSON(w, http.StatusOK, snapshotJSON(snap))
 }
 
-func (s *Service) snapshotDelete(w http.ResponseWriter, r *http.Request, name string) {
+func (s *Service) snapshotDelete(w http.ResponseWriter, _ *http.Request, name string) {
 	if err := s.DeleteSnapshot(name); err != nil {
 		s.writeSnapshotErr(w, err)
 		return

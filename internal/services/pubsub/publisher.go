@@ -96,7 +96,7 @@ func (s *Service) DeleteTopic(name string) error {
 // stored record. mask holds FieldMask paths; only "labels" and
 // "message_retention_duration" are supported. A masked map field is
 // replaced wholesale, matching Google field-mask semantics.
-func (s *Service) UpdateTopic(name string, mask []string, labels map[string]string, retention string) (topicResource, error) {
+func (s *Service) updateTopic(name string, mask []string, labels map[string]string, retention string) (topicResource, error) {
 	data, err := s.store.Get(nsTopics, name)
 	if err != nil {
 		if errors.Is(err, state.ErrNotFound) {
@@ -174,7 +174,7 @@ func (s *Service) PublishMessages(topic string, msgs []Message) ([]string, error
 // ListTopics returns the full topic resources under projectPrefix,
 // sorted by name. Shared by the gRPC ListTopics and the REST collection
 // handler.
-func (s *Service) ListTopics(projectPrefix string) ([]topicResource, error) {
+func (s *Service) listTopics(projectPrefix string) ([]topicResource, error) {
 	all, err := s.store.List(nsTopics, projectPrefix)
 	if err != nil {
 		return nil, err
@@ -274,7 +274,7 @@ func (s *Service) handleTopicsList(w http.ResponseWriter, r *http.Request, proje
 		}
 		offset = n
 	}
-	topics, err := s.ListTopics("projects/" + project + "/topics/")
+	topics, err := s.listTopics("projects/" + project + "/topics/")
 	if err != nil {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
 		return
