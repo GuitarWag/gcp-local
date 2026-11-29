@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="overview-strip">
+  <div class="card">
+    <div class="label">Project</div>
+    <div class="value mono"><span id="project">-</span></div>
+    <div class="sub">default project id</div>
+  </div>
+  <div class="card">
+    <div class="label">Surface</div>
+    <div class="value mono" style="font-size: 14px;"><span id="surface">-</span></div>
+    <div class="sub">reachable wire surface</div>
+  </div>
+  <div class="card">
+    <div class="label">State</div>
+    <div class="value"><span class="pill ok">ready</span></div>
+    <div class="sub">SQLite-backed data path</div>
+  </div>
+</div>
+<div class="split" style="margin-top: 16px;">
+  <div class="col">
+    <h3>Databases</h3>
+    <div id="empty-note" class="hint-block">No databases yet.</div>
+    <ul id="databases" class="kv"></ul>
+  </div>
+  <div class="col">
+    <h3 id="detail-title">Database</h3>
+    <h3>Tables</h3>
+    <table class="compact">
+      <thead><tr><th>Table</th><th>Rows</th></tr></thead>
+      <tbody id="tables"></tbody>
+    </table>
+    <h3>Recorded DDL</h3>
+    <ul id="ddl" class="kv"></ul>
+  </div>
+</div>
+<div style="margin-top: 16px;">
+  <h3>Sessions</h3>
+  <table class="compact">
+    <thead><tr><th>Name</th><th>Database</th><th>Multiplexed</th><th>Created</th><th>Last used</th></tr></thead>
+    <tbody id="sessions"></tbody>
+  </table>
+</div>
+{{end}}
