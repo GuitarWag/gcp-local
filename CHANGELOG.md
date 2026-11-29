@@ -8,6 +8,15 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-29
+
+### Added
+
+- **Cloud SQL Admin API.** The cloudsql service serves the sqladmin v1beta4
+  REST surface: databases CRUD, backupRuns (newest first, paginated), a static
+  flags table filtered by databaseVersion, and operations.get that reports
+  DONE immediately for polling. Closes #134.
+
 ## [0.19.0] - 2026-11-29
 
 ### Added
@@ -913,7 +922,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.0
 [0.19.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.19.0
 [0.18.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.2
 [0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
