@@ -17,7 +17,7 @@
   "dependencies": {
     "@google-cloud/firestore": "^7.10.0",
     "googleapis": "^144.0.0",
-    "@google-cloud/kms": "3.2.0",
+    "@google-cloud/kms": "6.3.0",
     "@google-cloud/pubsub": "^4.6.0",
     "@google-cloud/storage": "^7.7.0",
     "@google-cloud/iam-credentials": "^5.1.0"
