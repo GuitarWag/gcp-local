@@ -37,10 +37,11 @@ func (s *Service) handleLogsList(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = off
 	}
-	// The parent path is always part of the match set, so every log under
-	// the project qualifies; resourceNames only narrows the same set.
+	// The parent is always part of the match set, so every log under the
+	// project matches; resourceNames members from other scopes do not
+	// match project logs.
 	if rn := q["resourceNames"]; len(rn) > 0 {
-		names = filterResourceNames(names, rn)
+		names = filterResourceNames(names, rn, "projects/"+r.PathValue("p"))
 	}
 	start := min(offset, len(names))
 	end := len(names)
@@ -84,15 +85,18 @@ func (s *Service) listLogNames(r *http.Request) ([]string, error) {
 	return names, nil
 }
 
-func filterResourceNames(names, resourceNames []string) []string {
-	set := map[string]bool{}
-	for _, rn := range resourceNames {
-		set[rn] = true
-	}
+// filterResourceNames keeps names that equal a match-set member or sit
+// under one. The parent is always a member, so a log matches when a
+// member is its full name or a path-segment prefix of it.
+func filterResourceNames(names, resourceNames []string, parent string) []string {
+	members := append([]string{parent}, resourceNames...)
 	var out []string
 	for _, n := range names {
-		if set[n] {
-			out = append(out, n)
+		for _, m := range members {
+			if n == m || strings.HasPrefix(n, m+"/") {
+				out = append(out, n)
+				break
+			}
 		}
 	}
 	return out
