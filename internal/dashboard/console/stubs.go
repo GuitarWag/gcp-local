@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// Both Bigtable and Spanner are stub services. They render the same
-// status card and a short note about what's implemented.
+// Bigtable is a stub service. It renders the same status card and a
+// short note about what's implemented.
 
 const stubPageJS = `
 window.__page = function () {
@@ -29,24 +29,10 @@ func (s *Service) pageBigtable(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Service) pageSpanner(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "stubservice.html", "Spanner", "spanner", map[string]any{
-		"PageScript": template.JS("window.__consoleBasePath = 'spanner';" + stubPageJS),
-	})
-}
-
 func (s *Service) apiBigtable(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasSuffix(r.URL.Path, "/status") {
 		http.NotFound(w, r)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.opts.Bigtable.ConsoleStatus())
-}
-
-func (s *Service) apiSpanner(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasSuffix(r.URL.Path, "/status") {
-		http.NotFound(w, r)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.opts.Spanner.ConsoleStatus())
 }

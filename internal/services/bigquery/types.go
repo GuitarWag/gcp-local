@@ -2,6 +2,7 @@ package bigquery
 
 import (
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -21,19 +22,40 @@ const (
 	bqTypeBoolean = "BOOLEAN"
 )
 
+type datasetReference struct {
+	ProjectID string `json:"projectId"`
+	DatasetID string `json:"datasetId"`
+}
+
+type tableReference struct {
+	ProjectID string `json:"projectId"`
+	DatasetID string `json:"datasetId"`
+	TableID   string `json:"tableId"`
+}
+
+type jobReference struct {
+	ProjectID string `json:"projectId"`
+	JobID     string `json:"jobId"`
+	Location  string `json:"location,omitempty"`
+}
+
 type dataset struct {
-	ID         string    `json:"datasetId"`
-	Kind       string    `json:"kind"`
-	CreateTime time.Time `json:"creationTime"`
+	ID               string           `json:"datasetId"`
+	Kind             string           `json:"kind"`
+	DatasetReference datasetReference `json:"datasetReference"`
+	CreateTime       time.Time        `json:"creationTime"`
 }
 
 type table struct {
-	ID         string         `json:"tableId"`
-	DatasetID  string         `json:"datasetId"`
-	Kind       string         `json:"kind"`
-	Schema     tableSchema    `json:"schema"`
-	CreateTime time.Time      `json:"creationTime"`
-	Raw        map[string]any `json:"-"`
+	ID               string         `json:"id,omitempty"`
+	TableReference   tableReference `json:"tableReference"`
+	Kind             string         `json:"kind"`
+	Type             string         `json:"type"`
+	Schema           tableSchema    `json:"schema"`
+	CreateTime       string         `json:"creationTime"`
+	LastModifiedTime string         `json:"lastModifiedTime"`
+	DatasetID        string         `json:"-"` // console only
+	Raw              map[string]any `json:"-"`
 }
 
 type tableSchema struct {
@@ -63,10 +85,18 @@ type queryResponseSchema struct {
 }
 
 type queryResponse struct {
-	JobComplete bool                `json:"jobComplete"`
-	Schema      queryResponseSchema `json:"schema"`
-	Rows        []row               `json:"rows"`
-	TotalRows   string              `json:"totalRows"`
+	Kind         string              `json:"kind,omitempty"`
+	JobComplete  bool                `json:"jobComplete"`
+	Schema       queryResponseSchema `json:"schema"`
+	Rows         []row               `json:"rows"`
+	TotalRows    string              `json:"totalRows"`
+	JobReference *jobReference       `json:"jobReference,omitempty"`
+}
+
+// millisNow formats the current time as epoch milliseconds, the shape the
+// BigQuery API uses for creationTime and lastModifiedTime.
+func millisNow() string {
+	return strconv.FormatInt(time.Now().UnixMilli(), 10)
 }
 
 type row struct {

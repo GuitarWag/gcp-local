@@ -30,3 +30,10 @@ def test_secret_crud_and_access(emulator_url):
 def test_secret_missing_id_returns_400(emulator_url):
     r = requests.post(f"{emulator_url}/v1/projects/{PROJECT}/secrets", json={})
     assert r.status_code == 400
+    assert r.json()["error"]["status"] == "INVALID_ARGUMENT"
+
+
+def test_secret_get_missing_returns_404(emulator_url):
+    r = requests.get(f"{emulator_url}/v1/projects/{PROJECT}/secrets/does-not-exist")
+    assert r.status_code == 404
+    assert r.json()["error"]["status"] == "NOT_FOUND"

@@ -7,3 +7,4 @@ google-auth>=2.20
 google-cloud-build>=3.0
 psycopg2-binary>=2.9
 mysql-connector-python>=8.0
+google-cloud-secret-manager>=2.20
