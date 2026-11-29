@@ -142,7 +142,7 @@ func (s *Service) listBuilds(w http.ResponseWriter, r *http.Request, project, lo
 	if !ok {
 		return
 	}
-	out := map[string]any{"builds": recs}
+	out := map[string]any{segBuilds: recs}
 	if nextPage != "" {
 		out["nextPageToken"] = nextPage
 	}
@@ -154,37 +154,13 @@ func (s *Service) listBuilds(w http.ResponseWriter, r *http.Request, project, lo
 // pageSize/pageToken. pageSize absent (or 0) returns all records with no
 // nextPageToken.
 func (s *Service) listRecords(w http.ResponseWriter, r *http.Request, ns, prefix string) ([]map[string]any, string, bool) {
-	q := r.URL.Query()
-	pageSize := 0
-	if v := q.Get("pageSize"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageSize: %q", v))
-			return nil, "", false
-		}
-		pageSize = n
+	pageSize, offset, ok := s.pageParams(w, r)
+	if !ok {
+		return nil, "", false
 	}
-	offset := 0
-	if tok := q.Get("pageToken"); tok != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(tok)
-		if err != nil {
-			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageToken: %q", tok))
-			return nil, "", false
-		}
-		offset, err = strconv.Atoi(string(raw))
-		if err != nil || offset < 0 {
-			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageToken: %q", tok))
-			return nil, "", false
-		}
-	}
-	var filterField, filterValue string
-	if f := q.Get("filter"); f != "" {
-		m := filterRe.FindStringSubmatch(f)
-		if m == nil {
-			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("unsupported filter: %q", f))
-			return nil, "", false
-		}
-		filterField, filterValue = m[1], m[2]
+	filterField, filterValue, ok := s.listFilter(w, r)
+	if !ok {
+		return nil, "", false
 	}
 
 	all, err := s.store.List(ns, prefix)
@@ -200,6 +176,65 @@ func (s *Service) listRecords(w http.ResponseWriter, r *http.Request, ns, prefix
 		}
 		recs = append(recs, rec)
 	}
+	sortRecords(recs)
+	recs = applyFilter(recs, filterField, filterValue)
+	if offset > len(recs) {
+		offset = len(recs)
+	}
+	recs = recs[offset:]
+	var nextPage string
+	if pageSize > 0 && len(recs) > pageSize {
+		recs = recs[:pageSize]
+		nextPage = encodePageToken(offset + pageSize)
+	}
+	return recs, nextPage, true
+}
+
+// pageParams parses pageSize and pageToken. pageSize absent (or 0) means
+// "all records".
+func (s *Service) pageParams(w http.ResponseWriter, r *http.Request) (pageSize, offset int, ok bool) {
+	q := r.URL.Query()
+	if v := q.Get("pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageSize: %q", v))
+			return 0, 0, false
+		}
+		pageSize = n
+	}
+	if tok := q.Get("pageToken"); tok != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(tok)
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageToken: %q", tok))
+			return 0, 0, false
+		}
+		offset, err = strconv.Atoi(string(raw))
+		if err != nil || offset < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid pageToken: %q", tok))
+			return 0, 0, false
+		}
+	}
+	return pageSize, offset, true
+}
+
+// listFilter parses the single-equality-term filter: status="X" or
+// id="X". Any other expression is an error.
+func (s *Service) listFilter(w http.ResponseWriter, r *http.Request) (field, value string, ok bool) {
+	f := r.URL.Query().Get("filter")
+	if f == "" {
+		return "", "", true
+	}
+	m := filterRe.FindStringSubmatch(f)
+	if m == nil {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("unsupported filter: %q", f))
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// sortRecords orders createTime descending, id descending as a
+// deterministic tie-break.
+func sortRecords(recs []map[string]any) {
 	sort.SliceStable(recs, func(i, j int) bool {
 		ti, _ := parseTime(recs[i]["createTime"])
 		tj, _ := parseTime(recs[j]["createTime"])
@@ -208,23 +243,24 @@ func (s *Service) listRecords(w http.ResponseWriter, r *http.Request, ns, prefix
 		}
 		return str(recs[i]["id"]) > str(recs[j]["id"])
 	})
-	if filterField != "" {
-		kept := recs[:0]
-		for _, rec := range recs {
-			if str(rec[filterField]) == filterValue {
-				kept = append(kept, rec)
-			}
+}
+
+// applyFilter keeps records whose field equals value. An empty field
+// keeps everything.
+func applyFilter(recs []map[string]any, field, value string) []map[string]any {
+	if field == "" {
+		return recs
+	}
+	kept := recs[:0]
+	for _, rec := range recs {
+		if str(rec[field]) == value {
+			kept = append(kept, rec)
 		}
-		recs = kept
 	}
-	if offset > len(recs) {
-		offset = len(recs)
-	}
-	recs = recs[offset:]
-	nextPage := ""
-	if pageSize > 0 && len(recs) > pageSize {
-		recs = recs[:pageSize]
-		nextPage = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset + pageSize)))
-	}
-	return recs, nextPage, true
+	return kept
+}
+
+// encodePageToken renders an offset as the opaque next-page token.
+func encodePageToken(offset int) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset)))
 }

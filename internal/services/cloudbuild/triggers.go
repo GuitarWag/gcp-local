@@ -32,7 +32,7 @@ func (s *Service) triggerItem(w http.ResponseWriter, r *http.Request, project, l
 	case verb == "run" && r.Method == http.MethodPost:
 		s.runTrigger(w, r, project, loc, id, opPrefix)
 	case verb == "" && r.Method == http.MethodGet:
-		s.getTrigger(w, r, project, loc, id)
+		s.getTrigger(w, project, loc, id)
 	case verb == "" && r.Method == http.MethodPatch:
 		s.patchTrigger(w, r, project, loc, id)
 	case verb == "" && r.Method == http.MethodDelete:
@@ -76,7 +76,7 @@ func (s *Service) createTrigger(w http.ResponseWriter, r *http.Request, project,
 	httpresp.JSON(w, http.StatusOK, body)
 }
 
-func (s *Service) getTrigger(w http.ResponseWriter, r *http.Request, project, loc, id string) {
+func (s *Service) getTrigger(w http.ResponseWriter, project, loc, id string) {
 	data, err := s.store.Get(nsTriggers, triggerKey(project, loc, id))
 	if errors.Is(err, state.ErrNotFound) {
 		// Fall back to the user-assigned name.
@@ -127,7 +127,7 @@ func (s *Service) listTriggers(w http.ResponseWriter, r *http.Request, project, 
 	if !ok {
 		return
 	}
-	out := map[string]any{"triggers": recs}
+	out := map[string]any{segTriggers: recs}
 	if nextPage != "" {
 		out["nextPageToken"] = nextPage
 	}

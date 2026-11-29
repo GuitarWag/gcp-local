@@ -30,6 +30,10 @@ const (
 	// Real default when the request omits Build.timeout.
 	defaultTimeout = "3600s"
 
+	// Path segment and list-response keys.
+	segBuilds   = "builds"
+	segTriggers = "triggers"
+
 	tickInterval = 100 * time.Millisecond
 )
 
@@ -73,18 +77,18 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	switch len(parts) {
 	case 3:
 		switch parts[2] {
-		case "builds":
+		case segBuilds:
 			s.buildCollection(w, r, parts[1], legacyLocation, "operations/")
 			return true
-		case "triggers":
+		case segTriggers:
 			s.triggerCollection(w, r, parts[1], legacyLocation)
 			return true
 		}
 	case 4:
 		switch parts[2] {
-		case "builds":
+		case segBuilds:
 			return s.buildItem(w, r, parts[1], legacyLocation, parts[3])
-		case "triggers":
+		case segTriggers:
 			return s.triggerItem(w, r, parts[1], legacyLocation, parts[3], "operations/")
 		}
 	}
@@ -94,15 +98,15 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 func (s *Service) handleRegional(w http.ResponseWriter, r *http.Request, project, loc string, rest []string) bool {
 	opPrefix := fmt.Sprintf("projects/%s/locations/%s/operations/", project, loc)
 	switch {
-	case len(rest) == 1 && rest[0] == "builds":
+	case len(rest) == 1 && rest[0] == segBuilds:
 		s.buildCollection(w, r, project, loc, opPrefix)
 		return true
-	case len(rest) == 2 && rest[0] == "builds":
+	case len(rest) == 2 && rest[0] == segBuilds:
 		return s.buildItem(w, r, project, loc, rest[1])
-	case len(rest) == 1 && rest[0] == "triggers":
+	case len(rest) == 1 && rest[0] == segTriggers:
 		s.triggerCollection(w, r, project, loc)
 		return true
-	case len(rest) == 2 && rest[0] == "triggers":
+	case len(rest) == 2 && rest[0] == segTriggers:
 		return s.triggerItem(w, r, project, loc, rest[1], opPrefix)
 	case len(rest) == 2 && rest[0] == "operations":
 		key := buildKey(project, loc, rest[1])
