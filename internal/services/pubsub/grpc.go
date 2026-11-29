@@ -353,6 +353,13 @@ func snapshotPB(snap snapshotResource) *pb.Snapshot {
 }
 
 func (s *subscriberServer) Pull(_ context.Context, req *pb.PullRequest) (*pb.PullResponse, error) {
+	sub, err := s.svc.getSubscription(req.GetSubscription())
+	if err != nil {
+		return nil, status.Error(codes.NotFound, "subscription not found")
+	}
+	if sub.Detached {
+		return nil, status.Error(codes.FailedPrecondition, "Subscription has been detached. To recover, delete and recreate the subscription.")
+	}
 	msgs, err := s.svc.PullMessages(req.GetSubscription(), int(req.GetMaxMessages()))
 	if err != nil {
 		return nil, status.Error(codes.NotFound, "subscription not found")
@@ -396,8 +403,12 @@ func (s *subscriberServer) StreamingPull(stream pb.Subscriber_StreamingPullServe
 	if subName == "" {
 		return status.Error(codes.InvalidArgument, "subscription required")
 	}
-	if _, err := s.svc.getSubscription(subName); err != nil {
+	sub, err := s.svc.getSubscription(subName)
+	if err != nil {
 		return status.Error(codes.NotFound, "subscription not found")
+	}
+	if sub.Detached {
+		return status.Error(codes.FailedPrecondition, "Subscription has been detached. To recover, delete and recreate the subscription.")
 	}
 
 	// Process any acks/modAcks in the first request and then run reader+pusher loops.
