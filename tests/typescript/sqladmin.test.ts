@@ -66,14 +66,14 @@ interface Run {
   selfLink?: string;
 }
 
-function opFields(op: Op, instance: string, type: string) {
+function opFields(op: Op, type: string, targetId: string) {
   expect(op.kind).toBe("sql#operation");
   expect(op.status).toBe("DONE");
   expect(op.operationType).toBe(type);
   expect(op.name).toMatch(new RegExp(`^projects/${PROJECT}/operations/op-`));
-  expect(op.targetId).toBe(instance);
+  expect(op.targetId).toBe(targetId);
   expect(op.targetProject).toBe(PROJECT);
-  expect(op.targetLink).toContain(instance);
+  expect(op.targetLink).toContain(targetId);
   expect(op.insertTime).toBeTruthy();
   expect(op.startTime).toBeTruthy();
   expect(op.endTime).toBeTruthy();
@@ -115,7 +115,7 @@ describe("sqladmin databases", () => {
   it("insert returns a CREATE_DATABASE operation and get reads it back", async () => {
     await makeInstance("tsdb");
     const op = await insertDatabase("tsdb", "app-db");
-    opFields(op, "tsdb", "CREATE_DATABASE");
+    opFields(op, "CREATE_DATABASE", "app-db");
     expect(op.targetLink).toContain("/databases/app-db");
 
     const got = await sqladmin.databases.get({
@@ -205,7 +205,7 @@ describe("sqladmin databases", () => {
       database: "upd-db",
       requestBody: { charset: "UTF8", collation: "en_US.utf8" },
     });
-    opFields(op.data as Op, "tsdb", "UPDATE_DATABASE");
+    opFields(op.data as Op, "UPDATE_DATABASE", "upd-db");
 
     const got = await sqladmin.databases.get({
       project: PROJECT,
@@ -224,7 +224,7 @@ describe("sqladmin databases", () => {
       database: "patch-db",
       requestBody: { charset: "SQL_ASCII" },
     });
-    opFields(op.data as Op, "tsdb", "UPDATE_DATABASE");
+    opFields(op.data as Op, "UPDATE_DATABASE", "patch-db");
 
     const got = await sqladmin.databases.get({
       project: PROJECT,
@@ -285,7 +285,7 @@ describe("sqladmin databases", () => {
       instance: "tsdb",
       database: "gone-db",
     });
-    opFields(op.data as Op, "tsdb", "DELETE_DATABASE");
+    opFields(op.data as Op, "DELETE_DATABASE", "gone-db");
 
     await expect(
       sqladmin.databases.get({
@@ -302,7 +302,7 @@ describe("sqladmin databases", () => {
     expect((list.data.items ?? []).map((d) => d.name)).not.toContain("gone-db");
 
     const again = await insertDatabase("tsdb", "gone-db");
-    opFields(again, "tsdb", "CREATE_DATABASE");
+    opFields(again, "CREATE_DATABASE", "gone-db");
   });
 
   it("every databases call on an unknown instance returns 404", async () => {
@@ -357,7 +357,7 @@ describe("sqladmin backupRuns", () => {
       instance: "tsbak",
       requestBody: { description: "first" },
     })).data as Op;
-    opFields(op, "tsbak", "BACKUP_VOLUME");
+    opFields(op, "BACKUP_VOLUME", "tsbak");
   });
 
   it("get returns a SUCCESSFUL BackupRun without a project field", async () => {
@@ -615,7 +615,7 @@ describe("sqladmin operations", () => {
       operation: op.name as string,
     });
     expect(got.data.status).toBe("DONE");
-    expect(got.data.targetId).toBe("tsops-gone");
+    expect(got.data.targetId).toBe("gone-db");
   });
 });
 
