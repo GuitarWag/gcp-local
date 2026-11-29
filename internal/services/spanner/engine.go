@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -154,5 +155,100 @@ func (e *engine) ddlLog(database string) []string {
 	defer e.mu.Unlock()
 	out := make([]string, len(e.ddls[database]))
 	copy(out, e.ddls[database])
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// Read-only console accessors
+// ---------------------------------------------------------------------------
+
+// dbInfo is the console projection of one database.
+type dbInfo struct {
+	name          string
+	tables        int
+	ddlStatements int
+}
+
+// consoleTable is one table with its row count for the console.
+type consoleTable struct {
+	name string
+	rows int
+}
+
+// dbIfPresent returns the handle only when the path is already in dbs.
+// Console callers must use this (or hasDatabase) instead of dbFor, which
+// auto-creates on lookup and would turn a 404 decision into a create.
+func (e *engine) dbIfPresent(database string) (*sql.DB, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	db, ok := e.dbs[database]
+	return db, ok
+}
+
+// listDatabases snapshots paths, handles, and DDL counts under the lock,
+// then counts tables on each handle outside it.
+func (e *engine) listDatabases() []dbInfo {
+	e.mu.Lock()
+	paths := make([]string, 0, len(e.dbs))
+	handles := make(map[string]*sql.DB, len(e.dbs))
+	ddlCounts := make(map[string]int, len(e.dbs))
+	for path, db := range e.dbs {
+		paths = append(paths, path)
+		handles[path] = db
+		ddlCounts[path] = len(e.ddls[path])
+	}
+	e.mu.Unlock()
+	sort.Strings(paths)
+	out := make([]dbInfo, 0, len(paths))
+	for _, path := range paths {
+		out = append(out, dbInfo{
+			name:          path,
+			tables:        countTables(handles[path]),
+			ddlStatements: ddlCounts[path],
+		})
+	}
+	return out
+}
+
+// countTables runs one COUNT over sqlite_master outside the engine lock.
+func countTables(db *sql.DB) int {
+	if db == nil {
+		return 0
+	}
+	var n int
+	q := "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+	if err := db.QueryRow(q).Scan(&n); err != nil {
+		return 0
+	}
+	return n
+}
+
+// tables returns each user table with its row count, sorted by name. The
+// caller checks existence first; unknown databases return nil.
+func (e *engine) tables(database string) []consoleTable {
+	db, ok := e.dbIfPresent(database)
+	if !ok {
+		return nil
+	}
+	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]consoleTable, 0, len(names))
+	for _, name := range names {
+		var n int
+		_ = db.QueryRow(fmt.Sprintf("SELECT COUNT(*) FROM %s", quoteIdent(name))).Scan(&n)
+		out = append(out, consoleTable{name: name, rows: n})
+	}
 	return out
 }
