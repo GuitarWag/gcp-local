@@ -8,6 +8,7 @@ import (
 )
 
 const metadataPageID = "metadata"
+const keyStatus = "status"
 
 const metadataPageJS = `
 window.__page = function () {
@@ -119,7 +120,7 @@ type metadataIDTokenReq struct {
 func (s *Service) apiMetadata(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/console/api/metadata/")
 	switch rest {
-	case "status":
+	case keyStatus:
 		writeJSON(w, http.StatusOK, s.opts.Metadata.ConsoleStatus())
 	case "token":
 		writeJSON(w, http.StatusOK, s.opts.Metadata.ConsoleAccessToken())
