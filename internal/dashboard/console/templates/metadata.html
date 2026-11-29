@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="overview-strip">
+  <div class="card">
+    <div class="label">Project</div>
+    <div class="value mono"><span id="proj">-</span></div>
+    <div class="sub">GCP project id</div>
+  </div>
+  <div class="card">
+    <div class="label">Numeric project</div>
+    <div class="value mono"><span id="numeric-project">-</span></div>
+    <div class="sub">numeric project id</div>
+  </div>
+  <div class="card">
+    <div class="label">Service account</div>
+    <div class="value mono"><span id="sa-email">-</span></div>
+    <div class="sub">default identity</div>
+  </div>
+</div>
+<div class="split">
+  <div class="col">
+    <h3>Identity</h3>
+    <ul class="kv">
+      <li><b>Aliases</b><span id="aliases">-</span></li>
+      <li><b>Scopes</b><ul id="scopes"></ul></li>
+      <li><b>kid</b><span id="kid" class="mono">-</span></li>
+    </ul>
+    <h3>Access token</h3>
+    <button id="token-btn" type="button">Fetch access token</button>
+    <pre class="payload" id="token-out">Token appears here.</pre>
+  </div>
+  <div class="col">
+    <h3>Signing keys (JWKS)</h3>
+    <table class="compact">
+      <thead><tr><th>Field</th><th>Value</th></tr></thead>
+      <tbody id="jwks-body"><tr><td colspan="2">-</td></tr></tbody>
+    </table>
+    <h3>ID token</h3>
+    <form id="id-form">
+      <label>audience<input name="audience" required placeholder="https://example.com"></label>
+      <label>sub (optional)<input name="sub" placeholder="000000000000000000000"></label>
+      <label>email (optional)<input name="email" placeholder="user@example.com"></label>
+      <button type="submit">Sign ID token</button>
+    </form>
+    <pre class="payload" id="idtoken-out">JWT appears here.</pre>
+    <h3>Claims</h3>
+    <pre class="payload" id="claims-out">Decoded claims appear here.</pre>
+  </div>
+</div>
+<div class="hint-block">
+  The page reads the same metadata surface as workloads: <code>/computeMetadata/v1</code> plus the OIDC JWKS endpoint.
+</div>
+{{end}}
