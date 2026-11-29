@@ -34,14 +34,8 @@ def logging_client(emulator_url):
     )
 
 
-def _write_log(emulator_url, log_id, texts):
-    client = logging_v2.Client(
-        project=PROJECT,
-        credentials=AnonymousCredentials(),
-        _use_grpc=False,
-        client_options={"api_endpoint": emulator_url},
-    )
-    logger = client.logger(log_id)
+def _write_log(logging_client, log_id, texts):
+    logger = logging_client.logger(log_id)
     for t in texts:
         logger.log_text(t)
 
@@ -59,30 +53,32 @@ def _assert_error_body(r, code):
     assert err["message"]
 
 
-def test_logs_list_and_delete_lifecycle(emulator_url):
+def test_logs_list_and_delete_lifecycle(logging_client, emulator_url):
     log = f"projects/{PROJECT}/logs/py-proj-log"
 
-    _write_log(emulator_url, "py-proj-log", ["one", "two"])
+    _write_log(logging_client, "py-proj-log", ["one", "two"])
 
     body = _logs_list(emulator_url)
     assert log in body.get("logNames", [])
 
-    r = requests.delete(f"{emulator_url}/v2/projects/{PROJECT}/logs/py-proj-log")
-    assert r.status_code == 204, r.text
-    assert r.text == ""
+    result = logging_client.logging_api.logger_delete(log)
+    assert result is None
+
+    with pytest.raises(NotFound):
+        logging_client.logging_api.logger_delete(log)
 
     body = _logs_list(emulator_url)
     assert log not in body.get("logNames", [])
 
     # The log reappears when it receives new entries.
-    _write_log(emulator_url, "py-proj-log", ["three"])
+    _write_log(logging_client, "py-proj-log", ["three"])
     body = _logs_list(emulator_url)
     assert log in body.get("logNames", [])
 
 
-def test_logs_list_full_resource_names_sorted(emulator_url):
-    _write_log(emulator_url, "py-aaa", ["x"])
-    _write_log(emulator_url, "py-bbb", ["y"])
+def test_logs_list_full_resource_names_sorted(logging_client, emulator_url):
+    _write_log(logging_client, "py-aaa", ["x"])
+    _write_log(logging_client, "py-bbb", ["y"])
 
     body = _logs_list(emulator_url)
     names = body.get("logNames", [])
