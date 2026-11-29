@@ -16,12 +16,12 @@ TICK=${FACTORY_TICK:-300}
 MAX_JOBS=${FACTORY_MAX_JOBS:-3}
 MAX_TEAMS=${FACTORY_MAX_TEAMS:-6}
 TEAM_IDLE=${FACTORY_TEAM_IDLE:-10}
+TEAM_NUDGES=${FACTORY_TEAM_NUDGES:-3}
 # Entries are "agent" or "agent:provider/model"; jobs take them in turn.
 AGENTS=${FACTORY_AGENTS:-"pi opencode"}
 # A reviewer from another model family catches what the builders miss.
 REVIEW_AGENT=${FACTORY_REVIEW_AGENT:-}
 REVIEW_MODEL=${FACTORY_REVIEW_MODEL:-}
-# pi: herdr-shepherd 0.5 cannot set the opencode model.
 BOSS=${FACTORY_BOSS:-pi}
 WORKER=${FACTORY_WORKER:-pi}
 JOB_LEASE=${FACTORY_JOB_LEASE:-60}
@@ -113,12 +113,27 @@ role_running() { ls "$HOME_F"/run/"$1"-*.pid "$HOME_F"/run/"$1"-*.herdr >/dev/nu
 issues_in() {
   gh issue list -R "$REPO" --state open --label "stage:$1" --limit 100 --json number,author,labels -q "
     [.[] | select(.author.login == \"$OWNER\")
-         | select([.labels[].name] | (index(\"factory:claimed\") or index(\"factory:flagged\") or index(\"factory:ignore\")) | not)]
+         | select([.labels[].name] | (index(\"factory:claimed\") or index(\"factory:flagged\") or index(\"factory:ignore\") or index(\"factory:blocked\")) | not)]
     | sort_by(.number) | .[].number"
 }
 
+# A blocked issue waits for the issue in its last blocked-by comment.
+unblock_issues() {
+  local issue dep
+  for issue in $(gh issue list -R "$REPO" --state open --label factory:blocked --json number -q '.[].number'); do
+    dep=$(gh issue view "$issue" -R "$REPO" --json comments -q '
+      [.comments[].body | capture("<!-- factory:blocked-by #(?<n>[0-9]+) -->").n][-1] // ""')
+    if [ -z "$dep" ] || [ "$(gh issue view "$dep" -R "$REPO" --json state -q .state)" = CLOSED ]; then
+      log "unblock #$issue${dep:+ (#$dep is closed)}"
+      [ -n "$DRY" ] || gh issue edit "$issue" -R "$REPO" --remove-label factory:blocked >/dev/null
+    fi
+  done
+}
+
 count_label() {
-  gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length'
+  local n
+  n=$(gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length')
+  echo "${n:-0}"
 }
 
 teams_running() {
@@ -226,6 +241,7 @@ tick() {
   watchdog
   reap_herdr_jobs
   close_finished_teams
+  unblock_issues
 
   local role issue wip
   wip=$(($(count_label stage:build) + $(count_label stage:fix)))
@@ -262,7 +278,8 @@ tick() {
 
 while :; do
   if [ -e "$HOME_F/STOP" ]; then log "STOP file found; exit"; exit 0; fi
-  tick
+  # A fatal error (a GitHub 5xx in $((...))) ends only this tick.
+  (tick) || true
   [ "${1:-}" = --once ] && exit 0
   sleep "$TICK"
 done

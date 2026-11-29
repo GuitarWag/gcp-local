@@ -37,6 +37,9 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	if g.sched != nil {
 		handlers = append(handlers, g.sched.HandleV1)
 	}
+	if g.wf != nil {
+		handlers = append(handlers, g.wf.HandleV1)
+	}
 	if g.kms != nil {
 		handlers = append(handlers, g.kms.HandleV1)
 	}
@@ -45,6 +48,9 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.svcu != nil {
 		handlers = append(handlers, g.svcu.HandleV1)
+	}
+	if g.run != nil {
+		handlers = append(handlers, g.run.HandleV1)
 	}
 	for _, h := range handlers {
 		if h(w, r, parts) {

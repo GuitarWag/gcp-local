@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request) {
+func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request, project string) {
 	if r.Method != http.MethodPost {
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -19,18 +19,143 @@ func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
+	out, code, err := s.executeQuery(body.Query)
+	if err != nil {
+		s.writeErr(w, code, err.Error())
+		return
+	}
+	jobID := s.newJobID()
+	out.JobReference = &jobReference{ProjectID: project, JobID: jobID}
+	s.mu.Lock()
+	s.cacheJob(jobID, &jobRecord{Job: jobResource(project, jobID, body.Query), Results: out})
+	s.mu.Unlock()
+	s.writeJSON(w, http.StatusOK, out)
+}
+
+// queryResults serves jobs.getQueryResults: GET /projects/{p}/queries/{jobId}.
+// Results are cached when the job is created; pagination parameters are
+// accepted but ignored, so every response carries the complete row set and
+// no pageToken.
+func (s *Service) queryResults(w http.ResponseWriter, jobID string) {
+	s.mu.Lock()
+	rec, ok := s.jobs[jobID]
+	s.mu.Unlock()
+	if !ok || rec.Results == nil {
+		s.writeErr(w, http.StatusNotFound, "job not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, rec.Results)
+}
+
+func (s *Service) handleJobs(w http.ResponseWriter, r *http.Request, parts []string) {
+	// /bigquery/v2/projects/{p}/jobs[/{jobId}]
+	if len(parts) == 2 && r.Method == http.MethodPost {
+		s.insertJob(w, r, parts[0])
+		return
+	}
+	if len(parts) == 3 && r.Method == http.MethodGet {
+		s.jobItem(w, parts[2])
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// insertJob serves jobs.insert with a query configuration: it runs the
+// query synchronously and reports the job as DONE, so clients that insert
+// a job and then call jobs.get / jobs.getQueryResults see the results.
+func (s *Service) insertJob(w http.ResponseWriter, r *http.Request, project string) {
+	var body struct {
+		Configuration struct {
+			Query struct {
+				Query string `json:"query"`
+			} `json:"query"`
+		} `json:"configuration"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if body.Configuration.Query.Query == "" {
+		s.writeErr(w, http.StatusBadRequest, "query required")
+		return
+	}
+	out, code, err := s.executeQuery(body.Configuration.Query.Query)
+	if err != nil {
+		s.writeErr(w, code, err.Error())
+		return
+	}
+	jobID := s.newJobID()
+	out.JobReference = &jobReference{ProjectID: project, JobID: jobID}
+	job := jobResource(project, jobID, body.Configuration.Query.Query)
+	s.mu.Lock()
+	s.cacheJob(jobID, &jobRecord{Job: job, Results: out})
+	s.mu.Unlock()
+	s.writeJSON(w, http.StatusOK, job)
+}
+
+// jobResource builds the Job resource served by jobs.get. The query job is
+// synchronous, so the state is always DONE.
+func jobResource(project, jobID, query string) map[string]any {
+	return map[string]any{
+		"kind":         "bigquery#job",
+		"jobReference": map[string]any{"projectId": project, "jobId": jobID},
+		"status":       map[string]any{"state": "DONE"},
+		"configuration": map[string]any{
+			"query": map[string]any{"query": query},
+		},
+	}
+}
+
+// jobItem serves jobs.get: GET /projects/{p}/jobs/{jobId}.
+func (s *Service) jobItem(w http.ResponseWriter, jobID string) {
+	s.mu.Lock()
+	rec, ok := s.jobs[jobID]
+	s.mu.Unlock()
+	if !ok || rec.Job == nil {
+		s.writeErr(w, http.StatusNotFound, "job not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, rec.Job)
+}
+
+// jobRecord stores one query job: the job resource served by jobs.get and
+// the result rows served by jobs.getQueryResults.
+type jobRecord struct {
+	Job     map[string]any
+	Results *queryResponse
+}
+
+const maxCachedJobs = 64
+
+// cacheJob keeps the most recent maxCachedJobs jobs. Callers must hold s.mu.
+func (s *Service) cacheJob(id string, rec *jobRecord) {
+	if _, ok := s.jobs[id]; !ok {
+		s.jobOrder = append(s.jobOrder, id)
+		if len(s.jobOrder) > maxCachedJobs {
+			delete(s.jobs, s.jobOrder[0])
+			s.jobOrder = s.jobOrder[1:]
+		}
+	}
+	s.jobs[id] = rec
+}
+
+func (s *Service) newJobID() string {
+	return fmt.Sprintf("job-%d", time.Now().UnixNano())
+}
+
+// executeQuery runs one query and builds the getQueryResults-shaped
+// response. The status code selects the HTTP status for the error body.
+func (s *Service) executeQuery(query string) (*queryResponse, int, error) {
 	// BigQuery refers to tables as `project.dataset.table`. SQLite expects "dataset__table".
-	q := s.translateBQ(body.Query)
+	q := s.translateBQ(query)
 	rows, err := s.db.Query(q)
 	if err != nil {
-		s.writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return nil, http.StatusBadRequest, err
 	}
 	defer func() { _ = rows.Close() }()
 	cols, err := rows.Columns()
 	if err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return nil, http.StatusInternalServerError, err
 	}
 	colTypes, _ := rows.ColumnTypes()
 	fieldType := s.fieldTypeIndex()
@@ -44,7 +169,7 @@ func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request) {
 		}
 		schema.Fields = append(schema.Fields, schemaField{Name: c, Type: t})
 	}
-	out := queryResponse{JobComplete: true, Schema: schema}
+	out := queryResponse{Kind: "bigquery#getQueryResultsResponse", JobComplete: true, Schema: schema}
 	for rows.Next() {
 		vals := make([]any, len(cols))
 		ptrs := make([]any, len(cols))
@@ -52,8 +177,7 @@ func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request) {
 			ptrs[i] = &vals[i]
 		}
 		if err := rows.Scan(ptrs...); err != nil {
-			s.writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return nil, http.StatusInternalServerError, err
 		}
 		var rr row
 		for _, v := range vals {
@@ -62,40 +186,7 @@ func (s *Service) handleQuery(w http.ResponseWriter, r *http.Request) {
 		out.Rows = append(out.Rows, rr)
 	}
 	out.TotalRows = fmt.Sprintf("%d", len(out.Rows))
-	s.writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Service) handleJobs(w http.ResponseWriter, r *http.Request, parts []string) {
-	// /bigquery/v2/projects/{p}/jobs — also accepts jobs.query via POST with body containing query
-	if len(parts) == 2 && r.Method == http.MethodPost {
-		// Accept either a jobs.query payload or a full job spec; treat as query.
-		var body struct {
-			Configuration struct {
-				Query struct {
-					Query string `json:"query"`
-				} `json:"query"`
-			} `json:"configuration"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			s.writeErr(w, http.StatusBadRequest, "invalid json")
-			return
-		}
-		if body.Configuration.Query.Query == "" {
-			s.writeErr(w, http.StatusBadRequest, "query required")
-			return
-		}
-		// Stub job response
-		s.writeJSON(w, http.StatusOK, map[string]any{
-			kindKey: "bigquery#job",
-			"jobReference": map[string]any{
-				"projectId": s.project,
-				"jobId":     fmt.Sprintf("job-%d", time.Now().UnixNano()),
-			},
-			"status": map[string]any{"state": "DONE"},
-		})
-		return
-	}
-	http.NotFound(w, r)
+	return &out, http.StatusOK, nil
 }
 
 // translateBQ rewrites BigQuery-flavoured SQL into SQLite-flavoured SQL.

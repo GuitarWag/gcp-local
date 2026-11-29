@@ -12,8 +12,6 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
@@ -40,6 +38,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/services/spanner"
 	"github.com/GuitarWag/gcp-local/internal/services/storage"
 	"github.com/GuitarWag/gcp-local/internal/services/tasks"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
@@ -74,6 +73,7 @@ type Gateway struct {
 	run     *cloudrun.Service
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
+	wf      *workflows.Service
 	iamc    *iamcredentials.Service
 	svcu    *serviceusage.Service
 	iam     *iam.Store
@@ -237,6 +237,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init cloudrun: %w", err)
 		}
 		g.run = svc
+		g.mux.HandleFunc("/v1/apis/serving.knative.dev/", svc.HandleNamespaced)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Functions.Enabled {
@@ -252,6 +253,14 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.svcu = svc
 		g.health.Set(svc.Name(), health.StatusReady)
 		svc.Register(g.mux)
+	}
+	if cfg.Services.Workflows.Enabled {
+		svc, err := workflows.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init workflows: %w", err)
+		}
+		g.wf = svc
+		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Metadata.Enabled {
 		svc, err := metadata.New(store, cfg)
@@ -332,6 +341,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.sp != nil {
 			copts.Spanner = g.sp
 		}
+		if g.iamSA != nil {
+			copts.IAMAdmin = g.iamSA
+		}
 		cs, err := console.New(store, copts)
 		if err != nil {
 			return nil, fmt.Errorf("init console: %w", err)
@@ -391,9 +403,11 @@ func (g *Gateway) Run(ctx context.Context) error {
 			MinVersion: tls.VersionTLS12,
 		}
 	} else {
-		// h2c — HTTP/2 cleartext over a plain HTTP listener.
-		h2s := &http2.Server{}
-		srv.Handler = h2c.NewHandler(g.handler(), h2s)
+		// Unencrypted HTTP/2 over a plain HTTP listener.
+		srv.Handler = g.handler()
+		srv.Protocols = new(http.Protocols)
+		srv.Protocols.SetHTTP1(true)
+		srv.Protocols.SetUnencryptedHTTP2(true)
 	}
 
 	errCh := make(chan error, 1)

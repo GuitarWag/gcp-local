@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	_ "modernc.org/sqlite" // sqlite driver registered as "sqlite" with database/sql
 )
 
-func (s *Service) tableCollection(w http.ResponseWriter, r *http.Request, dsID string) {
+func (s *Service) tableCollection(w http.ResponseWriter, r *http.Request, project, dsID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.datasets[dsID]; !ok {
@@ -53,12 +52,15 @@ func (s *Service) tableCollection(w http.ResponseWriter, r *http.Request, dsID s
 			s.writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		now := millisNow()
 		t := &table{
-			ID:         id,
-			DatasetID:  dsID,
-			Kind:       "bigquery#table",
-			Schema:     body.Schema,
-			CreateTime: time.Now().UTC(),
+			ID:               project + ":" + dsID + "." + id,
+			TableReference:   tableReference{ProjectID: project, DatasetID: dsID, TableID: id},
+			Kind:             "bigquery#table",
+			Type:             "TABLE",
+			Schema:           body.Schema,
+			CreateTime:       now,
+			LastModifiedTime: now,
 		}
 		s.tables[dsID][id] = t
 		s.writeJSON(w, http.StatusOK, t)

@@ -40,5 +40,12 @@ describe("secretmanager", () => {
   it("missing secretId returns 400", async () => {
     const r = await j("POST", `http://${host()}/v1/projects/${PROJECT}/secrets`, {});
     expect(r.status).toBe(400);
+    expect(r.body.error.status).toBe("INVALID_ARGUMENT");
+  });
+
+  it("GET missing secret returns 404", async () => {
+    const r = await j("GET", `http://${host()}/v1/projects/${PROJECT}/secrets/ts-no-such-secret`);
+    expect(r.status).toBe(404);
+    expect(r.body.error.status).toBe("NOT_FOUND");
   });
 });

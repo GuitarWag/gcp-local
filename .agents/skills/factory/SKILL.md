@@ -31,6 +31,9 @@ Other labels:
 - `factory:flagged`: the pipeline is stuck. The janitor handles it.
 - `factory:subtask`: a sub-issue that the plan role created.
 - `factory:ignore`: the factory never picks up this issue.
+- `factory:blocked`: the issue waits for the issue in its last
+  `<!-- factory:blocked-by #N -->` comment. The orchestrator removes the
+  label when #N closes.
 
 ## Claims
 
