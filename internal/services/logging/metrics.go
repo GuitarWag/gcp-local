@@ -3,8 +3,6 @@ package logging
 import (
 	"encoding/json"
 	"net/http"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -61,37 +59,12 @@ func metricIDFromName(name, project string) string {
 
 // handleMetricList lists the project's metrics, sorted by id.
 func (s *Service) handleMetricList(w http.ResponseWriter, r *http.Request) {
-	all, err := s.store.List(nsMetrics, "")
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	all, keys, token, ok := s.pageKeys(w, r, nsMetrics, "metrics")
+	if !ok {
 		return
 	}
-	prefix := "projects/" + r.PathValue("p") + "/metrics/"
-	var keys []string
-	for k := range all {
-		if strings.HasPrefix(k, prefix) {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	offset, err := pageOffset(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid pageToken")
-		return
-	}
-	pageSize := 0
-	if v := r.URL.Query().Get("pageSize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			pageSize = n
-		}
-	}
-	start := min(offset, len(keys))
-	end := len(keys)
-	if pageSize > 0 {
-		end = min(start+pageSize, len(keys))
-	}
-	metrics := make([]map[string]any, 0, end-start)
-	for _, k := range keys[start:end] {
+	metrics := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
 		var m map[string]any
 		if json.Unmarshal(all[k], &m) != nil {
 			continue
@@ -101,17 +74,8 @@ func (s *Service) handleMetricList(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Metrics       []map[string]any `json:"metrics"`
 		NextPageToken string           `json:"nextPageToken,omitempty"`
-	}{Metrics: metrics}
-	if end < len(keys) {
-		out.NextPageToken = encodePageToken(end)
-	}
+	}{Metrics: metrics, NextPageToken: token}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// pageOffset decodes the pageToken query parameter into a zero-based
-// offset.
-func pageOffset(r *http.Request) (int, error) {
-	return decodePageToken(r.URL.Query().Get("pageToken"))
 }
 
 // metricPathID extracts and decodes the metric id from the raw escaped

@@ -3,7 +3,6 @@ package logging
 import (
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +31,7 @@ func (s *Service) handleExclusionCreate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	filter, _ := body["filter"].(string)
+	filter, _ := body[fieldFilter].(string)
 	if filter == "" {
 		writeErr(w, http.StatusBadRequest, "filter is required")
 		return
@@ -60,52 +59,27 @@ func (s *Service) handleExclusionCreate(w http.ResponseWriter, r *http.Request) 
 // exclusionWire builds the LogExclusion wire shape. It has exactly six
 // keys — the real shape has no resourceName field.
 func exclusionWire(name string, body map[string]any, createTime, updateTime string) map[string]any {
-	filter, _ := body["filter"].(string)
-	description, _ := body["description"].(string)
-	disabled, _ := body["disabled"].(bool)
+	filter, _ := body[fieldFilter].(string)
+	description, _ := body[fieldDescription].(string)
+	disabled, _ := body[fieldDisabled].(bool)
 	return map[string]any{
-		"name":        name,
-		"filter":      filter,
-		"description": description,
-		"disabled":    disabled,
-		"createTime":  createTime,
-		"updateTime":  updateTime,
+		"name":           name,
+		fieldFilter:      filter,
+		fieldDescription: description,
+		fieldDisabled:    disabled,
+		"createTime":     createTime,
+		"updateTime":     updateTime,
 	}
 }
 
 // handleExclusionList lists the project's exclusions, sorted by id.
 func (s *Service) handleExclusionList(w http.ResponseWriter, r *http.Request) {
-	all, err := s.store.List(nsExclusions, "")
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	all, keys, token, ok := s.pageKeys(w, r, nsExclusions, "exclusions")
+	if !ok {
 		return
 	}
-	prefix := "projects/" + r.PathValue("p") + "/exclusions/"
-	var keys []string
-	for k := range all {
-		if strings.HasPrefix(k, prefix) {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	offset, err := pageOffset(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid pageToken")
-		return
-	}
-	pageSize := 0
-	if v := r.URL.Query().Get("pageSize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			pageSize = n
-		}
-	}
-	start := min(offset, len(keys))
-	end := len(keys)
-	if pageSize > 0 {
-		end = min(start+pageSize, len(keys))
-	}
-	exclusions := make([]map[string]any, 0, end-start)
-	for _, k := range keys[start:end] {
+	exclusions := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
 		var e map[string]any
 		if json.Unmarshal(all[k], &e) != nil {
 			continue
@@ -115,10 +89,7 @@ func (s *Service) handleExclusionList(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Exclusions    []map[string]any `json:"exclusions"`
 		NextPageToken string           `json:"nextPageToken,omitempty"`
-	}{Exclusions: exclusions}
-	if end < len(keys) {
-		out.NextPageToken = encodePageToken(end)
-	}
+	}{Exclusions: exclusions, NextPageToken: token}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -183,7 +154,7 @@ func (s *Service) handleExclusionPatch(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	for _, f := range fields {
-		if f != "filter" && f != "description" && f != "disabled" {
+		if f != fieldFilter && f != fieldDescription && f != fieldDisabled {
 			writeErr(w, http.StatusBadRequest, "invalid updateMask field: "+f)
 			return
 		}
@@ -206,15 +177,15 @@ func (s *Service) handleExclusionPatch(w http.ResponseWriter, r *http.Request, i
 	}
 	for _, f := range fields {
 		switch f {
-		case "filter":
-			v, _ := body["filter"].(string)
-			cur["filter"] = v
-		case "description":
-			v, _ := body["description"].(string)
-			cur["description"] = v
-		case "disabled":
-			v, _ := body["disabled"].(bool)
-			cur["disabled"] = v
+		case fieldFilter:
+			v, _ := body[fieldFilter].(string)
+			cur[fieldFilter] = v
+		case fieldDescription:
+			v, _ := body[fieldDescription].(string)
+			cur[fieldDescription] = v
+		case fieldDisabled:
+			v, _ := body[fieldDisabled].(bool)
+			cur[fieldDisabled] = v
 		}
 	}
 	cur["updateTime"] = time.Now().UTC().Format(time.RFC3339)

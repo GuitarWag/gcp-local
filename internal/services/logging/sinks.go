@@ -26,14 +26,18 @@ type sinkRecord struct {
 
 var sinkMaskFields = map[string]bool{
 	"destination":         true,
-	"filter":              true,
-	"description":         true,
-	"disabled":            true,
+	fieldFilter:           true,
+	fieldDescription:      true,
+	fieldDisabled:         true,
 	"includeChildren":     true,
 	"exclusions":          true,
 	"bigqueryOptions":     true,
 	"outputVersionFormat": true,
 }
+
+// inScopeDefault is the sink list filter value that matches the real
+// default: only sinks owned by this project.
+const inScopeDefault = "DEFAULT"
 
 // handleSinks serves POST (create) and GET (list) on /v2/projects/{p}/sinks.
 func (s *Service) handleSinks(w http.ResponseWriter, r *http.Request) {
@@ -61,11 +65,11 @@ func (s *Service) handleSinkPath(w http.ResponseWriter, r *http.Request) {
 	sinkID := decodeSegment(seg)
 	switch r.Method {
 	case http.MethodGet:
-		s.handleSinkGet(w, r, project, sinkID)
+		s.handleSinkGet(w, project, sinkID)
 	case http.MethodPatch, http.MethodPut:
 		s.handleSinkUpdate(w, r, project, sinkID)
 	case http.MethodDelete:
-		s.handleSinkDelete(w, r, project, sinkID)
+		s.handleSinkDelete(w, project, sinkID)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -181,9 +185,9 @@ func (s *Service) handleSinkList(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("p")
 	q := r.URL.Query()
 	filter := q.Get("filter")
-	if filter != "" && filter != "DEFAULT" && filter != "ALL" && filter != "ANCESTOR" {
+	if filter != "" && filter != inScopeDefault && filter != "ALL" && filter != "ANCESTOR" {
 		// An unknown filter value behaves like DEFAULT.
-		filter = "DEFAULT"
+		filter = inScopeDefault
 	}
 	// ANCESTOR lists sinks owned by ancestors of the project only. This
 	// emulator has no ancestor projects, so the list is empty.
@@ -237,7 +241,7 @@ func (s *Service) handleSinkList(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSinkGet serves GET /v2/projects/{p}/sinks/{s}.
-func (s *Service) handleSinkGet(w http.ResponseWriter, r *http.Request, project, id string) {
+func (s *Service) handleSinkGet(w http.ResponseWriter, project, id string) {
 	rec, ok, err := s.loadSink(project, id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -305,7 +309,7 @@ func (s *Service) handleSinkUpdate(w http.ResponseWriter, r *http.Request, proje
 }
 
 // handleSinkDelete serves DELETE /v2/projects/{p}/sinks/{s}.
-func (s *Service) handleSinkDelete(w http.ResponseWriter, r *http.Request, project, id string) {
+func (s *Service) handleSinkDelete(w http.ResponseWriter, project, id string) {
 	rec, ok, err := s.loadSink(project, id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

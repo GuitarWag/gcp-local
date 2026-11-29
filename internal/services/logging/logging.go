@@ -16,7 +16,14 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
-const nsEntries = "logging/entries"
+const (
+	nsEntries = "logging/entries"
+
+	// Field names shared by the sink and exclusion update masks.
+	fieldFilter      = "filter"
+	fieldDescription = "description"
+	fieldDisabled    = "disabled"
+)
 
 type logEntry struct {
 	LogName     string         `json:"logName"`
@@ -223,6 +230,53 @@ func decodePageToken(token string) (int, error) {
 		return 0, fmt.Errorf("invalid pageToken %q", token)
 	}
 	return offset, nil
+}
+
+// pageOffset decodes the pageToken query parameter into a zero-based
+// offset.
+func pageOffset(r *http.Request) (int, error) {
+	return decodePageToken(r.URL.Query().Get("pageToken"))
+}
+
+// pageKeys lists, filters, sorts and pages one project resource
+// collection. It writes the GCP error itself and returns false on
+// failure; otherwise it returns the full key map, the page's keys and
+// the next page token (empty when this is the last page).
+func (s *Service) pageKeys(w http.ResponseWriter, r *http.Request, ns, kind string) (map[string][]byte, []string, string, bool) {
+	all, err := s.store.List(ns, "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return nil, nil, "", false
+	}
+	prefix := "projects/" + r.PathValue("p") + "/" + kind + "/"
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		if strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	offset, err := pageOffset(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid pageToken")
+		return nil, nil, "", false
+	}
+	pageSize := 0
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			pageSize = n
+		}
+	}
+	start := min(offset, len(keys))
+	end := len(keys)
+	if pageSize > 0 {
+		end = min(start+pageSize, len(keys))
+	}
+	token := ""
+	if end < len(keys) {
+		token = encodePageToken(end)
+	}
+	return all, keys[start:end], token, true
 }
 
 // parseUpdateMask returns the comma-separated field names of the
