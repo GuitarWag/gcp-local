@@ -12,6 +12,8 @@ import (
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 )
 
+const keyName = "name"
+
 // ConsoleStatus returns the service status surfaced on the /console UI.
 func (s *Service) ConsoleStatus() map[string]any {
 	return map[string]any{
@@ -51,7 +53,7 @@ func (s *Service) ConsoleTables() ([]map[string]any, error) {
 	tables := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		tables = append(tables, map[string]any{
-			"name":     e.meta.Name,
+			keyName:    e.meta.Name,
 			"id":       lastSegment(e.meta.Name),
 			"families": consoleFamilies(e.meta.Families),
 			"rows":     e.rowCount,
@@ -75,7 +77,7 @@ func consoleFamilies(fams map[string]*familyMeta) []map[string]any {
 	for _, e := range entries {
 		out = append(out, map[string]any{
 			"id":        e.id,
-			"name":      e.fm.Name,
+			keyName:     e.fm.Name,
 			"order":     e.fm.Order,
 			"gcRule":    renderGcRule(e.fm.Gc),
 			"valueType": renderValueType(e.fm.Value),
@@ -160,7 +162,7 @@ func (s *Service) ConsoleRows(table string, limit int) ([]map[string]any, error)
 				}
 			}
 			families = append(families, map[string]any{
-				"name":  fam.Name,
+				keyName: fam.Name,
 				"order": fam.Order,
 				"cells": cells,
 			})
