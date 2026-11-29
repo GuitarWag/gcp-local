@@ -8,15 +8,22 @@ import (
 	"strings"
 )
 
+const (
+	jsonKeyEmail = "email"
+	jsonKeyKid   = "kid"
+	jsonKeyAlg   = "alg"
+	algRS256     = "RS256"
+)
+
 // ConsoleStatus gathers the values the dashboard metadata page shows.
 func (s *Service) ConsoleStatus() map[string]any {
 	return map[string]any{
 		"project":          s.project,
 		"numericProjectId": "1234567890",
-		"email":            s.email,
+		jsonKeyEmail:       s.email,
 		"aliases":          []string{"default"},
 		"scopes":           s.scopes,
-		"kid":              keyID,
+		jsonKeyKid:         keyID,
 	}
 }
 
@@ -36,12 +43,12 @@ func (s *Service) ConsoleJWKS() map[string]any {
 	pub := s.privateKey.PublicKey
 	return map[string]any{
 		"keys": []map[string]string{{
-			"kty": "RSA",
-			"use": "sig",
-			"alg": "RS256",
-			"kid": keyID,
-			"n":   b64url(pub.N.Bytes()),
-			"e":   b64url(big.NewInt(int64(pub.E)).Bytes()),
+			"kty":      "RSA",
+			"use":      "sig",
+			jsonKeyAlg: algRS256,
+			jsonKeyKid: keyID,
+			"n":        b64url(pub.N.Bytes()),
+			"e":        b64url(big.NewInt(int64(pub.E)).Bytes()),
 		}},
 	}
 }

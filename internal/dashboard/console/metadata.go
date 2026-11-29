@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const metadataPageID = "metadata"
+
 const metadataPageJS = `
 window.__page = function () {
   var projEl = document.getElementById('proj');
@@ -103,8 +105,8 @@ window.__page = function () {
 `
 
 func (s *Service) pageMetadata(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "metadata.html", "Metadata", "metadata", map[string]any{
-		"PageScript": template.JS(metadataPageJS),
+	s.render(w, "metadata.html", "Metadata", metadataPageID, map[string]any{
+		pageScriptKey: template.JS(metadataPageJS),
 	})
 }
 

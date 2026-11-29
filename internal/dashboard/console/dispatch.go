@@ -94,7 +94,7 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageIAMAdmin, true
-	case "metadata":
+	case metadataPageID:
 		if s.opts.Metadata == nil {
 			return nil, false
 		}
@@ -193,7 +193,7 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiIAMAdmin, true
-	case "metadata":
+	case metadataPageID:
 		if s.opts.Metadata == nil {
 			return nil, false
 		}
