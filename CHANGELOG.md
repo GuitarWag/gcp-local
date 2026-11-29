@@ -8,6 +8,18 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-29
+
+### Added
+
+- **Workflows API emulator.** The emulator now serves the Workflows
+  `v1` REST surface: workflow definitions CRUD per location, with every
+  mutating call returning an immediately-done Operation that
+  `operations.get` retrieves. Executions and the interpreter land in a
+  follow-up.
+
+- **Bigtable console page.** The web console now has a real Bigtable inspection page with tables, column families, and rows, replacing the stub card. Closes #70.
+
 ## [0.21.0] - 2026-11-29
 
 ### Added
@@ -961,7 +973,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
 [0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
 [0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
 [0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
