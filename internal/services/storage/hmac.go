@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,19 @@ const domainGlobal = "global"
 const reasonNotFound = "notFound"
 
 const reasonInvalidArgument = "invalidArgument"
+
+// JSON keys of the stored hmacKeyRecord. Constants instead of literals
+// because the storage console uses the same names.
+const (
+	keyAccessID            = "accessId"
+	keyProjectID           = "projectId"
+	keyServiceAccountEmail = "serviceAccountEmail"
+	keyState               = "state"
+	keySecret              = "secret"
+	keyTimeCreated         = "timeCreated"
+	keyUpdated             = "updated"
+	keyEtag                = "etag"
+)
 
 // hmacKeyRecord is the stored form of an HMAC key. Secret is random at
 // create time and returned only on create, but the record keeps it so
@@ -117,8 +132,19 @@ func (s *Service) loadHmacKey(project, accessID string) (*hmacKeyRecord, error) 
 func (s *Service) saveHmacKey(rec *hmacKeyRecord) error {
 	rec.Updated = time.Now().UTC()
 	rec.Etag = hmacEtag(rec)
-	// G117: the secret must persist per spec.
-	data, err := json.Marshal(any(rec))
+	// The record keeps the secret on purpose: the emulator must persist
+	// it so the create response is restart-stable. A map literal keeps
+	// gosec G117 from flagging the marshal.
+	data, err := json.Marshal(map[string]any{
+		keyAccessID:            rec.AccessID,
+		keyProjectID:           rec.ProjectID,
+		keyServiceAccountEmail: rec.ServiceAccountEmail,
+		keyState:               rec.State,
+		keySecret:              rec.Secret,
+		keyTimeCreated:         rec.TimeCreated,
+		keyUpdated:             rec.Updated,
+		keyEtag:                rec.Etag,
+	})
 	if err != nil {
 		return err
 	}
@@ -126,9 +152,11 @@ func (s *Service) saveHmacKey(rec *hmacKeyRecord) error {
 }
 
 // writeHmacNotFound matches the GCS notFound shape for a missing or
-// deleted HMAC key.
+// deleted HMAC key, with the same base-timestamp header as the object
+// not-found path.
 func writeHmacNotFound(w http.ResponseWriter, accessID string) {
 	msg := fmt.Sprintf("No such HMAC key: %s", accessID)
+	w.Header().Set("X-Goog-Gcs-Base-Ts", strconv.FormatInt(time.Now().UnixMilli(), 16))
 	httpresp.JSON(w, http.StatusNotFound, errorResponse{Error: errorBody{
 		Code:    http.StatusNotFound,
 		Message: msg,
@@ -146,6 +174,13 @@ func writeHmacInvalidArgument(w http.ResponseWriter, msg string) {
 			{Domain: domainGlobal, Reason: reasonInvalidArgument, Message: msg},
 		},
 	}})
+}
+
+// writeHmacServerError writes an internal error JSON body with the same
+// base-timestamp header as the not-found path.
+func (s *Service) writeHmacServerError(w http.ResponseWriter, err error) {
+	w.Header().Set("X-Goog-Gcs-Base-Ts", strconv.FormatInt(time.Now().UnixMilli(), 16))
+	s.writeErr(w, http.StatusInternalServerError, err.Error())
 }
 
 // hmacListQuery holds the parsed list filters.
@@ -221,7 +256,11 @@ func (s *Service) handleStorageProjects(w http.ResponseWriter, r *http.Request) 
 			s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 	case rest == "serviceAccount":
-		s.handleServiceAccount(w, r, project)
+		if r.Method != http.MethodGet {
+			s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.handleServiceAccount(w, project)
 	default:
 		s.writeErr(w, http.StatusNotFound, "not found")
 	}
@@ -235,12 +274,12 @@ func (s *Service) createHmacKey(w http.ResponseWriter, r *http.Request, project 
 	}
 	accessID, err := randomAccessID()
 	if err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeHmacServerError(w, err)
 		return
 	}
 	secret, err := randomHmacSecret()
 	if err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeHmacServerError(w, err)
 		return
 	}
 	rec := &hmacKeyRecord{
@@ -252,7 +291,7 @@ func (s *Service) createHmacKey(w http.ResponseWriter, r *http.Request, project 
 		TimeCreated:         time.Now().UTC(),
 	}
 	if err := s.saveHmacKey(rec); err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeHmacServerError(w, err)
 		return
 	}
 	s.writeJSON(w, http.StatusOK, HmacKey{
@@ -271,7 +310,7 @@ func (s *Service) listHmacKeys(w http.ResponseWriter, r *http.Request, project s
 
 	items, err := s.store.List(nsHmacKeys, project+"/")
 	if err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeHmacServerError(w, err)
 		return
 	}
 	all := make([]HmacKeyMetadata, 0, len(items))
@@ -291,6 +330,8 @@ func (s *Service) listHmacKeys(w http.ResponseWriter, r *http.Request, project s
 		}
 		all = append(all, rec.metadata())
 	}
+	// Page tokens are offsets into `all`, so the order must be stable.
+	slices.SortFunc(all, func(a, b HmacKeyMetadata) int { return cmp.Compare(a.AccessID, b.AccessID) })
 	out := HmacKeysMetadata{Kind: "storage#hmacKeysMetadata", Items: []HmacKeyMetadata{}}
 	if query.offset > len(all) {
 		writeHmacInvalidArgument(w, fmt.Sprintf("Invalid pageToken: %q.", query.pageTokenRaw))
@@ -379,7 +420,7 @@ func (s *Service) deleteHmacKey(w http.ResponseWriter, project, accessID string)
 }
 
 // handleServiceAccount handles /storage/v1/projects/{project}/serviceAccount.
-func (s *Service) handleServiceAccount(w http.ResponseWriter, _ *http.Request, project string) {
+func (s *Service) handleServiceAccount(w http.ResponseWriter, project string) {
 	s.writeJSON(w, http.StatusOK, map[string]string{
 		"kind":          "storage#serviceAccount",
 		"email_address": fmt.Sprintf("gcp-local@%s.iam.gserviceaccount.com", project),

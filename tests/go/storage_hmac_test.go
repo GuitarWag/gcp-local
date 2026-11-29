@@ -111,6 +111,64 @@ func TestStorageHMACKeyListFiltersAndDelete(t *testing.T) {
 	}
 }
 
+func TestStorageHMACKeyListPagination(t *testing.T) {
+	em := testutil.Start(t)
+	client := newClient(t, em)
+	defer client.Close()
+
+	ctx := context.Background()
+	const total = 8
+	want := make(map[string]bool, total)
+	for range total {
+		hk, err := client.CreateHMACKey(ctx, project, hmacEmail)
+		if err != nil {
+			t.Fatalf("CreateHMACKey: %v", err)
+		}
+		want[hk.AccessID] = true
+	}
+
+	// Follow the SDK iterator across pages of two and record the page
+	// boundaries to prove that several pages happened.
+	it := client.ListHMACKeys(ctx, project)
+	it.PageInfo().MaxSize = 2
+	got := make(map[string]bool, total)
+	pages := 1
+	for {
+		k, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("iterate hmac keys: %v", err)
+		}
+		if got[k.AccessID] {
+			t.Errorf("accessID %q appears twice across pages", k.AccessID)
+		}
+		got[k.AccessID] = true
+		if it.PageInfo().Remaining() == 0 {
+			pages++
+		}
+	}
+	if pages < 2 {
+		t.Fatalf("iteration used %d page(s), want several", pages)
+	}
+	for id := range want {
+		if !got[id] {
+			t.Errorf("accessID %q missing from paged listing", id)
+		}
+	}
+	if len(got) != total {
+		t.Errorf("paged listing len = %d, want %d", len(got), total)
+	}
+
+	// A pageToken past the end is invalid.
+	base := em.URL("/storage/v1/projects/" + project + "/hmacKeys?maxResults=2&pageToken=999")
+	resp, _ := doJSON(t, http.MethodGet, base, nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("pageToken past end: got %d, want 400", resp.StatusCode)
+	}
+}
+
 func TestStorageHMACKeyGetUpdateDelete(t *testing.T) {
 	em := testutil.Start(t)
 	client := newClient(t, em)
@@ -205,14 +263,36 @@ func TestStorageHMACKeyRawErrors(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET unknown: got %d, want 404; body %s", resp.StatusCode, body)
 	}
+	if resp.Header.Get("X-Goog-Gcs-Base-Ts") == "" {
+		t.Error("GET unknown: X-Goog-Gcs-Base-Ts header missing")
+	}
 
 	resp, body = doJSON(t, http.MethodDelete, unknown, nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("DELETE unknown: got %d, want 404; body %s", resp.StatusCode, body)
 	}
+	if resp.Header.Get("X-Goog-Gcs-Base-Ts") == "" {
+		t.Error("DELETE unknown: X-Goog-Gcs-Base-Ts header missing")
+	}
 
 	resp, body = doJSON(t, http.MethodPut, unknown, map[string]string{"state": "BOGUS"})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("PUT unknown with bogus state: got %d, want 400; body %s", resp.StatusCode, body)
+	}
+}
+
+func TestStorageServiceAccountMethodNotAllowed(t *testing.T) {
+	em := testutil.Start(t)
+	client := newClient(t, em)
+	defer client.Close()
+
+	base := em.URL("/storage/v1/projects/" + project + "/serviceAccount")
+	resp, _ := doJSON(t, http.MethodPost, base, nil)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST serviceAccount: got %d, want 405", resp.StatusCode)
+	}
+	resp, _ = doJSON(t, http.MethodDelete, base, nil)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("DELETE serviceAccount: got %d, want 405", resp.StatusCode)
 	}
 }
