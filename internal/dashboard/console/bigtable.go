@@ -1,6 +1,7 @@
 package console
 
 import (
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -131,9 +132,34 @@ window.__page = function () {
 `
 
 func (s *Service) pageBigtable(w http.ResponseWriter, _ *http.Request) {
+	bootstrap := s.bigtableBootstrap()
 	s.render(w, "bigtable.html", "Bigtable", "bigtable", map[string]any{
-		"PageScript": template.JS(bigtablePageJS),
+		"PageScript":    template.JS(bigtablePageJS),
+		"BootstrapJSON": template.JS(bootstrap),
 	})
+}
+
+// bigtableBootstrap server-renders the first table's rows into the page so
+// the HTML body carries the seeded data. Console errors degrade to whatever
+// was fetched; a failed marshal embeds nothing.
+func (s *Service) bigtableBootstrap() string {
+	tables, err := s.opts.Bigtable.ConsoleTables()
+	if err != nil || len(tables) == 0 {
+		return ""
+	}
+	name, _ := tables[0]["name"].(string)
+	if name == "" {
+		return ""
+	}
+	rows, err := s.opts.Bigtable.ConsoleRows(name, 100)
+	if err != nil {
+		rows = []map[string]any{}
+	}
+	raw, err := json.Marshal(map[string]any{"tables": tables, "rows": rows})
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func (s *Service) apiBigtable(w http.ResponseWriter, r *http.Request) {
