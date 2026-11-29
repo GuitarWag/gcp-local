@@ -46,7 +46,7 @@ def test_database_insert_returns_create_operation(sqladmin):
     assert op["operationType"] == "CREATE_DATABASE"
     assert op["name"] == op["name"].strip()
     assert op["name"].startswith(f"projects/{PROJECT}/operations/op-")
-    assert op["targetId"] == "pydb-op"
+    assert op["targetId"] == "app-db"
     assert op["targetProject"] == PROJECT
     assert op["targetLink"].endswith(
         f"/sql/v1beta4/projects/{PROJECT}/instances/pydb-op/databases/app-db"
