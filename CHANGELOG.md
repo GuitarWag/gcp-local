@@ -8,6 +8,23 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-29
+
+### Added
+
+- **GCS HMAC keys.** The emulator now serves the GCS HMAC key surface:
+  create, list, get, update and delete under
+  `/storage/v1/projects/{project}/hmacKeys`, plus the project service
+  account endpoint. S3-interop tools and the real Go, Python and
+  TypeScript storage SDKs can create and rotate HMAC keys against
+  gcp-local. Closes #225.
+
+### Fixed
+
+- **Factory closes a stuck team.** When a team gets 3 idle nudges with no new commit, the orchestrator closes the team and drops its claim, so the build slot is free for a new team. Set the limit with `FACTORY_TEAM_NUDGES`.
+
+- **Factory survives a GitHub outage.** The orchestrator runs each tick in a subshell, and a failed label count counts as 0. A GitHub 504 on 2026-11-29 gave an empty count, the arithmetic failed, and the orchestrator stopped for 7 hours.
+
 ## [0.20.3] - 2026-11-29
 
 ### Fixed
@@ -944,7 +961,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.3...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
 [0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
 [0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
 [0.20.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.1
