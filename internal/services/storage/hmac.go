@@ -36,8 +36,7 @@ const reasonNotFound = "notFound"
 
 const reasonInvalidArgument = "invalidArgument"
 
-// JSON keys of the stored hmacKeyRecord. Constants instead of literals
-// because the storage console uses the same names.
+// JSON keys of the stored hmacKeyRecord.
 const (
 	keyAccessID            = "accessId"
 	keyProjectID           = "projectId"
@@ -267,8 +266,8 @@ func (s *Service) handleStorageProjects(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) createHmacKey(w http.ResponseWriter, r *http.Request, project string) {
-	email := r.URL.Query().Get("serviceAccountEmail")
-	if strings.TrimSpace(email) == "" {
+	email := strings.TrimSpace(r.URL.Query().Get("serviceAccountEmail"))
+	if email == "" {
 		writeHmacInvalidArgument(w, "serviceAccountEmail is required")
 		return
 	}
