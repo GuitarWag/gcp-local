@@ -155,12 +155,21 @@ func (s *subscriberServer) CreateSubscription(_ context.Context, sub *pb.Subscri
 	if ack == 0 {
 		ack = 10
 	}
-	return &pb.Subscription{
-		Name:               sub.GetName(),
-		Topic:              sub.GetTopic(),
-		AckDeadlineSeconds: ack,
-		PushConfig:         sub.GetPushConfig(),
-	}, nil
+	// The pure-Go layer stores only name, topic, deadline and push config.
+	// Persist masked-passed fields such as labels by updating right after
+	// create so getSubscription returns the full resource.
+	stored, err := s.svc.getSubscription(sub.GetName())
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	stored.Labels = sub.GetLabels()
+	if ret := sub.GetMessageRetentionDuration(); ret != nil {
+		stored.MessageRetentionDuration = durationString(ret)
+	}
+	if err := s.svc.putSubscription(stored); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return subscriptionPB(stored), nil
 }
 
 func (s *subscriberServer) GetSubscription(_ context.Context, req *pb.GetSubscriptionRequest) (*pb.Subscription, error) {
