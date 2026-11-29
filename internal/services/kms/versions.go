@@ -37,7 +37,6 @@ const (
 	digestSHA256 = "sha256"
 	digestSHA384 = "sha384"
 	digestSHA512 = "sha512"
-	digestSHA224 = "sha224"
 	digestSHA1   = "sha1"
 
 	protectionSoftware    = "SOFTWARE"
@@ -93,9 +92,8 @@ type cryptoKeyVersionStored struct {
 	DestroyTime     time.Time `json:"destroyTime,omitempty"`
 
 	// Key material. PrivatePEM holds base64 of the PKCS#8 PEM for EC, RSA
-	// and Ed25519 versions. HMACSecret holds the raw HMAC key bytes.
+	// and Ed25519 versions.
 	PrivatePEM string `json:"privatePem,omitempty"`
-	HMACSecret []byte `json:"hmacSecret,omitempty"`
 }
 
 // versionJSON is the wire shape of a CryptoKeyVersion. It exists so the
@@ -193,13 +191,6 @@ func (s *Service) createVersion(w http.ResponseWriter, r *http.Request, keyName 
 			return
 		}
 		stored.PrivatePEM = pemStr
-	case purposeMAC:
-		secret := make([]byte, 32)
-		if _, err := rand.Read(secret); err != nil {
-			s.writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		stored.HMACSecret = secret
 	}
 	data, _ := json.Marshal(stored)
 	if err := s.store.Put(nsCryptoKeyVersions, stored.Name, data); err != nil {
@@ -326,8 +317,7 @@ func (s *Service) loadVersion(parent, n string) (*cryptoKeyVersionStored, error)
 }
 
 // versionItem handles GET and PATCH on .../cryptoKeyVersions/{n} and the
-// :destroy / :restore / :asymmetricSign / :asymmetricDecrypt / :macSign /
-// :macVerify colon verbs.
+// :destroy / :restore / :asymmetricSign / :asymmetricDecrypt colon verbs.
 func (s *Service) versionItem(w http.ResponseWriter, r *http.Request, parts []string) {
 	keyPart, action := splitAction(parts[9])
 	parent := cryptoKeyName(parts[1], parts[3], parts[5], parts[7])
@@ -349,10 +339,6 @@ func (s *Service) versionItem(w http.ResponseWriter, r *http.Request, parts []st
 		s.asymmetricSign(w, r, parent, keyPart)
 	case "asymmetricDecrypt":
 		s.asymmetricDecrypt(w, r, parent, keyPart)
-	case "macSign":
-		s.macSign(w, r, parent, keyPart)
-	case "macVerify":
-		s.macVerify(w, r, parent, keyPart)
 	default:
 		httpresp.Err(w, http.StatusNotFound, "unknown action "+action)
 	}

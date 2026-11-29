@@ -45,7 +45,7 @@ func kmsParent(client *kms.KeyManagementClient) string {
 }
 
 // kmsSetup creates a key ring plus one crypto key per purpose.
-func kmsSetup(t *testing.T, ctx context.Context, client *kms.KeyManagementClient) (signKey, decryptKey, macKey string) {
+func kmsSetup(t *testing.T, ctx context.Context, client *kms.KeyManagementClient) (signKey, decryptKey string) {
 	t.Helper()
 	parent := kmsParent(client)
 	ring, err := client.CreateKeyRing(ctx, &kmspb.CreateKeyRingRequest{
@@ -69,8 +69,7 @@ func kmsSetup(t *testing.T, ctx context.Context, client *kms.KeyManagementClient
 	}
 	signKey = createKey(kmspb.CryptoKey_ASYMMETRIC_SIGN, "sdk-sign")
 	decryptKey = createKey(kmspb.CryptoKey_ASYMMETRIC_DECRYPT, "sdk-decrypt")
-	macKey = createKey(kmspb.CryptoKey_MAC, "sdk-mac")
-	return signKey, decryptKey, macKey
+	return signKey, decryptKey
 }
 
 func kmsCreateVersion(t *testing.T, ctx context.Context, client *kms.KeyManagementClient, parent string, algorithm kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm) *kmspb.CryptoKeyVersion {
@@ -102,7 +101,7 @@ func TestKMSVersionsCreateListGet(t *testing.T) {
 	em := testutil.Start(t)
 	ctx := context.Background()
 	client := newKMSClient(t, em)
-	signKey, _, _ := kmsSetup(t, ctx, client)
+	signKey, _ := kmsSetup(t, ctx, client)
 
 	v1 := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256)
 	if v1.State != kmspb.CryptoKeyVersion_ENABLED {
@@ -141,7 +140,7 @@ func TestKMSVersionsCryptoOperations(t *testing.T) {
 	em := testutil.Start(t)
 	ctx := context.Background()
 	client := newKMSClient(t, em)
-	signKey, decryptKey, macKey := kmsSetup(t, ctx, client)
+	signKey, decryptKey := kmsSetup(t, ctx, client)
 
 	// EC sign over the digest path, verified against the returned PEM.
 	version := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256)
@@ -192,41 +191,6 @@ func TestKMSVersionsCryptoOperations(t *testing.T) {
 	}
 	if string(decryptResp.Plaintext) != string(plaintext) {
 		t.Errorf("AsymmetricDecrypt plaintext = %q, want %q", decryptResp.Plaintext, plaintext)
-	}
-
-	// MAC sign and verify, including the tampered-tag outcome.
-	macVersion := kmsCreateVersion(t, ctx, client, macKey, kmspb.CryptoKeyVersion_HMAC_SHA256)
-	data := []byte("mac payload")
-	macResp, err := client.MacSign(ctx, &kmspb.MacSignRequest{Name: macVersion.Name, Data: data})
-	if err != nil {
-		t.Fatalf("MacSign: %v", err)
-	}
-	if len(macResp.Mac) == 0 {
-		t.Fatal("MacSign returned an empty mac")
-	}
-	verifyResp, err := client.MacVerify(ctx, &kmspb.MacVerifyRequest{
-		Name: macVersion.Name,
-		Data: data,
-		Mac:  macResp.Mac,
-	})
-	if err != nil {
-		t.Fatalf("MacVerify: %v", err)
-	}
-	if !verifyResp.Success {
-		t.Error("MacVerify success = false, want true for a matching mac")
-	}
-	tampered := append([]byte(nil), macResp.Mac...)
-	tampered[0] ^= 0xff
-	tamperResp, err := client.MacVerify(ctx, &kmspb.MacVerifyRequest{
-		Name: macVersion.Name,
-		Data: data,
-		Mac:  tampered,
-	})
-	if err != nil {
-		t.Fatalf("MacVerify tampered: %v", err)
-	}
-	if tamperResp.Success {
-		t.Error("MacVerify success = true, want false for a tampered mac")
 	}
 
 	// Destroy and restore lifecycle, with crypto disabled while destroyed.
@@ -306,7 +270,7 @@ func TestKMSVersionsDigestCrc32c(t *testing.T) {
 	em := testutil.Start(t)
 	ctx := context.Background()
 	client := newKMSClient(t, em)
-	signKey, _, _ := kmsSetup(t, ctx, client)
+	signKey, _ := kmsSetup(t, ctx, client)
 	version := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256)
 
 	digest := sha256.Sum256([]byte("message to sign"))
@@ -349,23 +313,20 @@ func TestKMSVersionsRequestErrors(t *testing.T) {
 	em := testutil.Start(t)
 	ctx := context.Background()
 	client := newKMSClient(t, em)
-	signKey, decryptKey, macKey := kmsSetup(t, ctx, client)
+	signKey, decryptKey := kmsSetup(t, ctx, client)
 	v1 := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256).Name
 	decV := kmsCreateVersion(t, ctx, client, decryptKey, kmspb.CryptoKeyVersion_RSA_DECRYPT_OAEP_2048_SHA256).Name
-	macV := kmsCreateVersion(t, ctx, client, macKey, kmspb.CryptoKeyVersion_HMAC_SHA256).Name
 	pssV := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_RSA_SIGN_PKCS1_2048_SHA256).Name
 	edV := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_ED25519).Name
 	deadV := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256).Name
 	ring := kmsParent(client) + "/keyRings/sdk-ring"
 	kmsRest(t, em, "POST", ring+"/cryptoKeys?cryptoKeyId=err-sym", `{"purpose":"ENCRYPT_DECRYPT"}`)
 	kmsRest(t, em, "POST", deadV+":destroy", "")
-	kmsRest(t, em, "PATCH", macV+"?updateMask=state", `{"state":"DISABLED"}`)
 
 	for _, tc := range []struct {
 		m, p, b string
 		want    int
 	}{
-		{"PATCH", macV + "?updateMask=state", `{"state":"ENABLED"}`, 200},
 		{"PATCH", v1, `{"state":"ENABLED"}`, 400},
 		{"PATCH", v1 + "?updateMask=state", `{"state":"DESTROYED"}`, 400},
 		{"PATCH", v1 + "?updateMask=state", `{"state":9}`, 400},
@@ -378,15 +339,9 @@ func TestKMSVersionsRequestErrors(t *testing.T) {
 		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":"NOPE"}`, 400},
 		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":99}`, 400},
 		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":true}`, 400},
-		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":"HMAC_SHA256"}`, 400},
+		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":"RSA_DECRYPT_OAEP_2048_SHA256"}`, 400},
 		{"POST", signKey + "/cryptoKeyVersions", `{"algorithm":"EC_SIGN_P256_SHA256","protectionLevel":"HSM"}`, 400},
 		{"PUT", signKey + "/cryptoKeyVersions", "", 405},
-		{"POST", v1 + ":macSign", `{"data":"aGk="}`, 400},
-		{"POST", v1 + ":macVerify", `{"data":"aGk=","mac":"aGk="}`, 400},
-		{"POST", macV + ":macSign", `{"data":"aGk=","dataCrc32c":"1"}`, 400},
-		{"POST", macV + ":macSign", `{"data":"!!"}`, 400},
-		{"POST", macV + ":macVerify", `{"data":"aGk=","mac":"!!"}`, 400},
-		{"GET", macV + "/publicKey", "", 400},
 		{"POST", v1 + ":asymmetricSign", `{"data":"aGk=","dataCrc32c":"1"}`, 400},
 		{"POST", v1 + ":asymmetricSign", `{"data":"!!"}`, 400},
 		{"POST", v1 + ":asymmetricSign", `{"data":"aGk=","digest":{"sha256":"aGk="}}`, 400},
@@ -398,6 +353,7 @@ func TestKMSVersionsRequestErrors(t *testing.T) {
 		{"POST", decV + ":asymmetricDecrypt", `{"ciphertext":"!!"}`, 400},
 		{"POST", decV + ":asymmetricDecrypt", `{"ciphertext":"aGk=","ciphertextCrc32c":"1"}`, 400},
 		{"POST", decV + ":asymmetricDecrypt", `{"ciphertext":"aGk="}`, 400},
+		{"PATCH", decV + "?updateMask=state", `{"state":"DISABLED"}`, 200},
 		{"POST", ring + "/cryptoKeys/err-sym" + ":encrypt", `{"plaintext":"!!"}`, 400},
 		{"POST", ring + "/cryptoKeys/err-sym" + ":decrypt", `{"ciphertext":"aGk="}`, 400},
 		{"POST", ring + "/cryptoKeys/nope:encrypt", `{"plaintext":"aGk="}`, 404},
