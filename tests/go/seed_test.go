@@ -104,6 +104,7 @@ func startWithConfig(t *testing.T, cfgPath string) *testutil.Emulator {
 		"--port="+strconv.Itoa(port),
 		"--config="+cfgPath,
 		"--no-daemon",
+		"--exit-with-parent",
 	)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
