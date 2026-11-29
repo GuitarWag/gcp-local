@@ -39,6 +39,25 @@ var sinkMaskFields = map[string]bool{
 // default: only sinks owned by this project.
 const inScopeDefault = "DEFAULT"
 
+// inScopeAncestor is the sink list filter value that matches only sinks
+// owned by ancestor projects.
+const inScopeAncestor = "ANCESTOR"
+
+// normalizeScopeFilter maps a sinks.list filter value to either ANCESTOR
+// or DEFAULT. The API accepts the bare names and the in_scope("...")
+// forms. ALL lists ancestor sinks too, but this emulator has no ancestor
+// projects, so ALL matches DEFAULT. An unknown value behaves like DEFAULT.
+func normalizeScopeFilter(filter string) string {
+	if rest, ok := strings.CutPrefix(filter, `in_scope(`); ok {
+		filter = strings.Trim(strings.TrimSuffix(rest, ")"), `"`)
+	}
+	if filter == inScopeAncestor {
+		return inScopeAncestor
+	}
+	// Everything else, including ALL, lists this project's sinks.
+	return inScopeDefault
+}
+
 // handleSinks serves POST (create) and GET (list) on /v2/projects/{p}/sinks.
 func (s *Service) handleSinks(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -79,10 +98,10 @@ func validSinkID(id string) bool {
 	if id == "" || len(id) > 100 {
 		return false
 	}
-	for _, c := range id {
+	for i, c := range id {
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '_' || c == '-' || c == '.':
+		case i > 0 && (c == '_' || c == '-' || c == '.'):
 		default:
 			return false
 		}
@@ -184,14 +203,10 @@ func (s *Service) handleSinkCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleSinkList(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("p")
 	q := r.URL.Query()
-	filter := q.Get("filter")
-	if filter != "" && filter != inScopeDefault && filter != "ALL" && filter != "ANCESTOR" {
-		// An unknown filter value behaves like DEFAULT.
-		filter = inScopeDefault
-	}
+	filter := normalizeScopeFilter(q.Get("filter"))
 	// ANCESTOR lists sinks owned by ancestors of the project only. This
 	// emulator has no ancestor projects, so the list is empty.
-	if filter == "ANCESTOR" {
+	if filter == inScopeAncestor {
 		writeJSON(w, http.StatusOK, map[string]any{"sinks": []any{}})
 		return
 	}
@@ -282,14 +297,15 @@ func (s *Service) handleSinkUpdate(w http.ResponseWriter, r *http.Request, proje
 		return
 	}
 	q := r.URL.Query()
-	if rec.UniqueWriterIdentity && q.Get("uniqueWriterIdentity") == "false" {
+	// An omitted uniqueWriterIdentity query parameter counts as false,
+	// matching the real API.
+	uw := q.Get("uniqueWriterIdentity") == "true"
+	if rec.UniqueWriterIdentity && !uw {
 		// The real API forbids flipping uniqueWriterIdentity to false.
 		writeErr(w, http.StatusBadRequest, "uniqueWriterIdentity cannot be changed from true to false")
 		return
 	}
-	if v := q.Get("uniqueWriterIdentity"); v != "" {
-		rec.UniqueWriterIdentity = v == "true"
-	}
+	rec.UniqueWriterIdentity = uw
 	if v := q.Get("customWriterIdentity"); v != "" {
 		rec.CustomWriterIdentity = v
 	}
