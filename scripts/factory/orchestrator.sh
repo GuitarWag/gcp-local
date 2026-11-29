@@ -131,7 +131,9 @@ unblock_issues() {
 }
 
 count_label() {
-  gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length'
+  local n
+  n=$(gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length')
+  echo "${n:-0}"
 }
 
 teams_running() {
@@ -276,7 +278,8 @@ tick() {
 
 while :; do
   if [ -e "$HOME_F/STOP" ]; then log "STOP file found; exit"; exit 0; fi
-  tick
+  # A fatal error (a GitHub 5xx in $((...))) ends only this tick.
+  (tick) || true
   [ "${1:-}" = --once ] && exit 0
   sleep "$TICK"
 done
