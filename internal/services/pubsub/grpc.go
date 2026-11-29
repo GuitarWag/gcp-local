@@ -2,15 +2,20 @@ package pubsub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	pb "cloud.google.com/go/pubsub/apiv1/pubsubpb"
+	"github.com/GuitarWag/gcp-local/internal/state"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // RegisterGRPC attaches the Publisher and Subscriber services to the grpc Server.
@@ -35,14 +40,18 @@ func (p *publisherServer) CreateTopic(_ context.Context, t *pb.Topic) (*pb.Topic
 }
 
 func (p *publisherServer) GetTopic(_ context.Context, req *pb.GetTopicRequest) (*pb.Topic, error) {
-	ok, err := p.svc.GetTopic(req.GetTopic())
+	data, err := p.svc.store.Get(nsTopics, req.GetTopic())
 	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, "topic not found")
+		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if !ok {
-		return nil, status.Error(codes.NotFound, "topic not found")
+	var t topicResource
+	if err := json.Unmarshal(data, &t); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &pb.Topic{Name: req.GetTopic()}, nil
+	return topicPB(t), nil
 }
 
 func (p *publisherServer) DeleteTopic(_ context.Context, req *pb.DeleteTopicRequest) (*emptypb.Empty, error) {
@@ -72,20 +81,60 @@ func (p *publisherServer) Publish(_ context.Context, req *pb.PublishRequest) (*p
 }
 
 func (p *publisherServer) ListTopics(_ context.Context, req *pb.ListTopicsRequest) (*pb.ListTopicsResponse, error) {
-	names, err := p.svc.ListTopics(req.GetProject() + "/topics/")
+	topics, err := p.svc.ListTopics(req.GetProject() + "/topics/")
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	out := &pb.ListTopicsResponse{}
-	for _, n := range names {
-		out.Topics = append(out.Topics, &pb.Topic{Name: n})
+	for _, t := range topics {
+		out.Topics = append(out.Topics, topicPB(t))
 	}
 	return out, nil
+}
+
+func (p *publisherServer) UpdateTopic(_ context.Context, req *pb.UpdateTopicRequest) (*pb.Topic, error) {
+	t, err := p.svc.UpdateTopic(
+		req.GetTopic().GetName(),
+		req.GetUpdateMask().GetPaths(),
+		req.GetTopic().GetLabels(),
+		durationString(req.GetTopic().GetMessageRetentionDuration()),
+	)
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return topicPB(t), nil
+}
+
+func (p *publisherServer) ListTopicSubscriptions(_ context.Context, req *pb.ListTopicSubscriptionsRequest) (*pb.ListTopicSubscriptionsResponse, error) {
+	names, err := p.svc.ListTopicSubscriptions(req.GetTopic())
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return &pb.ListTopicSubscriptionsResponse{Subscriptions: names}, nil
+}
+
+func (p *publisherServer) ListTopicSnapshots(_ context.Context, req *pb.ListTopicSnapshotsRequest) (*pb.ListTopicSnapshotsResponse, error) {
+	names, err := p.svc.ListTopicSnapshots(req.GetTopic())
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return &pb.ListTopicSnapshotsResponse{Snapshots: names}, nil
+}
+
+func (p *publisherServer) DetachSubscription(_ context.Context, req *pb.DetachSubscriptionRequest) (*pb.DetachSubscriptionResponse, error) {
+	if err := p.svc.detachSubscription(req.GetSubscription()); err != nil {
+		return nil, snapStatus(err)
+	}
+	return &pb.DetachSubscriptionResponse{}, nil
 }
 
 type subscriberServer struct {
 	pb.UnimplementedSubscriberServer
 	svc *Service
+
+	// snapSeq numbers generated snapshot names; a plain counter matches
+	// the snap-<n> form the tests can predict.
+	snapSeq atomic.Uint64
 }
 
 func (s *subscriberServer) CreateSubscription(_ context.Context, sub *pb.Subscription) (*pb.Subscription, error) {
@@ -119,16 +168,7 @@ func (s *subscriberServer) GetSubscription(_ context.Context, req *pb.GetSubscri
 	if err != nil {
 		return nil, status.Error(codes.NotFound, "subscription not found")
 	}
-	var push *pb.PushConfig
-	if sub.PushConfig != nil {
-		push = &pb.PushConfig{PushEndpoint: sub.PushConfig.PushEndpoint}
-	}
-	return &pb.Subscription{
-		Name:               req.GetSubscription(),
-		Topic:              sub.Topic,
-		AckDeadlineSeconds: int32(sub.AckDeadlineSeconds),
-		PushConfig:         push,
-	}, nil
+	return subscriptionPB(sub), nil
 }
 
 func (s *subscriberServer) DeleteSubscription(_ context.Context, req *pb.DeleteSubscriptionRequest) (*emptypb.Empty, error) {
@@ -136,6 +176,171 @@ func (s *subscriberServer) DeleteSubscription(_ context.Context, req *pb.DeleteS
 		return nil, status.Error(codes.NotFound, "subscription not found")
 	}
 	return &emptypb.Empty{}, nil
+}
+
+func (s *subscriberServer) UpdateSubscription(_ context.Context, req *pb.UpdateSubscriptionRequest) (*pb.Subscription, error) {
+	sub := req.GetSubscription()
+	var push *pushConfig
+	if pc := sub.GetPushConfig(); pc != nil {
+		push = &pushConfig{PushEndpoint: pc.GetPushEndpoint()}
+	}
+	updated, err := s.svc.updateSubscription(
+		sub.GetName(),
+		req.GetUpdateMask().GetPaths(),
+		sub.GetLabels(),
+		int(sub.GetAckDeadlineSeconds()),
+		push,
+		durationString(sub.GetMessageRetentionDuration()),
+	)
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return subscriptionPB(updated), nil
+}
+
+func (s *subscriberServer) ListSubscriptions(_ context.Context, req *pb.ListSubscriptionsRequest) (*pb.ListSubscriptionsResponse, error) {
+	subs, err := s.svc.listSubscriptionResources(req.GetProject() + "/subscriptions/")
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	out := &pb.ListSubscriptionsResponse{}
+	for _, sub := range subs {
+		out.Subscriptions = append(out.Subscriptions, subscriptionPB(sub))
+	}
+	return out, nil
+}
+
+func (s *subscriberServer) ModifyPushConfig(_ context.Context, req *pb.ModifyPushConfigRequest) (*emptypb.Empty, error) {
+	var push *pushConfig
+	if pc := req.GetPushConfig(); pc != nil {
+		push = &pushConfig{PushEndpoint: pc.GetPushEndpoint()}
+	}
+	if err := s.svc.modifyPushConfig(req.GetSubscription(), push); err != nil {
+		return nil, snapStatus(err)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+func (s *subscriberServer) Seek(_ context.Context, req *pb.SeekRequest) (*pb.SeekResponse, error) {
+	if (req.GetTime() != nil) == (req.GetSnapshot() != "") {
+		return nil, status.Error(codes.InvalidArgument, "SeekRequest must set exactly one of time or snapshot")
+	}
+	at := time.Time{}
+	if t := req.GetTime(); t != nil {
+		at = t.AsTime()
+	}
+	if err := s.svc.seek(req.GetSubscription(), at, req.GetSnapshot()); err != nil {
+		switch {
+		case errors.Is(err, ErrSubMissing):
+			return nil, status.Error(codes.NotFound, "subscription not found")
+		case errors.Is(err, ErrSnapshotMissing):
+			return nil, status.Error(codes.NotFound, "snapshot not found")
+		case errors.Is(err, ErrInvalidMask):
+			return nil, status.Error(codes.InvalidArgument, "snapshot topic does not match the subscription topic")
+		default:
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+	}
+	return &pb.SeekResponse{}, nil
+}
+
+func (s *subscriberServer) CreateSnapshot(_ context.Context, req *pb.CreateSnapshotRequest) (*pb.Snapshot, error) {
+	sub := req.GetSubscription()
+	name := req.GetName()
+	if name == "" {
+		name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
+	}
+	for {
+		snap, err := s.svc.CreateSnapshot(name, sub, req.GetLabels())
+		if err == nil {
+			return snapshotPB(snap), nil
+		}
+		// A generated name can collide with an explicit snap-<n>; the
+		// next number is free, so retry. An explicit name is a real
+		// duplicate and fails.
+		if errors.Is(err, ErrAlreadyExists) && req.GetName() == "" {
+			name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
+			continue
+		}
+		return nil, snapStatus(err)
+	}
+}
+
+func (s *subscriberServer) GetSnapshot(_ context.Context, req *pb.GetSnapshotRequest) (*pb.Snapshot, error) {
+	snap, err := s.svc.GetSnapshot(req.GetSnapshot())
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return snapshotPB(snap), nil
+}
+
+func (s *subscriberServer) ListSnapshots(_ context.Context, req *pb.ListSnapshotsRequest) (*pb.ListSnapshotsResponse, error) {
+	snaps, err := s.svc.ListSnapshots(req.GetProject() + "/snapshots/")
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	out := &pb.ListSnapshotsResponse{}
+	for _, snap := range snaps {
+		out.Snapshots = append(out.Snapshots, snapshotPB(snap))
+	}
+	return out, nil
+}
+
+func (s *subscriberServer) UpdateSnapshot(_ context.Context, req *pb.UpdateSnapshotRequest) (*pb.Snapshot, error) {
+	snap, err := s.svc.UpdateSnapshot(
+		req.GetSnapshot().GetName(),
+		req.GetUpdateMask().GetPaths(),
+		req.GetSnapshot().GetLabels(),
+	)
+	if err != nil {
+		return nil, snapStatus(err)
+	}
+	return snapshotPB(snap), nil
+}
+
+func (s *subscriberServer) DeleteSnapshot(_ context.Context, req *pb.DeleteSnapshotRequest) (*emptypb.Empty, error) {
+	if err := s.svc.DeleteSnapshot(req.GetSnapshot()); err != nil {
+		return nil, snapStatus(err)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+// topicPB maps the stored topic onto the google.pubsub.v1 Topic wire shape.
+func topicPB(t topicResource) *pb.Topic {
+	out := &pb.Topic{Name: t.Name, Labels: t.Labels}
+	if t.MessageRetentionDuration != "" {
+		out.MessageRetentionDuration = durationPB(t.MessageRetentionDuration)
+	}
+	return out
+}
+
+// subscriptionPB maps the stored subscription onto the
+// google.pubsub.v1 Subscription wire shape.
+func subscriptionPB(sub subscriptionResource) *pb.Subscription {
+	out := &pb.Subscription{
+		Name:               sub.Name,
+		Topic:              sub.Topic,
+		AckDeadlineSeconds: int32(sub.AckDeadlineSeconds),
+		Labels:             sub.Labels,
+		Detached:           sub.Detached,
+	}
+	if sub.PushConfig != nil {
+		out.PushConfig = &pb.PushConfig{PushEndpoint: sub.PushConfig.PushEndpoint}
+	}
+	if sub.MessageRetentionDuration != "" {
+		out.MessageRetentionDuration = durationPB(sub.MessageRetentionDuration)
+	}
+	return out
+}
+
+// snapshotPB maps the stored snapshot onto the google.pubsub.v1 Snapshot
+// wire shape.
+func snapshotPB(snap snapshotResource) *pb.Snapshot {
+	out := &pb.Snapshot{Name: snap.Name, Topic: snap.Topic, Labels: snap.Labels}
+	if !snap.ExpireTime.IsZero() {
+		out.ExpireTime = timestamppb.New(snap.ExpireTime)
+	}
+	return out
 }
 
 func (s *subscriberServer) Pull(_ context.Context, req *pb.PullRequest) (*pb.PullResponse, error) {
