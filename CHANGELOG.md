@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-29
+
+### Added
+
+- **`gcp-local start --no-daemon --exit-with-parent`.** The emulator stops when the process that started it exits, also after `kill -9`. The Go, Python and TypeScript test harnesses use the flag, so a stopped test run no longer leaves emulators behind. Before this change, factory agents left about 12 emulators every 5 minutes.
+
 ## [0.22.0] - 2026-11-29
 
 ### Added
@@ -973,7 +979,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.0
 [0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
 [0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
 [0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
