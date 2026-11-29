@@ -24,6 +24,7 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		"scheduler/jobs",
 		"kms/keyrings",
 		"kms/cryptokeys",
+		"kms/cryptokeyversions",
 		"bigtable/tables",
 		"bigtable/rows",
 		iam.Namespace,
