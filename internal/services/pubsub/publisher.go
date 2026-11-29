@@ -109,7 +109,7 @@ func (s *Service) updateTopic(name string, mask []string, labels map[string]stri
 	}
 	for _, p := range mask {
 		switch p {
-		case "labels", "message_retention_duration":
+		case fieldLabels, fieldMessageRetention:
 		default:
 			return topicResource{}, fmt.Errorf("%w: unsupported field path %q", ErrInvalidArgument, p)
 		}
@@ -120,9 +120,9 @@ func (s *Service) updateTopic(name string, mask []string, labels map[string]stri
 	}
 	for _, p := range mask {
 		switch p {
-		case "labels":
+		case fieldLabels:
 			t.Labels = labels
-		case "message_retention_duration":
+		case fieldMessageRetention:
 			t.MessageRetentionDuration = retention
 		}
 	}
