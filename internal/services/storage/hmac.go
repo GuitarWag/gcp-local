@@ -160,7 +160,7 @@ func writeHmacNotFound(w http.ResponseWriter, accessID string) {
 	httpresp.JSON(w, http.StatusNotFound, errorResponse{Error: errorBody{
 		Code:    http.StatusNotFound,
 		Message: msg,
-		Errors: []errorDetail{
+		Errors: []errorItem{
 			{Domain: domainGlobal, Reason: reasonNotFound, Message: msg},
 		},
 	}})
@@ -170,7 +170,7 @@ func writeHmacInvalidArgument(w http.ResponseWriter, msg string) {
 	httpresp.JSON(w, http.StatusBadRequest, errorResponse{Error: errorBody{
 		Code:    http.StatusBadRequest,
 		Message: msg,
-		Errors: []errorDetail{
+		Errors: []errorItem{
 			{Domain: domainGlobal, Reason: reasonInvalidArgument, Message: msg},
 		},
 	}})

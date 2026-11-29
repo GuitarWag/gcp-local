@@ -72,8 +72,14 @@ type errorResponse struct {
 	Error errorBody `json:"error"`
 }
 
+type errorItem struct {
+	Message string `json:"message"`
+	Domain  string `json:"domain"`
+	Reason  string `json:"reason"`
+}
+
 type errorBody struct {
-	Code    int           `json:"code"`
-	Message string        `json:"message"`
-	Errors  []errorDetail `json:"errors,omitempty"`
+	Code    int         `json:"code"`
+	Message string      `json:"message"`
+	Errors  []errorItem `json:"errors"`
 }
