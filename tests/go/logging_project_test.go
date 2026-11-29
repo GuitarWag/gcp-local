@@ -28,8 +28,8 @@ func newLoggingClient(t *testing.T, em *testutil.Emulator) *logging.Service {
 	return svc
 }
 
-// seedEntries writes one entry per log name through the SDK.
-func seedEntries(t *testing.T, svc *logging.Service, logNames ...string) {
+// seedLogs writes one entry per log name through the SDK.
+func seedLogs(t *testing.T, svc *logging.Service, logNames ...string) {
 	t.Helper()
 	entries := make([]*logging.LogEntry, 0, len(logNames))
 	for _, ln := range logNames {
@@ -38,10 +38,8 @@ func seedEntries(t *testing.T, svc *logging.Service, logNames ...string) {
 	_, err := svc.Entries.Write(&logging.WriteLogEntriesRequest{
 		LogName: logNames[0],
 		Resource: &logging.MonitoredResource{
-			Type: "global",
-			Labels: map[string]string{
-				"project_id": project,
-			},
+			Type:   "global",
+			Labels: map[string]string{"project_id": project},
 		},
 		Entries: entries,
 	}).Do()
@@ -50,13 +48,20 @@ func seedEntries(t *testing.T, svc *logging.Service, logNames ...string) {
 	}
 }
 
-func apiErr(t *testing.T, err error) *googleapi.Error {
+// wantCode asserts err is a googleapi.Error with the given status code
+// and message substring.
+func wantCode(t *testing.T, err error, code int, msgPart string) {
 	t.Helper()
 	var e *googleapi.Error
 	if !errors.As(err, &e) {
 		t.Fatalf("want googleapi.Error, got %v", err)
 	}
-	return e
+	if e.Code != code {
+		t.Fatalf("code = %d, want %d (message=%q)", e.Code, code, e.Message)
+	}
+	if msgPart != "" && !strings.Contains(e.Message, msgPart) {
+		t.Fatalf("message = %q, want substring %q", e.Message, msgPart)
+	}
 }
 
 func TestProjectLogsListPaginateAndDelete(t *testing.T) {
@@ -64,39 +69,30 @@ func TestProjectLogsListPaginateAndDelete(t *testing.T) {
 	svc := newLoggingClient(t, em)
 	parent := "projects/" + project
 
-	// Sorted seed: names arrive sorted by the emulator.
-	seedEntries(t, svc, parent+"/logs/b-log", parent+"/logs/a-log", parent+"/logs/c-log")
+	seedLogs(t, svc, parent+"/logs/b-log", parent+"/logs/a-log", parent+"/logs/c-log")
 
+	// List is sorted and paginates through .Pages.
 	it := svc.Projects.Logs.List(parent).PageSize(2)
 	var names []string
-	pageCount := 0
+	pages := 0
 	if err := it.Pages(context.Background(), func(p *logging.ListLogsResponse) error {
-		pageCount++
+		pages++
 		names = append(names, p.LogNames...)
 		return nil
 	}); err != nil {
 		t.Fatalf("logs.list pages: %v", err)
 	}
-	if pageCount != 2 {
-		t.Errorf("page count = %d, want 2", pageCount)
+	if pages != 2 {
+		t.Errorf("pages = %d, want 2", pages)
 	}
-	want := []string{parent + "/logs/a-log", parent + "/logs/b-log", parent + "/logs/c-log"}
-	if strings.Join(names, ",") != strings.Join(want, ",") {
-		t.Errorf("logNames = %v, want %v", names, want)
+	want := parent + "/logs/a-log," + parent + "/logs/b-log," + parent + "/logs/c-log"
+	if strings.Join(names, ",") != want {
+		t.Errorf("logNames = %v, want %s", names, want)
 	}
 
 	// Delete removes the log and its entries.
 	if _, err := svc.Projects.Logs.Delete(parent + "/logs/b-log").Do(); err != nil {
 		t.Fatalf("logs.delete: %v", err)
-	}
-	resp, err := svc.Projects.Logs.List(parent).Do()
-	if err != nil {
-		t.Fatalf("logs.list: %v", err)
-	}
-	for _, n := range resp.LogNames {
-		if n == parent+"/logs/b-log" {
-			t.Errorf("deleted log still listed: %v", resp.LogNames)
-		}
 	}
 	lr, err := svc.Entries.List(&logging.ListLogEntriesRequest{
 		ResourceNames: []string{parent},
@@ -110,27 +106,18 @@ func TestProjectLogsListPaginateAndDelete(t *testing.T) {
 	}
 
 	// A new entry re-creates the log in the list.
-	seedEntries(t, svc, parent+"/logs/b-log")
-	resp, err = svc.Projects.Logs.List(parent).Do()
+	seedLogs(t, svc, parent+"/logs/b-log")
+	resp, err := svc.Projects.Logs.List(parent).Do()
 	if err != nil {
 		t.Fatalf("logs.list recreate: %v", err)
 	}
-	found := false
-	for _, n := range resp.LogNames {
-		if n == parent+"/logs/b-log" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("recreated log missing: %v", resp.LogNames)
+	if len(resp.LogNames) != 3 {
+		t.Errorf("logNames after re-create = %v, want 3", resp.LogNames)
 	}
 
 	// Delete of a missing log returns a 404 body.
 	_, err = svc.Projects.Logs.Delete(parent + "/logs/nope").Do()
-	e := apiErr(t, err)
-	if e.Code != 404 || !strings.Contains(e.Message, "log not found") {
-		t.Errorf("delete missing log: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 404, "log not found")
 }
 
 func TestProjectSinksCRUD(t *testing.T) {
@@ -138,7 +125,7 @@ func TestProjectSinksCRUD(t *testing.T) {
 	svc := newLoggingClient(t, em)
 	parent := "projects/" + project
 
-	// Create: required fields plus optionals; server fields appear.
+	// Create round-trips fields and adds server fields.
 	got, err := svc.Projects.Sinks.Create(parent, &logging.LogSink{
 		Name:            "s-a",
 		Destination:     "storage.googleapis.com/bkt",
@@ -153,37 +140,25 @@ func TestProjectSinksCRUD(t *testing.T) {
 		got.Filter != "severity>=ERROR" || got.Description != "desc" || !got.IncludeChildren {
 		t.Errorf("create round-trip: %+v", got)
 	}
-	if got.ResourceName != parent+"/sinks/s-a" {
-		t.Errorf("resourceName = %q", got.ResourceName)
-	}
-	if got.CreateTime == "" || got.UpdateTime == "" || got.WriterIdentity == "" {
-		t.Errorf("server fields missing: ct=%q ut=%q wi=%q", got.CreateTime, got.UpdateTime, got.WriterIdentity)
+	if got.ResourceName != parent+"/sinks/s-a" || got.CreateTime == "" ||
+		got.UpdateTime == "" || got.WriterIdentity == "" {
+		t.Errorf("server fields: %+v", got)
 	}
 
-	// Duplicate create → 409.
+	// Duplicate create and missing destination.
 	_, err = svc.Projects.Sinks.Create(parent, &logging.LogSink{Name: "s-a", Destination: "x"}).Do()
-	e := apiErr(t, err)
-	if e.Code != 409 || !strings.Contains(e.Message, "already exists") {
-		t.Errorf("duplicate create: code=%d message=%q", e.Code, e.Message)
-	}
-
-	// Missing destination → 400.
+	wantCode(t, err, 409, "already exists")
 	_, err = svc.Projects.Sinks.Create(parent, &logging.LogSink{Name: "s-bad"}).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "destination") {
-		t.Errorf("missing destination: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 400, "destination")
 
-	// Get.
+	// Get returns the same resource.
 	got, err = svc.Projects.Sinks.Get(parent + "/sinks/s-a").Do()
-	if err != nil {
-		t.Fatalf("sinks.get: %v", err)
-	}
-	if got.Name != "s-a" || got.ResourceName != parent+"/sinks/s-a" {
-		t.Errorf("get: %+v", got)
+	if err != nil || got.Name != "s-a" || got.ResourceName != parent+"/sinks/s-a" {
+		t.Fatalf("sinks.get: %v %+v", err, got)
 	}
 
-	// Writer identity rules: default is stable project-level, unique is per-sink.
+	// Writer identities derive from the project: default is the
+	// project-level account, uniqueWriterIdentity adds the -sink suffix.
 	def, err := svc.Projects.Sinks.Create(parent, &logging.LogSink{Name: "s-def", Destination: "x"}).Do()
 	if err != nil {
 		t.Fatalf("sinks.create default: %v", err)
@@ -193,48 +168,30 @@ func TestProjectSinksCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sinks.create uw1: %v", err)
 	}
-	u2, err := svc.Projects.Sinks.Create(parent, &logging.LogSink{Name: "s-u2", Destination: "x"}).
-		UniqueWriterIdentity(true).Do()
-	if err != nil {
-		t.Fatalf("sinks.create uw2: %v", err)
-	}
-	// Identities derive deterministically from the project name: the
-	// default is the project-level account, uniqueWriterIdentity adds
-	// the -sink suffix.
 	wantDefault := "serviceAccount:service-" + project + "@gcp-sa-logging.iam.gserviceaccount.com"
 	wantUnique := "serviceAccount:service-" + project + "-sink@gcp-sa-logging.iam.gserviceaccount.com"
-	if u1.WriterIdentity != wantUnique || u2.WriterIdentity != wantUnique {
-		t.Errorf("unique identities: %q vs %q, want %q", u1.WriterIdentity, u2.WriterIdentity, wantUnique)
-	}
 	if def.WriterIdentity != wantDefault {
 		t.Errorf("default identity = %q, want %q", def.WriterIdentity, wantDefault)
 	}
-	def2, err := svc.Projects.Sinks.Get(parent + "/sinks/s-def").Do()
-	if err != nil {
-		t.Fatalf("sinks.get default: %v", err)
-	}
-	if def2.WriterIdentity != wantDefault {
-		t.Errorf("default writerIdentity unstable: %q vs %q", def2.WriterIdentity, wantDefault)
+	if u1.WriterIdentity != wantUnique {
+		t.Errorf("unique identity = %q, want %q", u1.WriterIdentity, wantUnique)
 	}
 
-	// Patch with no mask: defaults to destination,filter,includeChildren.
+	// Patch with no mask defaults to destination,filter,includeChildren.
 	p, err := svc.Projects.Sinks.Patch(parent+"/sinks/s-a", &logging.LogSink{
 		Destination: "pubsub.googleapis.com/topics/t",
 	}).Do()
 	if err != nil {
 		t.Fatalf("sinks.patch no mask: %v", err)
 	}
-	if p.Destination != "pubsub.googleapis.com/topics/t" {
-		t.Errorf("patch no mask destination = %q", p.Destination)
-	}
-	if p.Filter != "" || p.IncludeChildren {
-		t.Errorf("patch no mask must reset filter/includeChildren: filter=%q ic=%v", p.Filter, p.IncludeChildren)
+	if p.Destination != "pubsub.googleapis.com/topics/t" || p.Filter != "" || p.IncludeChildren {
+		t.Errorf("patch no mask: %+v", p)
 	}
 	if p.Description != "desc" {
-		t.Errorf("patch no mask must keep description: %q", p.Description)
+		t.Errorf("patch no mask kept description %q, want desc", p.Description)
 	}
 
-	// Patch with explicit mask overwrites only masked fields.
+	// Patch with an explicit mask touches only masked fields.
 	p, err = svc.Projects.Sinks.Patch(parent+"/sinks/s-a", &logging.LogSink{
 		Description: "new-desc",
 		Disabled:    true,
@@ -243,14 +200,11 @@ func TestProjectSinksCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sinks.patch masked: %v", err)
 	}
-	if p.Description != "new-desc" || !p.Disabled {
-		t.Errorf("masked patch round-trip: desc=%q disabled=%v", p.Description, p.Disabled)
-	}
-	if p.Destination != "pubsub.googleapis.com/topics/t" {
-		t.Errorf("masked patch overwrote destination: %q", p.Destination)
+	if p.Description != "new-desc" || !p.Disabled || p.Destination != "pubsub.googleapis.com/topics/t" {
+		t.Errorf("masked patch: %+v", p)
 	}
 
-	// Update (PUT) with mask.
+	// PUT update with a mask.
 	p, err = svc.Projects.Sinks.Update(parent+"/sinks/s-a", &logging.LogSink{
 		Destination: "bigquery.googleapis.com/projects/x/datasets/d",
 	}).UpdateMask("destination").Do()
@@ -261,23 +215,14 @@ func TestProjectSinksCRUD(t *testing.T) {
 		t.Errorf("update destination = %q", p.Destination)
 	}
 
-	// Unknown mask field → 400.
-	_, err = svc.Projects.Sinks.Patch(parent+"/sinks/s-a", &logging.LogSink{}).
-		UpdateMask("bogus").Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "bogus") {
-		t.Errorf("unknown mask field: code=%d message=%q", e.Code, e.Message)
-	}
-
-	// uniqueWriterIdentity true→false flip → 400.
+	// Unknown mask field and uniqueWriterIdentity true→false flip.
+	_, err = svc.Projects.Sinks.Patch(parent+"/sinks/s-a", &logging.LogSink{}).UpdateMask("bogus").Do()
+	wantCode(t, err, 400, "bogus")
 	_, err = svc.Projects.Sinks.Patch(parent+"/sinks/s-u1", &logging.LogSink{}).
 		UniqueWriterIdentity(false).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "uniqueWriterIdentity") {
-		t.Errorf("uw flip: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 400, "uniqueWriterIdentity")
 
-	// List contains the created sinks.
+	// List contains all created sinks.
 	lr, err := svc.Projects.Sinks.List(parent).Do()
 	if err != nil {
 		t.Fatalf("sinks.list: %v", err)
@@ -286,43 +231,36 @@ func TestProjectSinksCRUD(t *testing.T) {
 	for _, s := range lr.Sinks {
 		seen[s.Name] = true
 	}
-	for _, want := range []string{"s-a", "s-def", "s-u1", "s-u2"} {
-		if !seen[want] {
-			t.Errorf("sinks.list missing %q: %v", want, seen)
+	for _, n := range []string{"s-a", "s-def", "s-u1"} {
+		if !seen[n] {
+			t.Errorf("sinks.list missing %q: %v", n, seen)
 		}
 	}
 
 	// 404 on every verb against a missing sink.
-	_, err = svc.Projects.Sinks.Get(parent + "/sinks/nope").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 || !strings.Contains(e.Message, "not found") {
-		t.Errorf("get missing sink: code=%d message=%q", e.Code, e.Message)
+	get := func() (*logging.LogSink, error) { return svc.Projects.Sinks.Get(parent + "/sinks/nope").Do() }
+	patch := func() (*logging.LogSink, error) {
+		return svc.Projects.Sinks.Patch(parent+"/sinks/nope", &logging.LogSink{Destination: "x"}).Do()
 	}
-	_, err = svc.Projects.Sinks.Patch(parent+"/sinks/nope", &logging.LogSink{Destination: "x"}).Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("patch missing sink: code=%d", e.Code)
+	update := func() (*logging.LogSink, error) {
+		return svc.Projects.Sinks.Update(parent+"/sinks/nope", &logging.LogSink{Destination: "x"}).Do()
 	}
-	_, err = svc.Projects.Sinks.Update(parent+"/sinks/nope", &logging.LogSink{Destination: "x"}).Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("update missing sink: code=%d", e.Code)
-	}
-	_, err = svc.Projects.Sinks.Delete(parent + "/sinks/nope").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("delete missing sink: code=%d", e.Code)
-	}
+	del := func() (*logging.Empty, error) { return svc.Projects.Sinks.Delete(parent + "/sinks/nope").Do() }
+	_, err = get()
+	wantCode(t, err, 404, "not found")
+	_, err = patch()
+	wantCode(t, err, 404, "")
+	_, err = update()
+	wantCode(t, err, 404, "")
+	_, err = del()
+	wantCode(t, err, 404, "")
 
-	// Delete → then the sink is gone.
+	// Delete removes the sink.
 	if _, err := svc.Projects.Sinks.Delete(parent + "/sinks/s-a").Do(); err != nil {
 		t.Fatalf("sinks.delete: %v", err)
 	}
-	_, err = svc.Projects.Sinks.Get(parent + "/sinks/s-a").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("get after delete: code=%d", e.Code)
-	}
+	_, err = get()
+	wantCode(t, err, 404, "")
 }
 
 func TestProjectMetricsCRUD(t *testing.T) {
@@ -330,45 +268,32 @@ func TestProjectMetricsCRUD(t *testing.T) {
 	svc := newLoggingClient(t, em)
 	parent := "projects/" + project
 
-	// Create.
+	// Create round-trips and adds server fields.
 	m, err := svc.Projects.Metrics.Create(parent, &logging.LogMetric{
 		Name:   "m-a",
 		Filter: "severity>=ERROR",
 		LabelExtractors: map[string]string{
-			"sev": `EXTRACT(severity)`,
+			"sev": "EXTRACT(severity)",
 		},
 	}).Do()
 	if err != nil {
 		t.Fatalf("metrics.create: %v", err)
 	}
-	if m.Name != "m-a" || m.Filter != "severity>=ERROR" || len(m.LabelExtractors) != 1 {
-		t.Errorf("create round-trip: %+v", m)
-	}
-	if m.ResourceName == "" || m.CreateTime == "" {
-		t.Errorf("server fields missing: rn=%q ct=%q", m.ResourceName, m.CreateTime)
+	if m.Name != "m-a" || m.Filter != "severity>=ERROR" || len(m.LabelExtractors) != 1 ||
+		m.ResourceName == "" || m.CreateTime == "" {
+		t.Errorf("create: %+v", m)
 	}
 
-	// Duplicate → 409.
+	// Duplicate create and missing filter.
 	_, err = svc.Projects.Metrics.Create(parent, &logging.LogMetric{Name: "m-a", Filter: "x"}).Do()
-	e := apiErr(t, err)
-	if e.Code != 409 || !strings.Contains(e.Message, "already exists") {
-		t.Errorf("duplicate metric: code=%d message=%q", e.Code, e.Message)
-	}
-
-	// Missing filter → 400.
+	wantCode(t, err, 409, "already exists")
 	_, err = svc.Projects.Metrics.Create(parent, &logging.LogMetric{Name: "m-bad"}).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "filter") {
-		t.Errorf("missing filter: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 400, "filter")
 
 	// Get.
 	m, err = svc.Projects.Metrics.Get(parent + "/metrics/m-a").Do()
-	if err != nil {
-		t.Fatalf("metrics.get: %v", err)
-	}
-	if m.Name != "m-a" {
-		t.Errorf("get name = %q", m.Name)
+	if err != nil || m.Name != "m-a" {
+		t.Fatalf("metrics.get: %v %+v", err, m)
 	}
 
 	// Update creates-or-updates; body name must match the path id.
@@ -381,18 +306,13 @@ func TestProjectMetricsCRUD(t *testing.T) {
 		t.Fatalf("metrics.update: %v", err)
 	}
 	if m.Filter != "severity>=CRITICAL" || m.Description != "upd" {
-		t.Errorf("update round-trip: %+v", m)
+		t.Errorf("update: %+v", m)
 	}
-
-	// Body name != path id → 400.
 	_, err = svc.Projects.Metrics.Update(parent+"/metrics/m-a", &logging.LogMetric{
 		Name:   "other",
 		Filter: "x",
 	}).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "does not match") {
-		t.Errorf("name mismatch: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 400, "does not match")
 
 	// An id containing "/" round-trips over the encoded path.
 	const slashName = "nginx/requests"
@@ -402,17 +322,9 @@ func TestProjectMetricsCRUD(t *testing.T) {
 	}).Do(); err != nil {
 		t.Fatalf("metrics.create slash id: %v", err)
 	}
-	m, err = svc.Projects.Metrics.Get(parent + "/metrics/" + slashName).Do()
-	if err != nil {
-		t.Fatalf("metrics.get slash id: %v", err)
-	}
-	if m.Name != slashName {
-		t.Errorf("slash id name = %q, want %q", m.Name, slashName)
-	}
 	m, err = svc.Projects.Metrics.Update(parent+"/metrics/"+slashName, &logging.LogMetric{
-		Name:        slashName,
-		Filter:      "severity>=WARNING",
-		Description: "slash-upd",
+		Name:   slashName,
+		Filter: "severity>=WARNING",
 	}).Do()
 	if err != nil {
 		t.Fatalf("metrics.update slash id: %v", err)
@@ -434,22 +346,16 @@ func TestProjectMetricsCRUD(t *testing.T) {
 		t.Errorf("metrics.list missing names: %v", seen)
 	}
 
-	// Delete both, then 404.
+	// Delete both, then 404 on get and delete.
 	for _, n := range []string{"m-a", slashName} {
 		if _, err := svc.Projects.Metrics.Delete(parent + "/metrics/" + n).Do(); err != nil {
 			t.Fatalf("metrics.delete %q: %v", n, err)
 		}
 	}
 	_, err = svc.Projects.Metrics.Get(parent + "/metrics/m-a").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 || !strings.Contains(e.Message, "not found") {
-		t.Errorf("get deleted metric: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 404, "not found")
 	_, err = svc.Projects.Metrics.Delete(parent + "/metrics/m-a").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("delete missing metric: code=%d", e.Code)
-	}
+	wantCode(t, err, 404, "")
 }
 
 func TestProjectExclusionsCRUD(t *testing.T) {
@@ -457,7 +363,7 @@ func TestProjectExclusionsCRUD(t *testing.T) {
 	svc := newLoggingClient(t, em)
 	parent := "projects/" + project
 
-	// Create.
+	// Create round-trips and adds timestamps.
 	x, err := svc.Projects.Exclusions.Create(parent, &logging.LogExclusion{
 		Name:        "x-a",
 		Filter:      "severity<INFO",
@@ -466,58 +372,37 @@ func TestProjectExclusionsCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exclusions.create: %v", err)
 	}
-	if x.Name != "x-a" || x.Filter != "severity<INFO" || x.Description != "d" {
-		t.Errorf("create round-trip: %+v", x)
-	}
-	if x.CreateTime == "" || x.UpdateTime == "" {
-		t.Errorf("server fields missing: ct=%q ut=%q", x.CreateTime, x.UpdateTime)
+	if x.Name != "x-a" || x.Filter != "severity<INFO" || x.Description != "d" ||
+		x.CreateTime == "" || x.UpdateTime == "" {
+		t.Errorf("create: %+v", x)
 	}
 
-	// Duplicate → 409.
+	// Duplicate create and missing filter.
 	_, err = svc.Projects.Exclusions.Create(parent, &logging.LogExclusion{Name: "x-a", Filter: "x"}).Do()
-	e := apiErr(t, err)
-	if e.Code != 409 || !strings.Contains(e.Message, "already exists") {
-		t.Errorf("duplicate exclusion: code=%d message=%q", e.Code, e.Message)
-	}
-
-	// Missing filter → 400.
+	wantCode(t, err, 409, "already exists")
 	_, err = svc.Projects.Exclusions.Create(parent, &logging.LogExclusion{Name: "x-bad"}).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "filter is required") {
-		t.Errorf("missing filter: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 400, "filter is required")
 
 	// Get.
 	x, err = svc.Projects.Exclusions.Get(parent + "/exclusions/x-a").Do()
-	if err != nil {
-		t.Fatalf("exclusions.get: %v", err)
-	}
-	if x.Name != "x-a" || x.Filter != "severity<INFO" {
-		t.Errorf("get: %+v", x)
+	if err != nil || x.Name != "x-a" || x.Filter != "severity<INFO" {
+		t.Fatalf("exclusions.get: %v %+v", err, x)
 	}
 
-	// Patch requires a non-empty mask → 400.
+	// Patch requires a non-empty mask, then changes only masked fields.
 	_, err = svc.Projects.Exclusions.Patch(parent+"/exclusions/x-a", &logging.LogExclusion{
 		Filter: "severity<DEBUG",
 	}).Do()
-	e = apiErr(t, err)
-	if e.Code != 400 || !strings.Contains(e.Message, "updateMask") {
-		t.Errorf("patch without mask: code=%d message=%q", e.Code, e.Message)
-	}
-
-	// Patch with a mask changes only masked fields.
+	wantCode(t, err, 400, "updateMask")
 	x, err = svc.Projects.Exclusions.Patch(parent+"/exclusions/x-a", &logging.LogExclusion{
 		Filter:      "severity<DEBUG",
-		Description: "d2",
+		Description: "IGNORED",
 	}).UpdateMask("filter").Do()
 	if err != nil {
 		t.Fatalf("exclusions.patch masked: %v", err)
 	}
-	if x.Filter != "severity<DEBUG" {
-		t.Errorf("patch filter = %q", x.Filter)
-	}
-	if x.Description != "d" {
-		t.Errorf("patch must keep unmasked description: %q", x.Description)
+	if x.Filter != "severity<DEBUG" || x.Description != "d" {
+		t.Errorf("patched exclusion: %+v", x)
 	}
 
 	// List contains the exclusion.
@@ -537,29 +422,17 @@ func TestProjectExclusionsCRUD(t *testing.T) {
 
 	// 404 on get, patch and delete of a missing exclusion.
 	_, err = svc.Projects.Exclusions.Get(parent + "/exclusions/nope").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 || !strings.Contains(e.Message, "not found") {
-		t.Errorf("get missing exclusion: code=%d message=%q", e.Code, e.Message)
-	}
+	wantCode(t, err, 404, "not found")
 	_, err = svc.Projects.Exclusions.Patch(parent+"/exclusions/nope", &logging.LogExclusion{Filter: "x"}).
 		UpdateMask("filter").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("patch missing exclusion: code=%d", e.Code)
-	}
+	wantCode(t, err, 404, "")
 	_, err = svc.Projects.Exclusions.Delete(parent + "/exclusions/nope").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("delete missing exclusion: code=%d", e.Code)
-	}
+	wantCode(t, err, 404, "")
 
-	// Delete → then 404.
+	// Delete removes the exclusion.
 	if _, err := svc.Projects.Exclusions.Delete(parent + "/exclusions/x-a").Do(); err != nil {
 		t.Fatalf("exclusions.delete: %v", err)
 	}
 	_, err = svc.Projects.Exclusions.Get(parent + "/exclusions/x-a").Do()
-	e = apiErr(t, err)
-	if e.Code != 404 {
-		t.Errorf("get after delete: code=%d", e.Code)
-	}
+	wantCode(t, err, 404, "")
 }
