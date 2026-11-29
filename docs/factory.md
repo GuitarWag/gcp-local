@@ -42,7 +42,7 @@ Other processes:
 
 | Process | Interval | Job |
 |---|---|---|
-| `orchestrator.sh` | every 5 minutes | Reaps expired claims and orphan test emulators, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, runs the release script. |
+| `orchestrator.sh` | every 5 minutes | Reaps expired claims and orphan test emulators, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, closes a team that gets 3 nudges with no new commit, runs the release script. |
 | `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md` and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
 | janitor agent | every hour | Removes dead worktrees, branches and herdr tabs. Fixes labels. Resets flagged issues once, closes them on the second flag. Files issues for code and docs drift. |
 | scout agent | every 24 hours | Files at most 3 new feature issues, only when fewer than 5 issues wait in spec and plan. |
@@ -157,6 +157,7 @@ dead worktrees, are the janitor's job.
 | Ephemeral jobs at the same time | 3 | `FACTORY_MAX_JOBS` |
 | herdr teams at the same time | 6 | `FACTORY_MAX_TEAMS` |
 | Minutes a whole team is idle before the orchestrator nudges the boss | 10 | `FACTORY_TEAM_IDLE` |
+| Nudges with no new commit before the orchestrator closes the team and drops its claim | 3 | `FACTORY_TEAM_NUDGES` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
@@ -211,8 +212,8 @@ Logs are in `~/.factory/logs/`. Job worktrees are in `~/.factory/wt/`.
   model family that differs from the builders' models. A reviewer that
   shares the builders' model shares their blind spots.
 - Teams use `FACTORY_BOSS` (default `pi`) and `FACTORY_WORKER`
-  (default `pi`). pi uses its configured default model. opencode uses the
-  last model selected in opencode.
+  (default `pi`). Each takes `agent` or `agent:provider/model`, for
+  example `opencode:yld/inkling-2-mini`.
 
 ## Hard rules
 
