@@ -198,18 +198,23 @@ func TestProjectSinksCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sinks.create uw2: %v", err)
 	}
-	if u1.WriterIdentity == "" || u1.WriterIdentity == u2.WriterIdentity {
-		t.Errorf("unique identities equal or empty: %q vs %q", u1.WriterIdentity, u2.WriterIdentity)
+	// Identities derive deterministically from the project name: the
+	// default is the project-level account, uniqueWriterIdentity adds
+	// the -sink suffix.
+	wantDefault := "serviceAccount:service-" + project + "@gcp-sa-logging.iam.gserviceaccount.com"
+	wantUnique := "serviceAccount:service-" + project + "-sink@gcp-sa-logging.iam.gserviceaccount.com"
+	if u1.WriterIdentity != wantUnique || u2.WriterIdentity != wantUnique {
+		t.Errorf("unique identities: %q vs %q, want %q", u1.WriterIdentity, u2.WriterIdentity, wantUnique)
 	}
-	if u1.WriterIdentity == def.WriterIdentity {
-		t.Errorf("unique identity equals default %q", def.WriterIdentity)
+	if def.WriterIdentity != wantDefault {
+		t.Errorf("default identity = %q, want %q", def.WriterIdentity, wantDefault)
 	}
 	def2, err := svc.Projects.Sinks.Get(parent + "/sinks/s-def").Do()
 	if err != nil {
 		t.Fatalf("sinks.get default: %v", err)
 	}
-	if def2.WriterIdentity != def.WriterIdentity {
-		t.Errorf("default writerIdentity unstable: %q vs %q", def2.WriterIdentity, def.WriterIdentity)
+	if def2.WriterIdentity != wantDefault {
+		t.Errorf("default writerIdentity unstable: %q vs %q", def2.WriterIdentity, wantDefault)
 	}
 
 	// Patch with no mask: defaults to destination,filter,includeChildren.
