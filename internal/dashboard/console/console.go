@@ -36,23 +36,24 @@ type Options struct {
 	// reads state through these rather than reaching into the store, so
 	// page rendering stays consistent with whatever the service exposes
 	// over its REST/gRPC surface.
-	Logging     ConsoleLogging
-	Storage     ConsoleStorage
-	PubSub      ConsolePubSub
-	Firestore   ConsoleFirestore
-	Secrets     ConsoleSecrets
-	Tasks       ConsoleTasks
-	Scheduler   ConsoleScheduler
-	KMS         ConsoleKMS
-	Monitoring  ConsoleMonitoring
-	BigQuery    ConsoleBigQuery
-	CloudSQL    ConsoleCloudSQL
-	CloudRun    ConsoleCloudRun
-	Functions   ConsoleCloudRun
-	Memorystore ConsoleMemorystore
-	Bigtable    ConsoleBigtable
-	Spanner     ConsoleSpanner
-	IAMAdmin    ConsoleIAMAdmin
+	Logging        ConsoleLogging
+	Storage        ConsoleStorage
+	PubSub         ConsolePubSub
+	Firestore      ConsoleFirestore
+	Secrets        ConsoleSecrets
+	Tasks          ConsoleTasks
+	Scheduler      ConsoleScheduler
+	KMS            ConsoleKMS
+	Monitoring     ConsoleMonitoring
+	BigQuery       ConsoleBigQuery
+	CloudSQL       ConsoleCloudSQL
+	CloudRun       ConsoleCloudRun
+	Functions      ConsoleCloudRun
+	Memorystore    ConsoleMemorystore
+	Bigtable       ConsoleBigtable
+	Spanner        ConsoleSpanner
+	IAMAdmin       ConsoleIAMAdmin
+	IAMCredentials ConsoleIAMCredentials
 }
 
 // Small per-page interfaces. Services implement just what the console
@@ -158,6 +159,21 @@ type ConsoleIAMAdmin interface {
 	ConsoleCredentials(account, keyID string) ([]byte, string, error)
 }
 
+// ConsoleIAMCredentials is the contract for the IAM Credentials page.
+// Adapter errors carry a StatusCode() so the console handler can map them
+// into GCP-style error bodies; the service package defines that error type.
+type ConsoleIAMCredentials interface {
+	// ConsoleAccessToken issues an access token through the metadata
+	// sign path. The email must be non-empty (adapter-side 400).
+	// Returns {accessToken, expireTime}.
+	ConsoleAccessToken(email string) (map[string]any, error)
+	// ConsoleIDToken issues an ID token. The email and audience must be
+	// non-empty (adapter-side 400). Returns {token, claims} where claims
+	// is the decoded JWT payload (iss, sub, aud, exp, iat, email,
+	// email_verified).
+	ConsoleIDToken(email, audience string, includeEmail bool) (map[string]any, error)
+}
+
 // Service is the console HTTP handler.
 type Service struct {
 	store   state.Store
@@ -210,6 +226,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: bigtableID, HealthName: bigtableID, Label: "Bigtable", Href: "/console/" + bigtableID, Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
 		{ID: spannerPageID, HealthName: spannerPageID, Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
+		{ID: "iamcredentials", HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: "token", Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
 	}
 	return s, nil
 }
