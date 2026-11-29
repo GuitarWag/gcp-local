@@ -8,6 +8,14 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-11-29
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (173 Go, 29 Python, 25 TypeScript, 227 total), and the CloudSQL row
+  documents the sqladmin v1beta4 surface. Closes #259 and #263.
+
 ## [0.20.1] - 2026-11-29
 
 ### Added
@@ -930,7 +938,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.2...HEAD
+[0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
 [0.20.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.1
 [0.20.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.0
 [0.19.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.19.0
