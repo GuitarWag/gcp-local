@@ -8,6 +8,59 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-11-28
+
+### Changed
+
+- **Factory second PRs and resident passes.** A team that needs a second
+  PR files an issue for it and parks its own issue with `factory:blocked`
+  until that issue closes. The orchestrator sends `RUN PASS` again when a
+  resident does not start its pass.
+
+## [0.18.0] - 2026-11-28
+
+### Added
+
+- **CVE dependency scan in CI.** CI now scans the dependencies for CVEs
+  on every push and pull request to main, and on a weekly schedule
+  (Monday 06:00 UTC). The scan uses govulncheck for Go, pnpm audit for
+  the TypeScript dependencies, and pip-audit for Python. A high or
+  critical finding fails CI. Closes #45.
+
+### Fixed
+
+- **Secret Manager.** REST error bodies now carry the `status` field (for example `NOT_FOUND` on a missing secret), matching the real API. Closes #162.
+
+### Security
+
+- **Dependency CVE remediation.** Bump the Go module (otel v1.47.0 family,
+  x/net v0.62.0, x/text v0.44.0, x/crypto v0.58.0, x/sync v0.25.0,
+  x/sys v0.49.0, klauspost/compress v1.20.5, grpc v1.83.2, protobuf v1.36.12),
+  the tests/go module (grpc v1.83.2, x/net v0.62.0, x/text v0.44.0) and the
+  tests/typescript dependencies (vitest v4.1.x, mysql2 v3.23.1) to versions
+  that clear the govulncheck and pnpm audit findings reported by the CVE scan.
+  The Go directive moves to 1.26.0; CI must pin Go >= 1.26.
+
+## [0.17.2] - 2026-11-28
+
+### Fixed
+
+- **Factory residents restart after they exit.** When the janitor or the
+  scout agent exits to the shell, the orchestrator closes its tab and starts
+  a new one. Before, it waited for the dead pane on every tick.
+
+## [0.17.1] - 2026-11-28
+
+### Changed
+
+- BigQuery table resources now carry `tableReference` (plus `id`, `type` and epoch-millisecond timestamps), so real SDK clients can create and fetch tables. Query jobs now run for real: `jobs.query` and `jobs.insert` return a `jobReference`, and `jobs.get` plus `jobs.getQueryResults` serve the cached job and rows. Part of #62.
+
+- Split `internal/services/bigtable/bigtable.go` by area: service wiring moves to `service.go`, the data plane to `data.go`, and table admin to `admin.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+### Fixed
+
+- **Emulator error responses match the real APIs where accept scenarios caught divergences.** BigQuery dataset responses now include the `datasetReference` wrapper, so the Python SDK no longer raises `KeyError` after `create_dataset`. Publishing to a missing Pub/Sub topic names the topic in the NOT_FOUND message. Storage missing-object 404s now carry the GCS-style `errors` array with `reason: "notFound"` and an `X-Goog-Gcs-Base-Ts` header. Resumable uploads with an unknown total size finalise when the client sends the empty `bytes */N` request, instead of looping until the SDK raises `ValueError: Stream is already exhausted.`
+
 ## [0.17.0] - 2026-11-28
 
 ### Added
@@ -835,7 +888,11 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
+[0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
+[0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
+[0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
 [0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
 [0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
 [0.15.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.15.0
