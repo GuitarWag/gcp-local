@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Pubsub snapshot storage and seek semantics](20261129-033614-pubsub-snapshot-storage-and-seek-semantics.md) | accepted | 2026-11-29 | pubsub, engine |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
 | [CVE dependency remediation for CI dependency scanning](20261128-062651-cve-dependency-remediation-for-ci-dependency.md) | accepted | 2026-11-28 | cve, deps |
@@ -21,26 +22,27 @@
 
 ```mermaid
 graph TD
-  n0["Blocked issues for second PRs, resident pass check"]
-  n1["Longer time limit for review and accept, build queue limit"]
-  n2["CVE dependency remediation for CI dependency scanning"]
-  n3["Remove the FizzBee verify stage"]
-  n4["Nudge the boss of an idle factory team"]
-  n5["Console UI initiative role"]
-  n6["Visible factory agents: herdr runner with resident janitor …"]
-  n7["Holdout acceptance scenarios between review and merge"]
-  n8["CI guardrails: mechanical checks over written rules"]
-  n9["Autonomous agent factory: label state machine, no human gate"]
-  n10["Spanner emulator: SQLite per database, buffered read-write …"]
-  n11["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n9
-  n1 --> n9
-  n10 --> n11
-  n3 --> n9
-  n4 --> n6
-  n5 --> n9
-  n6 --> n9
-  n7 --> n9
-  n8 --> n9
-  n9 --> n11
+  n0["Pubsub snapshot storage and seek semantics"]
+  n1["Blocked issues for second PRs, resident pass check"]
+  n2["Longer time limit for review and accept, build queue limit"]
+  n3["CVE dependency remediation for CI dependency scanning"]
+  n4["Remove the FizzBee verify stage"]
+  n5["Nudge the boss of an idle factory team"]
+  n6["Console UI initiative role"]
+  n7["Visible factory agents: herdr runner with resident janitor …"]
+  n8["Holdout acceptance scenarios between review and merge"]
+  n9["CI guardrails: mechanical checks over written rules"]
+  n10["Autonomous agent factory: label state machine, no human gate"]
+  n11["Spanner emulator: SQLite per database, buffered read-write …"]
+  n12["Adopt adrlog CLI for architecture decision records"]
+  n1 --> n10
+  n10 --> n12
+  n11 --> n12
+  n2 --> n10
+  n4 --> n10
+  n5 --> n7
+  n6 --> n10
+  n7 --> n10
+  n8 --> n10
+  n9 --> n10
 ```
