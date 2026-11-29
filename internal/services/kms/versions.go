@@ -295,6 +295,11 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request, keyName s
 		versions = append(versions, versionResource(st))
 	}
 	sort.Slice(versions, func(i, j int) bool {
+		a, aerr := strconv.Atoi(strings.TrimPrefix(versions[i].Name, prefix))
+		b, berr := strconv.Atoi(strings.TrimPrefix(versions[j].Name, prefix))
+		if aerr == nil && berr == nil {
+			return a < b
+		}
 		return versions[i].Name < versions[j].Name
 	})
 	s.writeJSON(w, http.StatusOK, struct {

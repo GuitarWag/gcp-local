@@ -111,6 +111,11 @@ func TestKMSVersionsCreateListGet(t *testing.T) {
 		t.Errorf("new version algorithm = %v, want EC_SIGN_P256_SHA256", v1.Algorithm)
 	}
 	v2 := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256)
+	// Versions past ten expose string-vs-numeric order.
+	want := []string{v1.Name, v2.Name}
+	for len(want) < 11 {
+		want = append(want, kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256).Name)
+	}
 
 	it := client.ListCryptoKeyVersions(ctx, &kmspb.ListCryptoKeyVersionsRequest{Parent: signKey})
 	var names []string
@@ -120,11 +125,14 @@ func TestKMSVersionsCreateListGet(t *testing.T) {
 		}
 		names = append(names, v.Name)
 	}
-	if len(names) != 2 {
-		t.Fatalf("list returned %d versions, want 2: %v", len(names), names)
+	if len(names) != len(want) {
+		t.Fatalf("list returned %d versions, want %d: %v", len(names), len(want), names)
 	}
-	if names[0] != v1.Name || names[1] != v2.Name {
-		t.Errorf("list order = %v, want [%s %s]", names, v1.Name, v2.Name)
+	for i := range want {
+		if names[i] != want[i] {
+			t.Errorf("list order = %v, want %v", names, want)
+			break
+		}
 	}
 
 	got, err := client.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: v2.Name})
