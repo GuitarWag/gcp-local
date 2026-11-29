@@ -94,13 +94,13 @@ func (s *Service) dispatchWorkflows(w http.ResponseWriter, r *http.Request, part
 
 // dispatchOperations routes the operations item path. The collection
 // (list operations) is not in the v1 surface, so deeper paths fall
-// through unclaimed.
+// through unclaimed. An unknown operation id also falls through, so
+// the cloudrun v1 service answers its own operations.
 func (s *Service) dispatchOperations(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	if len(parts) != 6 || parts[5] == "" {
 		return false
 	}
-	s.operationGet(w, r, parts[1], parts[3], parts[5])
-	return true
+	return s.operationGet(w, r, parts[1], parts[3], parts[5])
 }
 
 // workflowCollection handles POST (create) and GET (list) on

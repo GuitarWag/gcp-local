@@ -80,18 +80,21 @@ func workflowAny(wf *Workflow) map[string]any {
 }
 
 // operationGet implements GET .../operations/{op} for
-// workflows.googleapis.com/v1.
-func (s *Service) operationGet(w http.ResponseWriter, _ *http.Request, project, loc, opID string) {
+// workflows.googleapis.com/v1. It returns false when the operation is
+// unknown: cloudrun v1 shares the locations/operations path shape and
+// sits later in the dispatch chain, so an unknown operation must stay
+// unclaimed for that service to answer its own.
+func (s *Service) operationGet(w http.ResponseWriter, _ *http.Request, project, loc, opID string) bool {
 	name := fmt.Sprintf("projects/%s/locations/%s/operations/%s", project, loc, opID)
 	data, err := s.store.Get(NamespaceOperations, name)
 	if err != nil {
-		httpresp.Err(w, http.StatusNotFound, "operation not found")
-		return
+		return false
 	}
 	var op doneOperation
 	if err := json.Unmarshal(data, &op); err != nil {
 		httpresp.Err(w, http.StatusInternalServerError, err.Error())
-		return
+		return true
 	}
 	httpresp.JSON(w, http.StatusOK, op)
+	return true
 }
