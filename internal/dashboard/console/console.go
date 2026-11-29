@@ -51,7 +51,7 @@ type Options struct {
 	Functions   ConsoleCloudRun
 	Memorystore ConsoleMemorystore
 	Bigtable    ConsoleStubService
-	Spanner     ConsoleStubService
+	Spanner     ConsoleSpanner
 	IAMAdmin    ConsoleIAMAdmin
 }
 
@@ -129,10 +129,20 @@ type ConsoleMemorystore interface {
 }
 
 // ConsoleStubService is the contract for emulated services that are
-// stubs (Bigtable, Spanner) — they just expose enough to render a
-// status page.
+// stubs (Bigtable) — they just expose enough to render a status page.
 type ConsoleStubService interface {
 	ConsoleStatus() map[string]any
+}
+
+// ConsoleSpanner is the contract for the Spanner page. Adapter errors
+// carry a StatusCode() so the console handler can map them into GCP-style
+// error bodies; the service package defines that error type.
+type ConsoleSpanner interface {
+	ConsoleStatus() map[string]any
+	ConsoleDatabases() ([]map[string]any, error)
+	ConsoleTables(database string) ([]map[string]any, error)
+	ConsoleDDLLog(database string) ([]string, error)
+	ConsoleSessions() ([]map[string]any, error)
 }
 
 // ConsoleIAMAdmin is the contract for the IAM Admin page. Adapter
@@ -198,7 +208,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
 		{ID: "bigtable", HealthName: "bigtable", Label: "Bigtable", Href: "/console/bigtable", Icon: "view_module", Endpoint: "gRPC (bigtable.v2, stub)", Enabled: opts.Bigtable != nil},
-		{ID: "spanner", HealthName: "spanner", Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1, stub)", Enabled: opts.Spanner != nil},
+		{ID: "spanner", HealthName: "spanner", Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
 	}
 	return s, nil
