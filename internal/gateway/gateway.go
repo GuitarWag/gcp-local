@@ -452,6 +452,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 		if g.funcs != nil {
 			g.funcs.Stop()
 		}
+		if g.wf != nil {
+			g.wf.Stop()
+		}
 		stopGRPC(g.grpc, 3*time.Second)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())
 	case err := <-errCh:
