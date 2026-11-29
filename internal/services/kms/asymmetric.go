@@ -180,6 +180,8 @@ func signAsymmetric(priv crypto.PrivateKey, info algorithmInfo, dataB64 *string,
 	}
 	switch key := priv.(type) {
 	case *ecdsa.PrivateKey:
+		// The digest path hashes nothing: the caller's digest is the
+		// prehashed input, so SignASN1 receives it directly.
 		return ecdsa.SignASN1(rand.Reader, key, digestBytes)
 	case ed25519.PrivateKey:
 		return nil, errors.New("digest not supported for Ed25519")
@@ -324,7 +326,6 @@ func (s *Service) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, pare
 		return
 	}
 	s.writeJSON(w, http.StatusOK, asymmetricDecryptResponse{
-		Name:            st.Name,
 		ProtectionLevel: st.ProtectionLevel,
 		Plaintext:       base64.StdEncoding.EncodeToString(plain),
 		PlaintextCrc32c: crc32c(plain),
@@ -332,7 +333,6 @@ func (s *Service) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, pare
 }
 
 type asymmetricDecryptResponse struct {
-	Name            string `json:"name"`
 	ProtectionLevel string `json:"protectionLevel"`
 	Plaintext       string `json:"plaintext"`
 	PlaintextCrc32c string `json:"plaintextCrc32c"`

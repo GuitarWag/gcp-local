@@ -49,6 +49,9 @@ func hmacSum(hashName string, secret, data []byte) []byte {
 // send numbers. An unknown number or a non-string non-number type is a
 // request error.
 func decodeEnum(raw json.RawMessage, numbers map[int64]string) (string, bool) {
+	if len(raw) == 0 {
+		return "", true
+	}
 	var name string
 	if err := json.Unmarshal(raw, &name); err == nil {
 		return name, true

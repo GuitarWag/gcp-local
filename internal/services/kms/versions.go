@@ -3,7 +3,6 @@ package kms
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -44,6 +43,7 @@ const (
 	protectionSoftware    = "SOFTWARE"
 	stateDestroyScheduled = "DESTROY_SCHEDULED"
 
+	defaultPurpose      = "ENCRYPT_DECRYPT"
 	errAlgorithmPurpose = "algorithm not supported for purpose"
 
 	destroyDelay = 30 * 24 * time.Hour
@@ -52,72 +52,36 @@ const (
 // algorithmNumbers maps the proto3 enum numbers of CryptoKeyVersionAlgorithm
 // to the algorithm names. The REST SDKs send numbers in request bodies.
 var algorithmNumbers = map[int64]string{
-	12: "RSA_SIGN_PKCS1_2048_SHA256",
-	13: "RSA_SIGN_PKCS1_3072_SHA256",
-	14: "RSA_SIGN_PKCS1_4096_SHA256",
-	15: "RSA_SIGN_PKCS1_4096_SHA512",
-	19: "RSA_DECRYPT_OAEP_2048_SHA256",
-	20: "RSA_DECRYPT_OAEP_3072_SHA256",
-	21: "RSA_DECRYPT_OAEP_4096_SHA256",
-	22: "RSA_DECRYPT_OAEP_4096_SHA512",
-	23: "RSA_DECRYPT_OAEP_2048_SHA1",
-	24: "RSA_DECRYPT_OAEP_3072_SHA1",
-	25: "RSA_DECRYPT_OAEP_4096_SHA1",
-	26: "EC_SIGN_P256_SHA256",
-	27: "EC_SIGN_P384_SHA384",
-	29: "EC_SIGN_ED25519",
-	30: "HMAC_SHA256",
-	31: "HMAC_SHA1",
-	32: "HMAC_SHA384",
-	33: "HMAC_SHA512",
-	34: "HMAC_SHA224",
+	5:  "RSA_SIGN_PKCS1_2048_SHA256",
+	6:  "RSA_SIGN_PKCS1_3072_SHA256",
+	7:  "RSA_SIGN_PKCS1_4096_SHA256",
+	16: "RSA_SIGN_PKCS1_4096_SHA512",
+	8:  "RSA_DECRYPT_OAEP_2048_SHA256",
+	9:  "RSA_DECRYPT_OAEP_3072_SHA256",
+	10: "RSA_DECRYPT_OAEP_4096_SHA256",
+	17: "RSA_DECRYPT_OAEP_4096_SHA512",
+	37: "RSA_DECRYPT_OAEP_2048_SHA1",
+	38: "RSA_DECRYPT_OAEP_3072_SHA1",
+	39: "RSA_DECRYPT_OAEP_4096_SHA1",
+	12: "EC_SIGN_P256_SHA256",
+	13: "EC_SIGN_P384_SHA384",
+	40: "EC_SIGN_ED25519",
+	32: "HMAC_SHA256",
+	33: "HMAC_SHA1",
+	34: "HMAC_SHA384",
+	35: "HMAC_SHA512",
+	36: "HMAC_SHA224",
 }
 
 // stateNumbers maps the proto3 enum numbers of CryptoKeyVersionState. State
 // 0 (unspecified) maps to the empty string so the request error stays the
 // same as an absent field.
 var stateNumbers = map[int64]string{
-	2: stateEnabled,
-	3: stateDisabled,
+	1: stateEnabled,
+	2: stateDisabled,
 }
 
 // algorithmInfo describes one supported CryptoKeyVersionAlgorithm.
-type algorithmInfo struct {
-	purpose     string
-	protection  string
-	hash        string // digest hash for asymmetric algorithms ("" for Ed25519)
-	digestField string // Digest field matching hash ("sha256", ...)
-	rsaBits     int    // RSA modulus size (0 for non-RSA)
-	ecCurve     elliptic.Curve
-	hmacHash    string // hash function name for HMAC algorithms
-	oaepHash    string // OAEP hash for RSA_DECRYPT_OAEP_* ("" for non-RSA)
-}
-
-var algorithms = map[string]algorithmInfo{
-	// ASYMMETRIC_SIGN
-	"EC_SIGN_P256_SHA256":        {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, ecCurve: elliptic.P256()},
-	"EC_SIGN_P384_SHA384":        {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA384, digestField: digestSHA384, ecCurve: elliptic.P384()},
-	"EC_SIGN_ED25519":            {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256},
-	"RSA_SIGN_PKCS1_2048_SHA256": {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 2048},
-	"RSA_SIGN_PKCS1_3072_SHA256": {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 3072},
-	"RSA_SIGN_PKCS1_4096_SHA256": {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 4096},
-	"RSA_SIGN_PKCS1_4096_SHA512": {purpose: purposeSign, protection: protectionSoftware, hash: hashSHA512, digestField: digestSHA512, rsaBits: 4096},
-	// ASYMMETRIC_DECRYPT
-	"RSA_DECRYPT_OAEP_2048_SHA256": {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 2048, oaepHash: digestSHA256},
-	"RSA_DECRYPT_OAEP_3072_SHA256": {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 3072, oaepHash: digestSHA256},
-	"RSA_DECRYPT_OAEP_4096_SHA256": {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA256, digestField: digestSHA256, rsaBits: 4096, oaepHash: digestSHA256},
-	"RSA_DECRYPT_OAEP_4096_SHA512": {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA512, digestField: digestSHA512, rsaBits: 4096, oaepHash: digestSHA512},
-	"RSA_DECRYPT_OAEP_2048_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 2048, oaepHash: digestSHA1},
-	"RSA_DECRYPT_OAEP_3072_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 3072, oaepHash: digestSHA1},
-	"RSA_DECRYPT_OAEP_4096_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 4096, oaepHash: digestSHA1},
-	// MAC
-	"HMAC_SHA256": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA256},
-	"HMAC_SHA384": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA384},
-	"HMAC_SHA512": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA512},
-	"HMAC_SHA224": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA224},
-	"HMAC_SHA1":   {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA1},
-}
-
 type cryptoKeyVersionStored struct {
 	Name            string    `json:"name"`
 	State           string    `json:"state"`
