@@ -112,8 +112,10 @@ func (s *Service) asymmetricSign(w http.ResponseWriter, r *http.Request, parent,
 		return
 	}
 	var body struct {
-		Data   *string `json:"data"`
-		Digest *digest `json:"digest"`
+		Data         *string `json:"data"`
+		DataCrc32c   string  `json:"dataCrc32c"`
+		Digest       *digest `json:"digest"`
+		DigestCrc32c string  `json:"digestCrc32c"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
@@ -122,6 +124,17 @@ func (s *Service) asymmetricSign(w http.ResponseWriter, r *http.Request, parent,
 	if (body.Data == nil) == (body.Digest == nil) {
 		s.writeErr(w, http.StatusBadRequest, "exactly one of data or digest must be provided")
 		return
+	}
+	if body.Data != nil {
+		raw, err := base64.StdEncoding.DecodeString(*body.Data)
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, "data not base64")
+			return
+		}
+		if !checkCRC32C(body.DataCrc32c, raw) {
+			s.writeErr(w, http.StatusBadRequest, "dataCrc32c mismatch")
+			return
+		}
 	}
 	priv, err := decodePrivateKey(st.PrivatePEM)
 	if err != nil {
@@ -278,7 +291,8 @@ func (s *Service) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, pare
 		return
 	}
 	var body struct {
-		Ciphertext string `json:"ciphertext"`
+		Ciphertext       string `json:"ciphertext"`
+		CiphertextCrc32c string `json:"ciphertextCrc32c"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
@@ -287,6 +301,10 @@ func (s *Service) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, pare
 	ct, err := base64.StdEncoding.DecodeString(body.Ciphertext)
 	if err != nil {
 		s.writeErr(w, http.StatusBadRequest, "ciphertext not base64")
+		return
+	}
+	if !checkCRC32C(body.CiphertextCrc32c, ct) {
+		s.writeErr(w, http.StatusBadRequest, "ciphertextCrc32c mismatch")
 		return
 	}
 	priv, err := decodePrivateKey(st.PrivatePEM)
