@@ -81,7 +81,7 @@ func (p *publisherServer) Publish(_ context.Context, req *pb.PublishRequest) (*p
 }
 
 func (p *publisherServer) ListTopics(_ context.Context, req *pb.ListTopicsRequest) (*pb.ListTopicsResponse, error) {
-	topics, err := p.svc.ListTopics(req.GetProject() + "/topics/")
+	topics, err := p.svc.listTopics(req.GetProject() + "/topics/")
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -93,7 +93,7 @@ func (p *publisherServer) ListTopics(_ context.Context, req *pb.ListTopicsReques
 }
 
 func (p *publisherServer) UpdateTopic(_ context.Context, req *pb.UpdateTopicRequest) (*pb.Topic, error) {
-	t, err := p.svc.UpdateTopic(
+	t, err := p.svc.updateTopic(
 		req.GetTopic().GetName(),
 		req.GetUpdateMask().GetPaths(),
 		req.GetTopic().GetLabels(),
@@ -150,10 +150,6 @@ func (s *subscriberServer) CreateSubscription(_ context.Context, sub *pb.Subscri
 			return nil, status.Error(codes.AlreadyExists, err.Error())
 		}
 		return nil, status.Error(codes.Internal, err.Error())
-	}
-	ack := sub.GetAckDeadlineSeconds()
-	if ack == 0 {
-		ack = 10
 	}
 	// The pure-Go layer stores only name, topic, deadline and push config.
 	// Persist masked-passed fields such as labels by updating right after
@@ -260,7 +256,7 @@ func (s *subscriberServer) CreateSnapshot(_ context.Context, req *pb.CreateSnaps
 		name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
 	}
 	for {
-		snap, err := s.svc.CreateSnapshot(name, sub, req.GetLabels())
+		snap, err := s.svc.createSnapshot(name, sub, req.GetLabels())
 		if err == nil {
 			return snapshotPB(snap), nil
 		}
@@ -276,7 +272,7 @@ func (s *subscriberServer) CreateSnapshot(_ context.Context, req *pb.CreateSnaps
 }
 
 func (s *subscriberServer) GetSnapshot(_ context.Context, req *pb.GetSnapshotRequest) (*pb.Snapshot, error) {
-	snap, err := s.svc.GetSnapshot(req.GetSnapshot())
+	snap, err := s.svc.getSnapshot(req.GetSnapshot())
 	if err != nil {
 		return nil, snapStatus(err)
 	}
@@ -284,7 +280,7 @@ func (s *subscriberServer) GetSnapshot(_ context.Context, req *pb.GetSnapshotReq
 }
 
 func (s *subscriberServer) ListSnapshots(_ context.Context, req *pb.ListSnapshotsRequest) (*pb.ListSnapshotsResponse, error) {
-	snaps, err := s.svc.ListSnapshots(req.GetProject() + "/snapshots/")
+	snaps, err := s.svc.listSnapshots(req.GetProject() + "/snapshots/")
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -296,7 +292,7 @@ func (s *subscriberServer) ListSnapshots(_ context.Context, req *pb.ListSnapshot
 }
 
 func (s *subscriberServer) UpdateSnapshot(_ context.Context, req *pb.UpdateSnapshotRequest) (*pb.Snapshot, error) {
-	snap, err := s.svc.UpdateSnapshot(
+	snap, err := s.svc.updateSnapshot(
 		req.GetSnapshot().GetName(),
 		req.GetUpdateMask().GetPaths(),
 		req.GetSnapshot().GetLabels(),
