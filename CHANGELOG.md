@@ -8,6 +8,24 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-29
+
+### Added
+
+- **Spanner console page.** The /console/spanner page now lists real
+  databases with table and DDL statement counts, tables with row counts,
+  the recorded DDL statements in order, and live sessions. New
+  /console/api/spanner/ JSON endpoints serve the same data for the page.
+  Closes #213.
+
+### Fixed
+
+- **Coverage ratchet re-measures a failing drop.** When a package fails
+  the coverage comparison, `scripts/ci/coverage.sh` now re-measures head
+  and base once and fails only when the drop reproduces on the second
+  measurement, so a one-run coverage loss no longer fails CI.
+  Closes #106.
+
 ## [0.18.2] - 2026-11-29
 
 ### Changed
@@ -895,7 +913,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.19.0
 [0.18.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.2
 [0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
 [0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
