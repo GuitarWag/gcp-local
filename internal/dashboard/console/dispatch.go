@@ -84,7 +84,7 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageBigtable, true
-	case "spanner":
+	case spannerPageID:
 		if s.opts.Spanner == nil {
 			return nil, false
 		}
@@ -178,7 +178,7 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiBigtable, true
-	case "spanner":
+	case spannerPageID:
 		if s.opts.Spanner == nil {
 			return nil, false
 		}

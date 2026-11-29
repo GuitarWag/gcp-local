@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+const (
+	spannerPageID = "spanner"
+	tablesKey     = "tables"
+	databaseKey   = "database"
+)
+
 const spannerPageJS = `
 window.__page = function () {
   var dbEl = document.getElementById('databases');
@@ -97,13 +103,13 @@ window.__page = function () {
 `
 
 func (s *Service) pageSpanner(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "spanner.html", "Spanner", "spanner", map[string]any{
-		"PageScript": template.JS(spannerPageJS),
+	s.render(w, "spanner.html", "Spanner", spannerPageID, map[string]any{
+		pageScriptKey: template.JS(spannerPageJS),
 	})
 }
 
 func (s *Service) apiSpanner(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/console/api/spanner/")
+	rest := strings.TrimPrefix(r.URL.Path, "/console/api/"+spannerPageID+"/")
 	switch rest {
 	case "status":
 		writeJSON(w, http.StatusOK, s.opts.Spanner.ConsoleStatus())
@@ -114,10 +120,10 @@ func (s *Service) apiSpanner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"databases": dbs})
-	case "tables":
-		database := r.URL.Query().Get("database")
+	case tablesKey:
+		database := r.URL.Query().Get(databaseKey)
 		if database == "" {
-			writeErr(w, http.StatusBadRequest, "database required")
+			writeErr(w, http.StatusBadRequest, databaseKey+" required")
 			return
 		}
 		rows, err := s.opts.Spanner.ConsoleTables(database)
@@ -125,11 +131,11 @@ func (s *Service) apiSpanner(w http.ResponseWriter, r *http.Request) {
 			adapterWriteErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"database": database, "tables": rows})
+		writeJSON(w, http.StatusOK, map[string]any{databaseKey: database, tablesKey: rows})
 	case "ddl":
-		database := r.URL.Query().Get("database")
+		database := r.URL.Query().Get(databaseKey)
 		if database == "" {
-			writeErr(w, http.StatusBadRequest, "database required")
+			writeErr(w, http.StatusBadRequest, databaseKey+" required")
 			return
 		}
 		stmts, err := s.opts.Spanner.ConsoleDDLLog(database)
@@ -137,7 +143,7 @@ func (s *Service) apiSpanner(w http.ResponseWriter, r *http.Request) {
 			adapterWriteErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"database": database, "statements": stmts})
+		writeJSON(w, http.StatusOK, map[string]any{databaseKey: database, "statements": stmts})
 	case "sessions":
 		sessions, err := s.opts.Spanner.ConsoleSessions()
 		if err != nil {
