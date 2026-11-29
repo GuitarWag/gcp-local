@@ -105,7 +105,7 @@ func (s *Service) updateSnapshot(name string, mask []string, labels map[string]s
 	if err != nil {
 		return snapshotResource{}, err
 	}
-	if len(mask) != 1 || mask[0] != "labels" {
+	if len(mask) != 1 || mask[0] != fieldLabels {
 		return snapshotResource{}, ErrInvalidMask
 	}
 	rec.Labels = labels
@@ -125,14 +125,14 @@ func (s *Service) DeleteSnapshot(name string) error {
 // snapshotJSON maps the wire fields of a snapshot onto the REST shape.
 func snapshotJSON(snap snapshotResource) map[string]any {
 	out := map[string]any{
-		"name":  snap.Name,
-		"topic": snap.Topic,
+		fieldName:  snap.Name,
+		fieldTopic: snap.Topic,
 	}
 	if !snap.ExpireTime.IsZero() {
 		out["expireTime"] = snap.ExpireTime.Format(time.RFC3339Nano)
 	}
 	if len(snap.Labels) > 0 {
-		out["labels"] = snap.Labels
+		out[fieldLabels] = snap.Labels
 	}
 	return out
 }
@@ -229,7 +229,7 @@ func (s *Service) snapshotList(w http.ResponseWriter, r *http.Request) {
 	for _, snap := range page {
 		list = append(list, snapshotJSON(snap))
 	}
-	resp := map[string]any{"snapshots": list}
+	resp := map[string]any{fieldSnapshots: list}
 	if end < len(snaps) {
 		resp["nextPageToken"] = strconv.Itoa(end)
 	}

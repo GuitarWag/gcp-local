@@ -209,15 +209,15 @@ func (s *Service) listSubscriptionResources(projectPrefix string) ([]subscriptio
 // subscriptionJSON maps a stored subscription onto the REST list shape.
 func subscriptionJSON(sub subscriptionResource) map[string]any {
 	out := map[string]any{
-		"name":               sub.Name,
-		"topic":              sub.Topic,
+		fieldName:            sub.Name,
+		fieldTopic:           sub.Topic,
 		"ackDeadlineSeconds": sub.AckDeadlineSeconds,
 	}
 	if sub.PushConfig != nil {
 		out["pushConfig"] = sub.PushConfig
 	}
 	if len(sub.Labels) > 0 {
-		out["labels"] = sub.Labels
+		out[fieldLabels] = sub.Labels
 	}
 	return out
 }
@@ -237,7 +237,7 @@ func (s *Service) handleSubscriptionsList(w http.ResponseWriter, r *http.Request
 	for _, sub := range subs {
 		list = append(list, subscriptionJSON(sub))
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"subscriptions": list})
+	s.writeJSON(w, http.StatusOK, map[string]any{fieldSubscriptions: list})
 }
 
 func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, name, action string) {

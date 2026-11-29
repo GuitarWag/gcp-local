@@ -103,7 +103,7 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 		return false
 	}
 	switch parts[2] {
-	case "topics", "subscriptions", "snapshots":
+	case fieldTopics, fieldSubscriptions, fieldSnapshots:
 	default:
 		return false
 	}
@@ -111,11 +111,11 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	// take the collection route for every method and dispatch inside.
 	if len(parts) == 3 {
 		switch parts[2] {
-		case "topics":
+		case fieldTopics:
 			s.handleTopicsList(w, r, parts[1])
-		case "subscriptions":
+		case fieldSubscriptions:
 			s.handleSubscriptionsList(w, r, parts[1])
-		case "snapshots":
+		case fieldSnapshots:
 			s.handleSnapshots(w, r, parts[1], "", "")
 		}
 		return true
@@ -153,11 +153,11 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 	resourceName := fmt.Sprintf("%s/%s/%s/%s", parts[0], parts[1], parts[2], name)
 
 	switch kind {
-	case "topics":
+	case fieldTopics:
 		s.handleTopic(w, r, resourceName, action)
-	case "subscriptions":
+	case fieldSubscriptions:
 		s.handleSubscription(w, r, resourceName, action)
-	case "snapshots":
+	case fieldSnapshots:
 		s.handleSnapshots(w, r, parts[1], name, action)
 	default:
 		s.writeErr(w, http.StatusNotFound, "unknown resource: "+kind)

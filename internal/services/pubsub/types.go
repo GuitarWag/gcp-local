@@ -12,6 +12,17 @@ const (
 	nsSnapshots     = "pubsub/snapshots"
 )
 
+// JSON field names and field-mask paths shared by the REST handlers.
+const (
+	fieldLabels           = "labels"
+	fieldMessageRetention = "message_retention_duration"
+	fieldName             = "name"
+	fieldSnapshots        = "snapshots"
+	fieldSubscriptions    = "subscriptions"
+	fieldTopic            = "topic"
+	fieldTopics           = "topics"
+)
+
 var (
 	ErrAlreadyExists = errors.New("already exists")
 	ErrTopicMissing  = errors.New("topic missing")

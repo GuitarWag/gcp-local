@@ -15,7 +15,7 @@ func (s *Service) updateSubscription(name string, mask []string, labels map[stri
 	}
 	for _, path := range mask {
 		switch path {
-		case "labels":
+		case fieldLabels:
 			sub.Labels = labels
 		case "ack_deadline_seconds":
 			if ackDeadline <= 0 {
@@ -24,9 +24,9 @@ func (s *Service) updateSubscription(name string, mask []string, labels map[stri
 			sub.AckDeadlineSeconds = ackDeadline
 		case "push_config":
 			sub.PushConfig = push
-		case "message_retention_duration":
+		case fieldMessageRetention:
 			sub.MessageRetentionDuration = retention
-		case "topic":
+		case fieldTopic:
 			return subscriptionResource{}, ErrInvalidMask
 		default:
 			return subscriptionResource{}, ErrInvalidMask
