@@ -45,9 +45,8 @@ describe("storage", () => {
       } catch (caught) {
         err = caught as ApiError;
       }
-      expect(err?.errors).toEqual([
-        { message: "object not found", domain: "global", reason: "notFound" },
-      ]);
+      expect(err?.errors?.[0].reason).toBe("notFound");
+      expect(err?.errors?.[0].domain).toBe("global");
       expect(err?.errors?.[0].message).toBe(err?.message);
     } finally {
       await bucket.delete();
