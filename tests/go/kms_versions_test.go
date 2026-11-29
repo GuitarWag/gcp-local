@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"hash/crc32"
 	"net/http"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
@@ -296,6 +298,49 @@ func encryptOAEP(t *testing.T, pemStr string, plaintext []byte) []byte {
 		t.Fatalf("EncryptOAEP: %v", err)
 	}
 	return ciphertext
+}
+
+// TestKMSVersionsDigestCrc32c verifies the digestCrc32c integrity check on
+// AsymmetricSign and the GetPublicKey response name shape.
+func TestKMSVersionsDigestCrc32c(t *testing.T) {
+	em := testutil.Start(t)
+	ctx := context.Background()
+	client := newKMSClient(t, em)
+	signKey, _, _ := kmsSetup(t, ctx, client)
+	version := kmsCreateVersion(t, ctx, client, signKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256)
+
+	digest := sha256.Sum256([]byte("message to sign"))
+	crc := uint64(crc32.Checksum(digest[:], crc32.MakeTable(crc32.Castagnoli)))
+	digestField := &kmspb.Digest{Digest: &kmspb.Digest_Sha256{Sha256: digest[:]}}
+
+	_, err := client.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{
+		Name:         version.Name,
+		Digest:       digestField,
+		DigestCrc32C: wrapperspb.Int64(int64(crc + 1)),
+	})
+	if err == nil {
+		t.Error("AsymmetricSign with a wrong digestCrc32c succeeded, want error")
+	}
+
+	signResp, err := client.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{
+		Name:         version.Name,
+		Digest:       digestField,
+		DigestCrc32C: wrapperspb.Int64(int64(crc)),
+	})
+	if err != nil {
+		t.Fatalf("AsymmetricSign with the correct digestCrc32c: %v", err)
+	}
+	if len(signResp.Signature) == 0 {
+		t.Error("AsymmetricSign returned an empty signature")
+	}
+
+	pub, err := client.GetPublicKey(ctx, &kmspb.GetPublicKeyRequest{Name: version.Name})
+	if err != nil {
+		t.Fatalf("GetPublicKey: %v", err)
+	}
+	if pub.Name != version.Name+"/publicKey" {
+		t.Errorf("public key name = %q, want %q", pub.Name, version.Name+"/publicKey")
+	}
 }
 
 // TestKMSVersionsRequestErrors exercises request-validation and not-found

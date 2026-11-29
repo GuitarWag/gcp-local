@@ -47,7 +47,7 @@ func (s *Service) publicKey(w http.ResponseWriter, r *http.Request, parent, n st
 	}
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 	s.writeJSON(w, http.StatusOK, publicKeyResponse{
-		Name:            st.Name,
+		Name:            st.Name + "/publicKey",
 		Algorithm:       st.Algorithm,
 		ProtectionLevel: st.ProtectionLevel,
 		Pem:             string(pemBytes),
@@ -136,6 +136,17 @@ func (s *Service) asymmetricSign(w http.ResponseWriter, r *http.Request, parent,
 			return
 		}
 	}
+	if body.Digest != nil {
+		digBytes, err := decodeDigest(body.Digest, info.digestField)
+		if err != nil {
+			s.writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if !checkCRC32C(body.DigestCrc32c, digBytes) {
+			s.writeErr(w, http.StatusBadRequest, "digestCrc32c mismatch")
+			return
+		}
+	}
 	priv, err := decodePrivateKey(st.PrivatePEM)
 	if err != nil {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
@@ -148,7 +159,6 @@ func (s *Service) asymmetricSign(w http.ResponseWriter, r *http.Request, parent,
 	}
 	s.writeJSON(w, http.StatusOK, asymmetricSignResponse{
 		Name:            st.Name,
-		Algorithm:       st.Algorithm,
 		ProtectionLevel: st.ProtectionLevel,
 		Signature:       base64.StdEncoding.EncodeToString(signature),
 		SignatureCrc32c: crc32c(signature),
@@ -199,7 +209,6 @@ type digest struct {
 
 type asymmetricSignResponse struct {
 	Name            string `json:"name"`
-	Algorithm       string `json:"algorithm,omitempty"`
 	ProtectionLevel string `json:"protectionLevel"`
 	Signature       string `json:"signature"`
 	SignatureCrc32c string `json:"signatureCrc32c"`
