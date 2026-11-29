@@ -102,16 +102,18 @@ func (s *Service) writeOperation(w http.ResponseWriter, opName string, data []by
 }
 
 // getOperation renders the operation view for the build under key. It
-// serves the regional route and always writes a response.
-func (s *Service) getOperation(w http.ResponseWriter, _ *http.Request, opName, key string) {
+// serves the regional route. When the id is unknown it writes nothing and
+// returns false so later services in the dispatch chain (cloudrun) can
+// claim the request.
+func (s *Service) getOperation(w http.ResponseWriter, opName, key string) bool {
 	data, err := s.lookupBuildOp(opName, key)
-	if errors.Is(err, state.ErrNotFound) || (err == nil && data == nil) {
-		s.writeErr(w, http.StatusNotFound, "operation not found: "+opName)
-		return
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, state.ErrNotFound) {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return true
+	}
+	if err != nil || data == nil {
+		return false
 	}
 	s.writeOperation(w, opName, data)
+	return true
 }

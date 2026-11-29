@@ -106,8 +106,7 @@ func (s *Service) handleRegional(w http.ResponseWriter, r *http.Request, project
 		return s.triggerItem(w, r, project, loc, rest[1], opPrefix)
 	case len(rest) == 2 && rest[0] == "operations":
 		key := buildKey(project, loc, rest[1])
-		s.getOperation(w, r, regionalOpName(project, loc, rest[1]), key)
-		return true
+		return s.getOperation(w, regionalOpName(project, loc, rest[1]), key)
 	}
 	return false
 }
