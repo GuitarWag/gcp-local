@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-11-29
+
+### Fixed
+
+- **GCS error reasons.** GCS error responses now carry the `errors` array with `reason`, `domain` and `message` (400 `invalid`, 404 `notFound`, 409 `duplicate`, 405 `httpMethodNotAllowed`, 500 `internalError`), so SDKs and harnesses that read the reason see it. Closes #161.
+
 ## [0.20.2] - 2026-11-29
 
 ### Changed
@@ -938,7 +944,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.3...HEAD
+[0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
 [0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
 [0.20.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.1
 [0.20.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.0
