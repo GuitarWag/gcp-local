@@ -44,6 +44,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/bigtable",
 		"/console/spanner",
 		"/console/iamadmin",
+		"/console/iamcredentials",
 	} {
 		path := path
 		t.Run(path, func(t *testing.T) {
