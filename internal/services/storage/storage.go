@@ -182,7 +182,34 @@ func (s *Service) writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func (s *Service) writeErr(w http.ResponseWriter, code int, msg string) {
-	s.writeJSON(w, code, errorResponse{Error: errorBody{Code: code, Message: msg}})
+	s.writeJSON(w, code, errorResponse{
+		Error: errorBody{
+			Code:    code,
+			Message: msg,
+			Errors: []errorItem{{
+				Message: msg,
+				Domain:  "global",
+				Reason:  reasonForCode(code),
+			}},
+		},
+	})
+}
+
+func reasonForCode(code int) string {
+	switch code {
+	case http.StatusBadRequest:
+		return "invalid"
+	case http.StatusUnauthorized:
+		return "required"
+	case http.StatusNotFound:
+		return "notFound"
+	case http.StatusMethodNotAllowed:
+		return "httpMethodNotAllowed"
+	case http.StatusConflict:
+		return "duplicate"
+	default:
+		return "internalError"
+	}
 }
 
 func (s *Service) handleBuckets(w http.ResponseWriter, r *http.Request) {
