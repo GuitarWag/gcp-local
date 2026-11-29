@@ -29,6 +29,9 @@ func dbNotFound(database string) error {
 	return consoleErr(http.StatusNotFound, fmt.Sprintf("Database not found: %s", database))
 }
 
+// nameKey is the shared JSON key for row names in the console projections.
+const nameKey = "name"
+
 // ConsoleStatus returns the status surfaced on the /console UI. Spanner has
 // a data path backed by SQLite: sessions, ExecuteSql, Read, Commit, and the
 // DatabaseAdmin DDL calls all work.
@@ -56,7 +59,7 @@ func (s *Service) ConsoleDatabases() ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(infos))
 	for _, info := range infos {
 		out = append(out, map[string]any{
-			"name":          info.name,
+			nameKey:         info.name,
 			"id":            leafSegment(info.name),
 			"tables":        info.tables,
 			"ddlStatements": info.ddlStatements,
@@ -75,8 +78,8 @@ func (s *Service) ConsoleTables(database string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(tables))
 	for _, t := range tables {
 		out = append(out, map[string]any{
-			"name": t.name,
-			"rows": t.rows,
+			nameKey: t.name,
+			"rows":  t.rows,
 		})
 	}
 	return out, nil
@@ -101,7 +104,7 @@ func (s *Service) ConsoleSessions() ([]map[string]any, error) {
 			continue
 		}
 		out = append(out, map[string]any{
-			"name":        sess.name,
+			nameKey:       sess.name,
 			"database":    sess.database,
 			"multiplexed": sess.multiplexed,
 			"created":     sess.created.Format(time.RFC3339),
@@ -110,8 +113,8 @@ func (s *Service) ConsoleSessions() ([]map[string]any, error) {
 	}
 	s.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
-		a, _ := out[i]["name"].(string)
-		b, _ := out[j]["name"].(string)
+		a, _ := out[i][nameKey].(string)
+		b, _ := out[j][nameKey].(string)
 		return a < b
 	})
 	return out, nil

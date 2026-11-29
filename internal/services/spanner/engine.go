@@ -234,7 +234,7 @@ func (e *engine) tables(database string) []consoleTable {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var names []string
 	for rows.Next() {
 		var name string
