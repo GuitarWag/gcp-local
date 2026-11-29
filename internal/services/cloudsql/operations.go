@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -49,7 +48,7 @@ func operationKey(project, id string) string {
 // newOperation builds and stores one DONE operation for a completed
 // mutation. The id counter and the store put share s.mu with the databases
 // and backupRuns mutations.
-func (s *Service) newOperation(r *http.Request, project, opType, instance, targetID, targetLink string, now time.Time) Operation {
+func (s *Service) newOperation(r *http.Request, project, opType, targetID, targetLink string, now time.Time) Operation {
 	stamp := now.Format(time.RFC3339)
 	s.mu.Lock()
 	s.opSeq++
@@ -62,7 +61,7 @@ func (s *Service) newOperation(r *http.Request, project, opType, instance, targe
 		InsertTime:    stamp,
 		StartTime:     stamp,
 		EndTime:       stamp,
-		TargetID:      instance,
+		TargetID:      targetID,
 		TargetProject: project,
 		TargetLink:    targetLink,
 		User:          "local",
@@ -113,12 +112,4 @@ func (s *Service) handleOperations(w http.ResponseWriter, r *http.Request, proje
 		return
 	}
 	writeJSON(w, http.StatusOK, op)
-}
-
-// parseOperationSeq recovers the monotonic counter from a stored operation
-// id; ids always come from newOperation, so a parse failure keeps the
-// counter at zero and only risks an id reuse after a store reset.
-func parseOperationSeq(id string) int64 {
-	n, _ := strconv.ParseInt(strings.TrimPrefix(id, "op-"), 10, 64)
-	return n
 }

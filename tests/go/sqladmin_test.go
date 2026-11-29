@@ -83,7 +83,9 @@ func wantAPIError(t *testing.T, err error, code int, what string) {
 }
 
 // assertOperation checks the fields every mutation operation carries.
-func assertOperation(t *testing.T, op *sqladmin.Operation, opType, instance, targetLinkSuffix string) {
+// For DATABASE operations target is the database name; for BACKUP
+// operations target is the instance name (the real API behavior).
+func assertOperation(t *testing.T, op *sqladmin.Operation, opType, target, targetLinkSuffix string) {
 	t.Helper()
 	if op.Kind != "sql#operation" {
 		t.Errorf("op.Kind = %q, want sql#operation", op.Kind)
@@ -97,8 +99,8 @@ func assertOperation(t *testing.T, op *sqladmin.Operation, opType, instance, tar
 	if !strings.HasPrefix(op.Name, "projects/"+project+"/operations/op-") {
 		t.Errorf("op.Name = %q, want projects/%s/operations/op-...", op.Name, project)
 	}
-	if op.TargetId != instance || op.TargetProject != project {
-		t.Errorf("op target = %q/%q, want %s/%s", op.TargetId, op.TargetProject, instance, project)
+	if op.TargetId != target || op.TargetProject != project {
+		t.Errorf("op target = %q/%q, want %s/%s", op.TargetId, op.TargetProject, target, project)
 	}
 	if targetLinkSuffix != "" && !strings.HasSuffix(op.TargetLink, targetLinkSuffix) {
 		t.Errorf("op.TargetLink = %q, want suffix %q", op.TargetLink, targetLinkSuffix)
@@ -136,7 +138,7 @@ func TestSqladminDatabasesInsert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert database: %v", err)
 	}
-	assertOperation(t, op, "CREATE_DATABASE", "dbtest", "/instances/dbtest/databases/app-db")
+	assertOperation(t, op, "CREATE_DATABASE", "app-db", "/instances/dbtest/databases/app-db")
 
 	// Duplicate insert conflicts.
 	_, err = svc.Databases.Insert(project, "dbtest", &sqladmin.Database{Name: "app-db"}).Do()
@@ -250,7 +252,7 @@ func TestSqladminDatabasesUpdatePatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update database: %v", err)
 	}
-	assertOperation(t, op, "UPDATE_DATABASE", "dbtest", "")
+	assertOperation(t, op, "UPDATE_DATABASE", "app-db", "")
 
 	db, err := svc.Databases.Get(project, "dbtest", "app-db").Do()
 	if err != nil {
@@ -267,7 +269,7 @@ func TestSqladminDatabasesUpdatePatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("patch database: %v", err)
 	}
-	assertOperation(t, op, "UPDATE_DATABASE", "dbtest", "")
+	assertOperation(t, op, "UPDATE_DATABASE", "app-db", "")
 
 	db, err = svc.Databases.Get(project, "dbtest", "app-db").Do()
 	if err != nil {
@@ -327,7 +329,7 @@ func TestSqladminDatabasesDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("delete database: %v", err)
 	}
-	assertOperation(t, op, "DELETE_DATABASE", "dbtest", "")
+	assertOperation(t, op, "DELETE_DATABASE", "app-db", "")
 
 	// After delete, Get is 404 and the list no longer has the database.
 	_, err = svc.Databases.Get(project, "dbtest", "app-db").Do()
@@ -399,6 +401,9 @@ func TestSqladminBackupRunsInsertGet(t *testing.T) {
 		t.Fatalf("insert backupRun: %v", err)
 	}
 	assertOperation(t, op, "BACKUP_VOLUME", "bktest", "")
+	if op.TargetId != "bktest" {
+		t.Errorf("backup op.TargetId = %q, want bktest (the instance name)", op.TargetId)
+	}
 	firstID := backupRunIDFromTargetLink(t, op)
 
 	run, err := svc.BackupRuns.Get(project, "bktest", firstID).Do()
@@ -516,6 +521,9 @@ func TestSqladminBackupRunsDelete(t *testing.T) {
 		t.Fatalf("delete backupRun: %v", err)
 	}
 	assertOperation(t, opDel, "DELETE_BACKUP", "bktest", "")
+	if opDel.TargetId != "bktest" {
+		t.Errorf("backup delete op.TargetId = %q, want bktest (the instance name)", opDel.TargetId)
+	}
 
 	// After delete, Get is 404.
 	_, err = svc.BackupRuns.Get(project, "bktest", id).Do()

@@ -14,6 +14,18 @@ import (
 
 const nsDatabases = "cloudsql/databases"
 
+// Kinds and enum values repeated across the sqladmin resource builders.
+const (
+	kindDatabase = "sql#database"
+	kindFlag     = "sql#flag"
+	flagInteger  = "INTEGER"
+	verMySQL80   = "MYSQL_8_0"
+	verMySQL84   = "MYSQL_8_4"
+	verPG15      = "POSTGRES_15"
+	verPG16      = "POSTGRES_16"
+	verPG17      = "POSTGRES_17"
+)
+
 // Database is the sqladmin v1beta4 Database resource.
 type Database struct {
 	Kind      string `json:"kind"`
@@ -83,7 +95,7 @@ func (s *Service) insertDatabase(w http.ResponseWriter, r *http.Request, project
 		writeErr(w, http.StatusBadRequest, "name required")
 		return
 	}
-	body.Kind = "sql#database"
+	body.Kind = kindDatabase
 	body.Project = project
 	body.Instance = instance
 	body.SelfLink = databaseSelfLink(r, project, instance, body.Name)
@@ -108,7 +120,7 @@ func (s *Service) insertDatabase(w http.ResponseWriter, r *http.Request, project
 	}
 	s.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeCreateDatabase, instance, body.Name, databaseSelfLink(r, project, instance, body.Name), now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeCreateDatabase, body.Name, databaseSelfLink(r, project, instance, body.Name), now))
 }
 
 func (s *Service) listDatabases(w http.ResponseWriter, _ *http.Request, project, instance string) {
@@ -172,7 +184,7 @@ func (s *Service) updateDatabase(w http.ResponseWriter, r *http.Request, project
 		httpresp.Err(w, http.StatusInternalServerError, "stored database is corrupt")
 		return
 	}
-	db.Kind = "sql#database"
+	db.Kind = kindDatabase
 	db.Project = project
 	db.Instance = instance
 	db.SelfLink = databaseSelfLink(r, project, instance, name)
@@ -187,7 +199,7 @@ func (s *Service) updateDatabase(w http.ResponseWriter, r *http.Request, project
 		httpresp.Err(w, http.StatusInternalServerError, "store database: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeUpdateDatabase, instance, name, databaseSelfLink(r, project, instance, name), now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeUpdateDatabase, name, databaseSelfLink(r, project, instance, name), now))
 }
 
 // patchDatabase merges only the fields the body carries; the shared
@@ -213,7 +225,7 @@ func (s *Service) patchDatabase(w http.ResponseWriter, r *http.Request, project,
 		httpresp.Err(w, http.StatusInternalServerError, "stored database is corrupt")
 		return
 	}
-	db.Kind = "sql#database"
+	db.Kind = kindDatabase
 	db.Project = project
 	db.Instance = instance
 	db.SelfLink = databaseSelfLink(r, project, instance, name)
@@ -232,24 +244,32 @@ func (s *Service) patchDatabase(w http.ResponseWriter, r *http.Request, project,
 		httpresp.Err(w, http.StatusInternalServerError, "store database: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeUpdateDatabase, instance, name, databaseSelfLink(r, project, instance, name), now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeUpdateDatabase, name, databaseSelfLink(r, project, instance, name), now))
+}
+
+// deleteStored removes one stored resource and returns whether the
+// resource existed. Shared by the database and backupRun delete handlers.
+func (s *Service) deleteStored(w http.ResponseWriter, ns, key, kind, id string) bool {
+	if _, err := s.store.Get(ns, key); errors.Is(err, state.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("%s %q not found", kind, id))
+		return false
+	} else if err != nil {
+		httpresp.Err(w, http.StatusInternalServerError, "get "+kind+": "+err.Error())
+		return false
+	}
+	if err := s.store.Delete(ns, key); err != nil {
+		httpresp.Err(w, http.StatusInternalServerError, "delete "+kind+": "+err.Error())
+		return false
+	}
+	return true
 }
 
 func (s *Service) deleteDatabase(w http.ResponseWriter, r *http.Request, project, instance, name string) {
 	now := time.Now().UTC()
-	key := databaseKey(project, instance, name)
-	if _, err := s.store.Get(nsDatabases, key); errors.Is(err, state.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("database %q not found", name))
-		return
-	} else if err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "get database: "+err.Error())
+	if !s.deleteStored(w, nsDatabases, databaseKey(project, instance, name), "database", name) {
 		return
 	}
-	if err := s.store.Delete(nsDatabases, key); err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "delete database: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeDeleteDatabase, instance, name, databaseSelfLink(r, project, instance, name), now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeDeleteDatabase, name, databaseSelfLink(r, project, instance, name), now))
 }
 
 func databaseSelfLink(r *http.Request, project, instance, name string) string {

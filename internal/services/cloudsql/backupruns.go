@@ -111,7 +111,7 @@ func (s *Service) insertBackupRun(w http.ResponseWriter, r *http.Request, projec
 	}
 	s.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeBackupVolume, instance, id, run.SelfLink, now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeBackupVolume, instance, run.SelfLink, now))
 }
 
 // listBackupRuns orders newest first (enqueuedTime descending, id
@@ -196,19 +196,10 @@ func (s *Service) getBackupRun(w http.ResponseWriter, project, instance, id stri
 
 func (s *Service) deleteBackupRun(w http.ResponseWriter, r *http.Request, project, instance, id string) {
 	now := time.Now().UTC()
-	key := backupRunKey(project, instance, id)
-	if _, err := s.store.Get(nsBackupRuns, key); errors.Is(err, state.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, fmt.Sprintf("backupRun %q not found", id))
-		return
-	} else if err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "get backupRun: "+err.Error())
+	if !s.deleteStored(w, nsBackupRuns, backupRunKey(project, instance, id), "backupRun", id) {
 		return
 	}
-	if err := s.store.Delete(nsBackupRuns, key); err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "delete backupRun: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeDeleteBackup, instance, id, backupRunSelfLink(r, project, instance, id), now))
+	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeDeleteBackup, instance, backupRunSelfLink(r, project, instance, id), now))
 }
 
 // backupRunIDNum parses an emulator-assigned id; the id always comes from
