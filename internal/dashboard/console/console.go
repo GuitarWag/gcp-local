@@ -188,7 +188,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
-		{ID: "bigtable", HealthName: "bigtable", Label: "Bigtable", Href: "/console/bigtable", Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
+		{ID: bigtableID, HealthName: bigtableID, Label: "Bigtable", Href: "/console/" + bigtableID, Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
 		{ID: "spanner", HealthName: "spanner", Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1, stub)", Enabled: opts.Spanner != nil},
 	}
 	return s, nil
@@ -308,8 +308,8 @@ func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID str
 	data["Version"] = s.opts.Version
 	data["Commit"] = s.opts.Commit
 	data["Nav"] = nav
-	if _, ok := data["PageScript"]; !ok {
-		data["PageScript"] = template.JS("")
+	if _, ok := data[pageScriptKey]; !ok {
+		data[pageScriptKey] = template.JS("")
 	}
 
 	// We clone the parsed set and reparse just the requested page on top

@@ -131,10 +131,19 @@ window.__page = function () {
 };
 `
 
+const (
+	bigtableID       = "bigtable"
+	bigtableRowKey   = "rows"
+	bigtableTableKey = "tables"
+)
+
+// pageScriptKey is the render-data key every page uses for its inline JS.
+const pageScriptKey = "PageScript"
+
 func (s *Service) pageBigtable(w http.ResponseWriter, _ *http.Request) {
 	bootstrap := s.bigtableBootstrap()
-	s.render(w, "bigtable.html", "Bigtable", "bigtable", map[string]any{
-		"PageScript":    template.JS(bigtablePageJS),
+	s.render(w, "bigtable.html", "Bigtable", bigtableID, map[string]any{
+		pageScriptKey:   template.JS(bigtablePageJS),
 		"BootstrapJSON": template.JS(bootstrap),
 	})
 }
@@ -155,7 +164,7 @@ func (s *Service) bigtableBootstrap() string {
 	if err != nil {
 		rows = []map[string]any{}
 	}
-	raw, err := json.Marshal(map[string]any{"tables": tables, "rows": rows})
+	raw, err := json.Marshal(map[string]any{bigtableTableKey: tables, bigtableRowKey: rows})
 	if err != nil {
 		return ""
 	}
@@ -167,14 +176,14 @@ func (s *Service) apiBigtable(w http.ResponseWriter, r *http.Request) {
 	switch rest {
 	case "status":
 		writeJSON(w, http.StatusOK, s.opts.Bigtable.ConsoleStatus())
-	case "tables":
+	case bigtableTableKey:
 		tables, err := s.opts.Bigtable.ConsoleTables()
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"tables": tables})
-	case "rows":
+		writeJSON(w, http.StatusOK, map[string]any{bigtableTableKey: tables})
+	case bigtableRowKey:
 		table := r.URL.Query().Get("table")
 		if table == "" {
 			writeErr(w, http.StatusBadRequest, "table required")
@@ -198,7 +207,7 @@ func (s *Service) apiBigtable(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"table": table, "rows": rows})
+		writeJSON(w, http.StatusOK, map[string]any{"table": table, bigtableRowKey: rows})
 	default:
 		http.NotFound(w, r)
 	}
