@@ -3,12 +3,15 @@ package gcplocaltest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/api/googleapi"
 
 	cloudbuild "cloud.google.com/go/cloudbuild/apiv1/v2"
 	"cloud.google.com/go/cloudbuild/apiv1/v2/cloudbuildpb"
@@ -195,9 +198,7 @@ func TestCloudbuildRegionalAndLegacyIsolation(t *testing.T) {
 	client := newCBClient(t, em)
 	base := em.URL("/v1/projects/" + project)
 
-	// Create under us-central1 through the real regional path. The SDK
-	// only reaches the regional surface through the parent query-param
-	// variant, which the spec scopes out, so this test drives raw REST.
+	// Create under us-central1 through the real regional path.
 	opBody := map[string]any{
 		"steps": []any{map[string]any{"name": "alpine"}},
 	}
@@ -229,8 +230,7 @@ func TestCloudbuildRegionalAndLegacyIsolation(t *testing.T) {
 		t.Errorf("regional build name: %s, want %s", rawOp.Metadata.Build.Name, wantName)
 	}
 
-	// Raw regional path. (The SDK's `name` query-param addressing is an
-	// alternate variant the spec scopes out.)
+	// Raw regional path.
 	resp, body = doJSON(t, http.MethodGet, base+"/locations/us-central1/builds/"+id, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("raw regional get: %d %s", resp.StatusCode, body)
@@ -271,6 +271,184 @@ func TestCloudbuildRegionalAndLegacyIsolation(t *testing.T) {
 	resp, _ = doJSON(t, http.MethodGet, em.URL("/v1/operations/nope"), nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown global operation: %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestCloudbuildLegacyCreateWithParentRouting(t *testing.T) {
+	em := testutil.Start(t)
+	base := em.URL("/v1/projects/" + project)
+
+	// Legacy create URL with a regional parent query param: the build
+	// lands under us-central1 and the operation name carries the
+	// regional prefix (projects.builds.create parent routing).
+	opBody := map[string]any{
+		"steps": []any{map[string]any{"name": "alpine"}},
+	}
+	resp, body := doJSON(t, http.MethodPost,
+		base+"/builds?parent=projects/"+project+"/locations/us-central1", opBody)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legacy create with parent: %d %s", resp.StatusCode, body)
+	}
+	var rawOp struct {
+		Name     string `json:"name"`
+		Metadata struct {
+			Build struct {
+				Name string `json:"name"`
+				ID   string `json:"id"`
+			} `json:"build"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(body, &rawOp); err != nil {
+		t.Fatalf("create body: %v (%s)", err, body)
+	}
+	wantOp := "projects/" + project + "/locations/us-central1/operations/"
+	if !strings.HasPrefix(rawOp.Name, wantOp) {
+		t.Errorf("operation name: %s, want prefix %s", rawOp.Name, wantOp)
+	}
+	id := rawOp.Metadata.Build.ID
+	if id == "" {
+		t.Fatalf("metadata build id missing: %s", body)
+	}
+	wantName := "projects/" + project + "/locations/us-central1/builds/" + id
+	if rawOp.Metadata.Build.Name != wantName {
+		t.Errorf("build name: %s, want %s", rawOp.Metadata.Build.Name, wantName)
+	}
+
+	// The regional surface serves the build; the legacy surface does not.
+	resp, _ = doJSON(t, http.MethodGet, base+"/locations/us-central1/builds/"+id, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("regional get: %d, want 200", resp.StatusCode)
+	}
+	resp, _ = doJSON(t, http.MethodGet, base+"/builds/"+id, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("legacy get: %d, want 404", resp.StatusCode)
+	}
+	resp, _ = doJSON(t, http.MethodGet,
+		base+"/locations/us-central1/operations/"+id, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("regional operation: %d, want 200", resp.StatusCode)
+	}
+
+	// The regional name query param resolves a get on the legacy item URL.
+	resp, body = doJSON(t, http.MethodGet,
+		base+"/builds/"+id+"?name="+wantName, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get with name: %d %s", resp.StatusCode, body)
+	}
+	var got struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("get body: %v (%s)", err, body)
+	}
+	if got.Name != wantName {
+		t.Errorf("get with name: %s, want %s", got.Name, wantName)
+	}
+
+	// Empty path segments with a name param still resolve (the SDK's
+	// ProjectId+Id-less get shape).
+	resp, _ = doJSON(t, http.MethodGet,
+		base+"/builds/?name="+wantName, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("get with empty id segment: %d, want 200", resp.StatusCode)
+	}
+
+	// A malformed name falls back to the path params, which 404 here.
+	resp, _ = doJSON(t, http.MethodGet,
+		base+"/builds/"+id+"?name=not-a-name", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("malformed name fallback: %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestCloudbuildLegacyTriggerCreateWithParentRouting(t *testing.T) {
+	em := testutil.Start(t)
+	base := em.URL("/v1/projects/" + project)
+
+	// Legacy trigger create URL with a regional parent query param: the
+	// trigger lands under us-central1 (projects.buildTriggers.create
+	// parent routing).
+	trigBody := map[string]any{
+		"name": "parented-trig",
+	}
+	resp, body := doJSON(t, http.MethodPost,
+		base+"/triggers?parent=projects/"+project+"/locations/us-central1", trigBody)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legacy trigger create with parent: %d %s", resp.StatusCode, body)
+	}
+	var trig struct {
+		ID           string `json:"id"`
+		ResourceName string `json:"resourceName"`
+	}
+	if err := json.Unmarshal(body, &trig); err != nil {
+		t.Fatalf("create body: %v (%s)", err, body)
+	}
+	wantResource := "projects/" + project + "/locations/us-central1/triggers/" + trig.ID
+	if trig.ResourceName != wantResource {
+		t.Errorf("resourceName: %s, want %s", trig.ResourceName, wantResource)
+	}
+
+	// The regional surface serves the trigger; the legacy surface does not.
+	resp, _ = doJSON(t, http.MethodGet, base+"/locations/us-central1/triggers/"+trig.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("regional trigger get: %d, want 200", resp.StatusCode)
+	}
+	resp, _ = doJSON(t, http.MethodGet, base+"/triggers/"+trig.ID, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("legacy trigger get: %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestCloudbuildSDKParentRegionalRouting(t *testing.T) {
+	em := testutil.Start(t)
+	client := newCBClient(t, em)
+
+	// The S5 accept shape: the SDK posts to the legacy URL and routes
+	// through Parent. The build must land under us-central1.
+	op, err := client.CreateBuild(context.Background(), &cloudbuildpb.CreateBuildRequest{
+		ProjectId: project,
+		Parent:    "projects/" + project + "/locations/us-central1",
+		Build:     &cloudbuildpb.Build{Steps: []*cloudbuildpb.BuildStep{{Name: "alpine"}}},
+	})
+	if err != nil {
+		t.Fatalf("create build: %v", err)
+	}
+	wantOp := "projects/" + project + "/locations/us-central1/operations/"
+	if !strings.HasPrefix(op.Name(), wantOp) {
+		t.Fatalf("operation name: %s, want prefix %s", op.Name(), wantOp)
+	}
+	build := cbWaitCreate(t, client, op)
+	if build.GetStatus() != cloudbuildpb.Build_SUCCESS {
+		t.Fatalf("final status: %v, want SUCCESS", build.GetStatus())
+	}
+	wantName := "projects/" + project + "/locations/us-central1/builds/" + build.GetId()
+	if build.GetName() != wantName {
+		t.Errorf("build name: %s, want %s", build.GetName(), wantName)
+	}
+
+	// GetBuild by the regional Name finds the build. The SDK sends this
+	// as GET /v1/projects//builds/?name=<name> (empty path segments).
+	byName, err := client.GetBuild(context.Background(), &cloudbuildpb.GetBuildRequest{
+		Name: wantName,
+	})
+	if err != nil {
+		t.Fatalf("get build by name: %v", err)
+	}
+	if byName.GetId() != build.GetId() || byName.GetStatus() != cloudbuildpb.Build_SUCCESS {
+		t.Errorf("get by name: id=%s status=%v, want %s SUCCESS",
+			byName.GetId(), byName.GetStatus(), build.GetId())
+	}
+
+	// GetBuild by ProjectId+Id does not see a regional build.
+	_, err = client.GetBuild(context.Background(), &cloudbuildpb.GetBuildRequest{
+		ProjectId: project, Id: build.GetId(),
+	})
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("legacy get: want googleapi.Error, got %v", err)
+	}
+	if apiErr.Code != http.StatusNotFound {
+		t.Errorf("legacy get: code %d, want 404", apiErr.Code)
 	}
 }
 

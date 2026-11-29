@@ -31,8 +31,10 @@ const (
 	defaultTimeout = "3600s"
 
 	// Path segment and list-response keys.
-	segBuilds   = "builds"
-	segTriggers = "triggers"
+	segBuilds    = "builds"
+	segTriggers  = "triggers"
+	segProjects  = "projects"
+	segLocations = "locations"
 
 	tickInterval = 100 * time.Millisecond
 )
@@ -71,18 +73,39 @@ func (s *Service) Stop() { s.cancel() }
 // HandleV1 handles /v1/projects/{p}/... build, trigger and regional
 // operation paths. parts[0] is always "projects" (checked by the gateway).
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) >= 5 && parts[2] == "locations" {
+	if len(parts) >= 5 && parts[2] == segLocations {
 		return s.handleRegional(w, r, parts[1], parts[3], parts[4:])
 	}
 	switch len(parts) {
 	case 3:
 		switch parts[2] {
 		case segBuilds:
+			// projects.builds.create documents a regional parent query
+			// param; real SDKs route through it on this legacy URL.
+			if p, l, ok := createParent(r); ok {
+				s.buildCollection(w, r, p, l, regionalOpPrefix(p, l))
+				return true
+			}
 			s.buildCollection(w, r, parts[1], legacyLocation, "operations/")
 			return true
 		case segTriggers:
+			// projects.buildTriggers.create carries the same parent.
+			if p, l, ok := createParent(r); ok {
+				s.triggerCollection(w, r, p, l)
+				return true
+			}
 			s.triggerCollection(w, r, parts[1], legacyLocation)
 			return true
+		case "":
+			// A double-slash path never reaches this mux: ServeMux
+			// cleans it and 307s to this shape. The SDK's name-only
+			// GetBuild sends /v1/projects//builds/.
+			if parts[1] == segBuilds && r.Method == http.MethodGet {
+				if p, l, id, ok := getBuildName(r); ok {
+					s.getBuild(w, p, l, id)
+					return true
+				}
+			}
 		}
 	case 4:
 		switch parts[2] {
@@ -96,7 +119,7 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 }
 
 func (s *Service) handleRegional(w http.ResponseWriter, r *http.Request, project, loc string, rest []string) bool {
-	opPrefix := fmt.Sprintf("projects/%s/locations/%s/operations/", project, loc)
+	opPrefix := regionalOpPrefix(project, loc)
 	switch {
 	case len(rest) == 1 && rest[0] == segBuilds:
 		s.buildCollection(w, r, project, loc, opPrefix)
@@ -133,6 +156,27 @@ func buildName(project, loc, id string) string {
 
 func regionalOpName(project, loc, id string) string {
 	return fmt.Sprintf("projects/%s/locations/%s/operations/%s", project, loc, id)
+}
+
+// regionalOpPrefix is the regional longrunning operation prefix.
+func regionalOpPrefix(project, loc string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/operations/", project, loc)
+}
+
+// createParent parses the discovery parent query param
+// (projects/{p}/locations/{l}) that carries location routing on the
+// legacy create URLs. It fails for an absent or malformed parent.
+func createParent(r *http.Request) (project, loc string, ok bool) {
+	parent := r.URL.Query().Get("parent")
+	if parent == "" {
+		return "", "", false
+	}
+	seg := strings.Split(parent, "/")
+	if len(seg) != 4 || seg[0] != segProjects || seg[2] != segLocations ||
+		seg[1] == "" || seg[3] == "" {
+		return "", "", false
+	}
+	return seg[1], seg[3], true
 }
 
 // splitVerb splits a trailing "<id>:<verb>" path segment.
