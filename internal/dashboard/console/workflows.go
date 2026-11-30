@@ -110,6 +110,7 @@ window.__page = function () {
         if (w.description) meta.push(shortDescription(w.description));
         if (w.callLogLevel) meta.push(w.callLogLevel);
         if (w.createTime) meta.push(w.createTime);
+        if (w.updateTime) meta.push(w.updateTime);
         if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
         var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
         rowDelBtn.addEventListener('click', function (ev) {
