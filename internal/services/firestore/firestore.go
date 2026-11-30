@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -266,16 +268,14 @@ func (f *firestoreServer) BatchWrite(ctx context.Context, req *pb.BatchWriteRequ
 }
 
 func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_RunQueryServer) error {
-	parent := req.GetParent()
-	collID := ""
-	if sq := req.GetStructuredQuery(); sq != nil && len(sq.GetFrom()) > 0 {
-		collID = sq.GetFrom()[0].GetCollectionId()
+	parent, err := parseQueryParent(req.GetParent())
+	if err != nil {
+		return invalidArgument(err)
 	}
-	if collID == "" {
-		return status.Error(codes.InvalidArgument, "collection id required")
+	docs, err := f.svc.evalStructuredQuery(parent, req.GetStructuredQuery())
+	if err != nil {
+		return invalidArgument(err)
 	}
-	parentColl := parent + "/" + collID
-	docs := f.svc.listColl(parentColl)
 	now := timestamppb.New(time.Now().UTC())
 	for _, d := range docs {
 		if err := stream.Send(&pb.RunQueryResponse{
@@ -286,6 +286,61 @@ func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_
 		}
 	}
 	return nil
+}
+
+func (f *firestoreServer) ListCollectionIds(_ context.Context, req *pb.ListCollectionIdsRequest) (*pb.ListCollectionIdsResponse, error) {
+	parent, exists, err := f.resolveParentDoc(req.GetParent())
+	if err != nil {
+		return nil, invalidArgument(err)
+	}
+	if !exists {
+		return &pb.ListCollectionIdsResponse{}, nil
+	}
+	prefix := parent + "/"
+	all, err := f.svc.store.List(nsDocs, prefix)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for k := range all {
+		segs := strings.Split(strings.TrimPrefix(k, prefix), "/")
+		if len(segs) >= 2 && !seen[segs[0]] {
+			seen[segs[0]] = true
+			ids = append(ids, segs[0])
+		}
+	}
+	slices.Sort(ids)
+	offset, err := parsePageToken(req.GetPageToken())
+	if err != nil {
+		return nil, invalidArgument(err)
+	}
+	if offset >= len(ids) {
+		return &pb.ListCollectionIdsResponse{}, nil
+	}
+	pageSize := int(req.GetPageSize())
+	if pageSize <= 0 {
+		return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:]}, nil
+	}
+	end := offset + pageSize
+	if end >= len(ids) {
+		return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:]}, nil
+	}
+	return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:end], NextPageToken: strconv.Itoa(end)}, nil
+}
+
+func splitPoints(docs []*storedDoc, partitionCount int64) []*storedDoc {
+	n := len(docs)
+	if n <= 1 {
+		return []*storedDoc{}
+	}
+	desired := min(int(partitionCount), n-1)
+	pages := desired + 1
+	out := make([]*storedDoc, 0, desired)
+	for i := 1; i < pages; i++ {
+		out = append(out, docs[(i*n)/pages])
+	}
+	return out
 }
 
 func (f *firestoreServer) BatchGetDocuments(req *pb.BatchGetDocumentsRequest, stream pb.Firestore_BatchGetDocumentsServer) error {
