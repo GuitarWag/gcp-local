@@ -47,6 +47,7 @@ RUNNER=${FACTORY_RUNNER:-headless}
 # Resident roles stay open in a herdr tab, so the owner can chat with them.
 RESIDENT=${FACTORY_RESIDENT-$([ "$RUNNER" = herdr ] && echo "janitor scout")}
 RESIDENT_AGENT=${FACTORY_RESIDENT_AGENT:-opencode}
+RESIDENT_MAX_MIN=${FACTORY_RESIDENT_MAX_MIN:-90}
 # Private scenarios. Only the spec and accept prompts name the clone.
 HOLDOUT_REPO=${FACTORY_HOLDOUT_REPO:-GuitarWag/gcp-local-holdout}
 DRY=${FACTORY_DRY:-}
