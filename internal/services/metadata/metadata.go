@@ -91,6 +91,45 @@ func (s *Service) SignAccessToken() (string, int64) {
 	return "gcp-local-access-token", 3600
 }
 
+// KeyID returns the kid used in signed JWTs and in the JWKS.
+func (s *Service) KeyID() string { return keyID }
+
+// jwtHeader carries the signing header with a fixed JSON field order,
+// so the signing input is byte-identical to the documented shape.
+type jwtHeader struct {
+	Alg string `json:"alg"`
+	Typ string `json:"typ"`
+	Kid string `json:"kid"`
+}
+
+// SignJWTPayload signs the caller's payload byte-for-byte as a compact
+// RS256 JWT. The payload is never re-serialized, so the client's exact
+// bytes travel in the JWT.
+func (s *Service) SignJWTPayload(payload string) (string, error) {
+	hb, err := json.Marshal(jwtHeader{Alg: "RS256", Typ: "JWT", Kid: s.KeyID()})
+	if err != nil {
+		return "", err
+	}
+	signingInput := b64url(hb) + "." + b64url([]byte(payload))
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, s.privateKey, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", err
+	}
+	return signingInput + "." + b64url(sig), nil
+}
+
+// SignBlob returns the RSA-SHA256 signature over payload, base64-encoded
+// with standard base64 (not URL-safe).
+func (s *Service) SignBlob(payload []byte) (string, error) {
+	digest := sha256.Sum256(payload)
+	sig, err := rsa.SignPKCS1v15(rand.Reader, s.privateKey, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(sig), nil
+}
+
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/computeMetadata/", s.handle)
 }
