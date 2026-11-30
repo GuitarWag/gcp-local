@@ -47,6 +47,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/bigtable",
 		"/console/spanner",
 		"/console/iamadmin",
+		"/console/iamcredentials",
 		"/console/metadata",
 	} {
 		path := path
