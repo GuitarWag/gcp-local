@@ -113,6 +113,12 @@ linters:
           - revive
           - staticcheck
         text: "var-naming|SA1019"
+      # Firestore gRPC method names mirror the generated wire RPCs
+      # (ListCollectionIds); the generated pb interface fixes the spelling.
+      - path: internal/services/firestore/
+        linters:
+          - revive
+        text: "var-naming"
       # Storage write paths return object bytes verbatim by spec (GCS proxies
       # arbitrary content). MD5 is used for GCS ETag/hash, not crypto.
       - path: internal/services/storage/
