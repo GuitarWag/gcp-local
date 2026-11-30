@@ -2,10 +2,14 @@ package gcplocaltest
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,6 +42,48 @@ func signClient(t *testing.T, em *testutil.Emulator) *credentials.IamCredentials
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c
+}
+
+// jwksPublicKey fetches the JWKS the emulator publishes and returns the
+// public key for the requested kid, decoded from the n/e base64url fields.
+func jwksPublicKey(t *testing.T, em *testutil.Emulator, kid string) *rsa.PublicKey {
+	t.Helper()
+	resp, err := http.Get(em.URL("/computeMetadata/v1/jwks"))
+	if err != nil {
+		t.Fatalf("get JWKS: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("JWKS status = %d, want 200", resp.StatusCode)
+	}
+	var jwks struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&jwks); err != nil {
+		t.Fatalf("JWKS not JSON: %v", err)
+	}
+	for _, k := range jwks.Keys {
+		if k.Kty != "RSA" || k.Kid != kid {
+			continue
+		}
+		nBytes, err := base64.RawURLEncoding.DecodeString(k.N)
+		if err != nil {
+			t.Fatalf("JWKS modulus not base64url: %v", err)
+		}
+		eBytes, err := base64.RawURLEncoding.DecodeString(k.E)
+		if err != nil {
+			t.Fatalf("JWKS exponent not base64url: %v", err)
+		}
+		e := int(new(big.Int).SetBytes(eBytes).Int64())
+		return &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: e}
+	}
+	t.Fatalf("JWKS has no RSA key for kid %q", kid)
+	return nil
 }
 
 func TestSignJwtPayloadRoundTrip(t *testing.T) {
@@ -75,6 +121,16 @@ func TestSignJwtPayloadRoundTrip(t *testing.T) {
 	}
 	if header["alg"] != "RS256" {
 		t.Errorf("header alg = %v, want RS256", header["alg"])
+	}
+
+	pub := jwksPublicKey(t, em, resp.KeyId)
+	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		t.Fatalf("signature segment not RawURL-encoded: %v", err)
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sigBytes); err != nil {
+		t.Errorf("signedJwt does not verify against published JWKS key: %v", err)
 	}
 
 	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
@@ -116,6 +172,12 @@ func TestSignBlobRoundTrip(t *testing.T) {
 	}
 	if len(decoded) != len(resp.SignedBlob) {
 		t.Fatalf("decoded signature is %d bytes, want %d", len(decoded), len(resp.SignedBlob))
+	}
+
+	pub := jwksPublicKey(t, em, resp.KeyId)
+	digest := sha256.Sum256(payloadBytes)
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], resp.SignedBlob); err != nil {
+		t.Errorf("signedBlob does not verify against published JWKS key: %v", err)
 	}
 }
 
@@ -238,6 +300,10 @@ func TestSignJwtSignBlobRawHTTPErrorCases(t *testing.T) {
 		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"not json"}`)
 		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "payload must be valid JSON")
 	})
+	t.Run("signJwt payload null", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"null"}`)
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "payload must be a JSON object")
+	})
 	t.Run("signJwt exp null", func(t *testing.T) {
 		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"{\"exp\":null}"}`)
 		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "exp must be an integer timestamp")
@@ -252,10 +318,10 @@ func TestSignJwtSignBlobRawHTTPErrorCases(t *testing.T) {
 	})
 	t.Run("signJwt GET", func(t *testing.T) {
 		code, body := rawSignRequest(t, em, "signJwt", http.MethodGet, "")
-		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "")
+		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "method not allowed")
 	})
 	t.Run("signBlob GET", func(t *testing.T) {
 		code, body := rawSignRequest(t, em, "signBlob", http.MethodGet, "")
-		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "")
+		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "method not allowed")
 	})
 }

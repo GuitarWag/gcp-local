@@ -1,3 +1,4 @@
+import { createVerify, createPublicKey } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { IAMCredentialsClient } from "@google-cloud/iam-credentials";
 
@@ -52,6 +53,20 @@ function newClient() {
   return { c, errorBodies };
 }
 
+async function jwksPublicKey(kid: string) {
+  const res = await fetch(`http://${host()}/computeMetadata/v1/jwks`);
+  expect(res.status).toBe(200);
+  const jwks = (await res.json()) as {
+    keys: Array<{ kty: string; kid: string; n: string; e: string }>;
+  };
+  const key = jwks.keys.find((k) => k.kty === "RSA" && k.kid === kid);
+  if (!key) throw new Error(`JWKS has no key for kid ${kid}`);
+  return createPublicKey({
+    key: { kty: "RSA", n: key.n, e: key.e },
+    format: "jwk",
+  });
+}
+
 describe("iamcredentials SDK (REST fallback)", () => {
   it("signJwt round-trips a compact RS256 JWT", async () => {
     const payload = '{"sub":"user@example.com","iat":313435}';
@@ -70,20 +85,34 @@ describe("iamcredentials SDK (REST fallback)", () => {
     // The payload is signed byte-for-byte, never re-serialized.
     const decoded = Buffer.from(parts[1], "base64url").toString("utf8");
     expect(decoded).toBe(payload);
+
+    const pub = await jwksPublicKey(response?.keyId ?? "");
+    const verifier = createVerify("RSA-SHA256");
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    verifier.end();
+    const signature = Buffer.from(parts[2], "base64url");
+    expect(verifier.verify(pub, signature)).toBe(true);
   });
 
   it("signBlob returns a signature over the payload", async () => {
     const { c } = newClient();
+    const payload = Buffer.from("top secret payload");
 
     const [response] = await c.signBlob({
       name: NAME,
-      payload: Buffer.from("top secret payload").toString("base64"),
+      payload: payload.toString("base64"),
     });
 
     expect(response?.keyId).toBe(KEY_ID);
     const raw = response?.signedBlob;
     const bytes = raw instanceof Uint8Array ? Buffer.from(raw) : Buffer.from(String(raw), "base64");
     expect(bytes.length).toBeGreaterThan(0);
+
+    const pub = await jwksPublicKey(response?.keyId ?? "");
+    const verifier = createVerify("RSA-SHA256");
+    verifier.update(payload);
+    verifier.end();
+    expect(verifier.verify(pub, bytes)).toBe(true);
   });
 
   it("rejects an exp in the past with 400 INVALID_ARGUMENT", async () => {
@@ -122,6 +151,26 @@ describe("iamcredentials SDK (REST fallback)", () => {
     const captured = errorBodies.at(-1);
     expect(captured?.status).toBe(400);
     expect((captured?.body as { error?: { status?: string } })?.error?.status).toBe("INVALID_ARGUMENT");
+  });
+
+  it("rejects a null signJwt payload with 400 INVALID_ARGUMENT", async () => {
+    const { c, errorBodies } = newClient();
+
+    const err = await c.signJwt({ name: NAME, payload: "null" }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeDefined();
+    const got = err as { code?: number; httpStatusCode?: number; message?: string };
+    expect(got.code).toBe(3);
+    expect(got.httpStatusCode).toBe(400);
+
+    const captured = errorBodies.at(-1);
+    expect(captured?.status).toBe(400);
+    const errBody = (captured?.body as { error?: { status?: string; message?: string } })?.error;
+    expect(errBody?.status).toBe("INVALID_ARGUMENT");
+    expect(errBody?.message).toBe("payload must be a JSON object");
   });
 
   it("rejects an empty signBlob payload with 400 INVALID_ARGUMENT", async () => {

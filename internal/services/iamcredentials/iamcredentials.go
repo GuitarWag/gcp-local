@@ -84,7 +84,7 @@ type accessTokenResp struct {
 
 func (s *Service) generateAccessToken(w http.ResponseWriter, r *http.Request, _ string) {
 	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeErrStatus(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return
 	}
 	// Body fields (scope, lifetime, delegates) are accepted and ignored;
@@ -106,7 +106,7 @@ type idTokenResp struct {
 
 func (s *Service) generateIDToken(w http.ResponseWriter, r *http.Request, email string) {
 	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeErrStatus(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var body idTokenReq
@@ -186,6 +186,10 @@ func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(strings.NewReader(body.Payload))
 	dec.UseNumber()
 	if err := dec.Decode(&claims); err != nil {
+		writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "payload must be a JSON object")
+		return
+	}
+	if claims == nil {
 		writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "payload must be a JSON object")
 		return
 	}
