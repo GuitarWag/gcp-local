@@ -440,9 +440,9 @@ func storedValueFromProto(v *pb.Value) storedValue {
 	case *pb.Value_BooleanValue:
 		return storedValue{Kind: "bool", Bool: t.BooleanValue}
 	case *pb.Value_IntegerValue:
-		return storedValue{Kind: "int", Int: t.IntegerValue}
+		return storedValue{Kind: kindInt, Int: t.IntegerValue}
 	case *pb.Value_DoubleValue:
-		return storedValue{Kind: "double", Double: t.DoubleValue}
+		return storedValue{Kind: kindDouble, Double: t.DoubleValue}
 	case *pb.Value_StringValue:
 		return storedValue{Kind: "str", Str: t.StringValue}
 	case *pb.Value_BytesValue:
@@ -450,7 +450,7 @@ func storedValueFromProto(v *pb.Value) storedValue {
 	case *pb.Value_TimestampValue:
 		return storedValue{Kind: "ts", Timestamp: t.TimestampValue.AsTime()}
 	case *pb.Value_MapValue:
-		out := storedValue{Kind: "map", Map: map[string]storedValue{}}
+		out := storedValue{Kind: kindMap, Map: map[string]storedValue{}}
 		for k, vv := range t.MapValue.GetFields() {
 			out.Map[k] = storedValueFromProto(vv)
 		}
@@ -471,9 +471,9 @@ func protoFromStoredValue(sv storedValue) *pb.Value {
 		return &pb.Value{ValueType: &pb.Value_NullValue{}}
 	case "bool":
 		return &pb.Value{ValueType: &pb.Value_BooleanValue{BooleanValue: sv.Bool}}
-	case "int":
+	case kindInt:
 		return &pb.Value{ValueType: &pb.Value_IntegerValue{IntegerValue: sv.Int}}
-	case "double":
+	case kindDouble:
 		return &pb.Value{ValueType: &pb.Value_DoubleValue{DoubleValue: sv.Double}}
 	case "str":
 		return &pb.Value{ValueType: &pb.Value_StringValue{StringValue: sv.Str}}
@@ -481,7 +481,7 @@ func protoFromStoredValue(sv storedValue) *pb.Value {
 		return &pb.Value{ValueType: &pb.Value_BytesValue{BytesValue: []byte(sv.BytesB64)}}
 	case "ts":
 		return &pb.Value{ValueType: &pb.Value_TimestampValue{TimestampValue: timestamppb.New(sv.Timestamp)}}
-	case "map":
+	case kindMap:
 		m := &pb.MapValue{Fields: map[string]*pb.Value{}}
 		for k, vv := range sv.Map {
 			m.Fields[k] = protoFromStoredValue(vv)

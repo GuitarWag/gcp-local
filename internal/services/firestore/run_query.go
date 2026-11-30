@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,74 +138,26 @@ func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery) ([]
 	if collID == "" {
 		return nil, fmt.Errorf("collection id is required")
 	}
-	allDesc := from[0].GetAllDescendants()
 	desc, ok := resolveOrdering(sq)
 	if !ok {
 		return nil, fmt.Errorf("only __name__ ordering is supported")
 	}
 
-	prefix := parent + "/"
-	all, err := s.store.List(nsDocs, prefix)
+	docs, err := s.listCollectionDocs(parent, collID, from[0].GetAllDescendants())
 	if err != nil {
 		return nil, err
 	}
-	docs := []*storedDoc{}
-	for k, v := range all {
-		var d storedDoc
-		if json.Unmarshal(v, &d) != nil {
-			continue
-		}
-		d.Name = k
-		suffix := strings.TrimPrefix(k, prefix)
-		if allDesc {
-			segs := strings.Split(suffix, "/")
-			if len(segs) < 2 || segs[len(segs)-2] != collID {
-				continue
-			}
-		} else if !strings.HasPrefix(suffix, collID+"/") || strings.Contains(suffix[len(collID)+1:], "/") {
-			continue
-		}
-		docs = append(docs, &d)
-	}
+	sortDocsByName(docs, desc)
 
-	slices.SortFunc(docs, func(a, b *storedDoc) int {
-		c := comparePathNames(a.Name, b.Name)
-		if desc {
-			return -c
-		}
-		return c
-	})
-
-	if start := sq.GetStartAt(); start != nil && len(start.GetValues()) > 0 {
-		cursor, err := cursorPath(start.GetValues()[0])
-		if err != nil {
-			return nil, err
-		}
-		docs = filterCursor(docs, cursor, start.GetBefore(), desc, true)
+	docs, err = applyCursorClause(docs, sq.GetStartAt(), desc, true)
+	if err != nil {
+		return nil, err
 	}
-	if end := sq.GetEndAt(); end != nil && len(end.GetValues()) > 0 {
-		cursor, err := cursorPath(end.GetValues()[0])
-		if err != nil {
-			return nil, err
-		}
-		docs = filterCursor(docs, cursor, end.GetBefore(), desc, false)
+	docs, err = applyCursorClause(docs, sq.GetEndAt(), desc, false)
+	if err != nil {
+		return nil, err
 	}
-
-	if off := sq.GetOffset(); off > 0 {
-		if off >= int32(len(docs)) {
-			docs = []*storedDoc{}
-		} else {
-			docs = docs[off:]
-		}
-	}
-	if lim := sq.GetLimit(); lim != nil {
-		if lim.GetValue() < 0 {
-			docs = []*storedDoc{}
-		} else if int(lim.GetValue()) < len(docs) {
-			docs = docs[:lim.GetValue()]
-		}
-	}
-	return docs, nil
+	return applyOffsetLimit(docs, sq.GetOffset(), sq.GetLimit()), nil
 }
 
 func splitFieldPath(path string) ([]string, error) {
@@ -259,7 +210,7 @@ func valueAtFieldPath(d *storedDoc, path string) *storedValue {
 		return nil
 	}
 	for i := 1; i < len(segs); i++ {
-		if cur.Kind != "map" {
+		if cur.Kind != kindMap {
 			return nil
 		}
 		next, ok := cur.Map[segs[i]]
@@ -285,9 +236,9 @@ func numericValues(docs []*storedDoc, path string) []*numericValue {
 			continue
 		}
 		switch v.Kind {
-		case "int":
+		case kindInt:
 			vals = append(vals, &numericValue{isInt: true, int: v.Int})
-		case "double":
+		case kindDouble:
 			vals = append(vals, &numericValue{isInt: false, dbl: v.Double})
 		}
 	}
@@ -363,39 +314,9 @@ func (f *firestoreServer) RunAggregationQuery(req *pb.RunAggregationQueryRequest
 		return invalidArgument(fmt.Errorf("must specify 1 to 5 aggregations"))
 	}
 
-	aliases := map[string]bool{}
-	missingAlias := 0
-	finalAliases := make([]string, len(aggs))
-	for i, agg := range aggs {
-		alias := agg.GetAlias()
-		if alias == "" {
-			missingAlias++
-			alias = fmt.Sprintf("field_%d", missingAlias)
-		}
-		if alias == "" || len(alias) > maxFieldNameBytes || reservedFieldNameRe.MatchString(alias) {
-			return invalidArgument(fmt.Errorf("invalid alias %q: not a valid document field name", alias))
-		}
-		if aliases[alias] {
-			return invalidArgument(fmt.Errorf("duplicate alias %q", alias))
-		}
-		aliases[alias] = true
-		finalAliases[i] = alias
-		switch {
-		case agg.GetCount() != nil:
-			if up := agg.GetCount().GetUpTo(); up != nil && up.GetValue() <= 0 {
-				return invalidArgument(fmt.Errorf("count up_to must be greater than zero"))
-			}
-		case agg.GetSum() != nil:
-			if agg.GetSum().GetField().GetFieldPath() == "" {
-				return invalidArgument(fmt.Errorf("sum requires a field"))
-			}
-		case agg.GetAvg() != nil:
-			if agg.GetAvg().GetField().GetFieldPath() == "" {
-				return invalidArgument(fmt.Errorf("avg requires a field"))
-			}
-		default:
-			return invalidArgument(fmt.Errorf("aggregation must specify an operator"))
-		}
+	finalAliases, err := validateAggs(aggs)
+	if err != nil {
+		return err
 	}
 
 	if !exists {
