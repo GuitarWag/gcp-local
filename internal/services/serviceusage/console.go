@@ -5,6 +5,8 @@ import (
 	"net/http"
 )
 
+const fieldState = "state"
+
 // consoleError carries the HTTP status the console handler maps into a
 // GCP-style error body via errors.As on interface{ StatusCode() int }.
 type consoleError struct {
@@ -25,9 +27,9 @@ func storeErr(err error) error {
 
 func consoleRow(entry catalogEntry, stateStr string) map[string]any {
 	return map[string]any{
-		"name":  entry.Name,
-		"title": entry.Title,
-		"state": stateStr,
+		"name":     entry.Name,
+		"title":    entry.Title,
+		fieldState: stateStr,
 	}
 }
 
