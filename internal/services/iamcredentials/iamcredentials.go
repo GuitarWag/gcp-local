@@ -146,6 +146,26 @@ type signBlobResp struct {
 	SignedBlob string `json:"signedBlob"`
 }
 
+// expViolation returns the validation message for a raw exp claim, or ""
+// when it is valid. A non-number or non-integer value is invalid.
+func expViolation(raw any, now int64) string {
+	num, ok := raw.(json.Number)
+	if !ok {
+		return "exp must be an integer timestamp"
+	}
+	exp, err := strconv.ParseInt(num.String(), 10, 64)
+	if err != nil {
+		return "exp must be an integer timestamp"
+	}
+	if exp < now {
+		return "exp must not be in the past"
+	}
+	if exp > now+12*3600 {
+		return "exp must be within 12 hours"
+	}
+	return ""
+}
+
 func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
 	var body signRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -170,27 +190,8 @@ func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rawExp, ok := claims["exp"]; ok {
-		if rawExp == nil {
-			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "exp must be an integer timestamp")
-			return
-		}
-		num, ok := rawExp.(json.Number)
-		if !ok {
-			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "exp must be an integer timestamp")
-			return
-		}
-		exp, err := strconv.ParseInt(num.String(), 10, 64)
-		if err != nil {
-			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "exp must be an integer timestamp")
-			return
-		}
-		now := time.Now().Unix()
-		if exp < now {
-			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "exp must not be in the past")
-			return
-		}
-		if exp > now+12*3600 {
-			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "exp must be within 12 hours")
+		if msg := expViolation(rawExp, time.Now().Unix()); msg != "" {
+			writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, msg)
 			return
 		}
 	}
