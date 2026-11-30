@@ -29,6 +29,8 @@ STALL_MIN=${FACTORY_STALL_MIN:-20}
 JOB_MAX_MIN=${FACTORY_JOB_MAX_MIN:-90}
 # Review and accept run the full test suites, so they need more time.
 JOB_MAX_MIN_LONG=${FACTORY_JOB_MAX_MIN_LONG:-150}
+# Time-limit stops at one stage before one counts as a failed attempt.
+LIMIT_STOPS=${FACTORY_LIMIT_STOPS:-2}
 # No new spec or plan jobs while this many issues wait in build or fix.
 BUILD_WIP=${FACTORY_BUILD_WIP:-8}
 TEAM_LEASE=${FACTORY_TEAM_LEASE:-240}
