@@ -76,10 +76,17 @@ type binaryNode struct {
 	rhs node
 }
 
+// Keyword spellings shared by the parser and the evaluator.
+const (
+	kwAnd  = "and"
+	kwOr   = "or"
+	kwNull = "null"
+)
+
 func (n *binaryNode) eval(env *env) (any, error) {
 	switch n.op {
-	case "and", "or", "&&", "||":
-		isAnd := n.op == "and" || n.op == "&&"
+	case kwAnd, kwOr, "&&", "||":
+		isAnd := n.op == kwAnd || n.op == "&&"
 		l, err := n.lhs.eval(env)
 		if err != nil {
 			return nil, err

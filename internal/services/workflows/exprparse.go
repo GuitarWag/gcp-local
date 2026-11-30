@@ -40,8 +40,8 @@ func (p *exprParser) fail(format string, a ...any) node {
 func (p *exprParser) parseExpr() node { return p.parseBinary(0) }
 
 var opLevels = [][]string{
-	{"||", "or"},
-	{"&&", "and"},
+	{"||", kwOr},
+	{"&&", kwAnd},
 	{"==", "!=", "<=", ">=", "<", ">", "in"},
 	{"+", "-"},
 	{"*", "/", "%"},
@@ -194,7 +194,7 @@ func (p *exprParser) parseIdent() node {
 		return &litNode{val: true}
 	case "false":
 		return &litNode{val: false}
-	case "null":
+	case kwNull:
 		return &litNode{val: nil}
 	}
 	return &varNode{name: name}

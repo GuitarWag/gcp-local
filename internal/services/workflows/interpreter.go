@@ -25,7 +25,7 @@ func (e *httpStatusError) Error() string { return e.message }
 func Run(source []byte, argument any, client *http.Client) (result any, err error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(source, &root); err != nil {
-		return nil, fmt.Errorf("workflow parse failed: %v", err)
+		return nil, fmt.Errorf("workflow parse failed: %w", err)
 	}
 	prog, err := parseProgram(&root)
 	if err != nil {

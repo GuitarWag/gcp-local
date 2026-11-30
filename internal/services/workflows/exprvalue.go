@@ -12,7 +12,7 @@ import (
 func stringForm(v any) string {
 	switch t := v.(type) {
 	case nil:
-		return "null"
+		return kwNull
 	case string:
 		return t
 	case bool:
@@ -59,7 +59,7 @@ func formatMap(m map[string]any) string {
 func typeName(v any) string {
 	switch v.(type) {
 	case nil:
-		return "null"
+		return kwNull
 	case bool:
 		return "boolean"
 	case float64:

@@ -22,7 +22,7 @@ func runAssign(entries any, st *stepState) error {
 		for key, expr := range m {
 			v, err := evalValue(expr, st)
 			if err != nil {
-				return fmt.Errorf("assign %s: %v", key, err)
+				return fmt.Errorf("assign %s: %w", key, err)
 			}
 			st.vars[key] = v
 		}
@@ -46,35 +46,41 @@ func runSwitch(cases any, st *stepState) (any, bool, error) {
 		}
 		cv, err := evalValue(cond, st)
 		if err != nil {
-			return nil, false, fmt.Errorf("switch condition: %v", err)
+			return nil, false, fmt.Errorf("switch condition: %w", err)
 		}
 		if !truthy(cv) {
 			continue
 		}
-		if branch, ok := m["steps"]; ok {
-			steps, err := coerceSteps(branch)
-			if err != nil {
-				return nil, false, err
-			}
-			res, err := runSteps(steps, st)
-			if err != nil {
-				return nil, false, err
-			}
-			if res != nil {
-				return res, true, nil
-			}
-			return nil, false, nil
-		}
-		if ret, ok := m["return"]; ok {
-			v, err := evalValue(ret, st)
-			if err != nil {
-				return nil, false, fmt.Errorf("switch return: %v", err)
-			}
-			return v, true, nil
-		}
-		return nil, false, fmt.Errorf("switch condition body must have steps or return")
+		return switchBranch(m, st)
 	}
 	return nil, false, nil
+}
+
+// switchBranch evaluates the steps or the return of the first matching
+// switch case.
+func switchBranch(m map[string]any, st *stepState) (any, bool, error) {
+	if branch, ok := m["steps"]; ok {
+		steps, err := coerceSteps(branch)
+		if err != nil {
+			return nil, false, err
+		}
+		res, err := runSteps(steps, st)
+		if err != nil {
+			return nil, false, err
+		}
+		if res != nil {
+			return res, true, nil
+		}
+		return nil, false, nil
+	}
+	if ret, ok := m["return"]; ok {
+		v, err := evalValue(ret, st)
+		if err != nil {
+			return nil, false, fmt.Errorf("switch return: %w", err)
+		}
+		return v, true, nil
+	}
+	return nil, false, fmt.Errorf("switch condition body must have steps or return")
 }
 
 func coerceSteps(v any) ([]step, error) {
@@ -116,7 +122,7 @@ func runFor(forDef any, st *stepState) (any, bool, error) {
 	}
 	inVal, err := evalValue(inRaw, st)
 	if err != nil {
-		return nil, false, fmt.Errorf("for in: %v", err)
+		return nil, false, fmt.Errorf("for in: %w", err)
 	}
 	items, ok := inVal.([]any)
 	if !ok {
@@ -194,7 +200,7 @@ func runCall(body map[string]any, st *stepState) error {
 	}
 	args, err := evalValue(argsVal, st)
 	if err != nil {
-		return fmt.Errorf("call %s args: %v", name, err)
+		return fmt.Errorf("call %s args: %w", name, err)
 	}
 	argsMap, ok := args.(map[string]any)
 	if !ok {
@@ -202,28 +208,28 @@ func runCall(body map[string]any, st *stepState) error {
 	}
 	url, err := callString(argsMap, "url")
 	if err != nil {
-		return fmt.Errorf("call %s: %v", name, err)
+		return fmt.Errorf("call %s: %w", name, err)
 	}
 	method := strings.ToUpper(name[len("http."):])
 	if name == "http.call" {
 		m, err := callString(argsMap, "method")
 		if err != nil {
-			return fmt.Errorf("call %s: %v", name, err)
+			return fmt.Errorf("call %s: %w", name, err)
 		}
 		method = strings.ToUpper(m)
 	}
 	req, err := buildRequest(method, url, argsMap)
 	if err != nil {
-		return fmt.Errorf("call %s %s: %v", name, url, err)
+		return fmt.Errorf("call %s %s: %w", name, url, err)
 	}
 	resp, err := st.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("call %s %s failed: %v", name, url, err)
+		return fmt.Errorf("call %s %s failed: %w", name, url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("call %s %s read failed: %v", name, url, err)
+		return fmt.Errorf("call %s %s read failed: %w", name, url, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return &httpStatusError{status: resp.StatusCode, message: fmt.Sprintf("call %s %s returned status %d", name, url, resp.StatusCode)}
@@ -248,7 +254,7 @@ func buildRequest(method, url string, args map[string]any) (*http.Request, error
 		default:
 			encoded, err := json.Marshal(b)
 			if err != nil {
-				return nil, fmt.Errorf("encode body: %v", err)
+				return nil, fmt.Errorf("encode body: %w", err)
 			}
 			bodyReader = bytes.NewReader(encoded)
 		}

@@ -55,20 +55,21 @@ func (s *Service) finishExecution(name string, result any, err error) {
 	now := time.Now().UTC()
 	rec.EndTime = &now
 	rec.Duration = formatDuration(now.Sub(rec.StartTime))
-	if err != nil {
+	switch {
+	case err != nil:
 		rec.State = stateFailed
 		rec.Error = &ExecutionError{Payload: failErrorPayload(err)}
-	} else {
+	case result == nil:
 		rec.State = stateSucceeded
-		if result != nil {
-			data, merr := json.Marshal(result)
-			if merr != nil {
-				rec.State = stateFailed
-				rec.Error = &ExecutionError{Payload: failErrorPayload(merr)}
-			} else {
-				rec.Result = string(data)
-			}
+	default:
+		rec.State = stateSucceeded
+		data, merr := json.Marshal(result)
+		if merr != nil {
+			rec.State = stateFailed
+			rec.Error = &ExecutionError{Payload: failErrorPayload(merr)}
+			break
 		}
+		rec.Result = string(data)
 	}
 	_ = s.storeExecution(rec)
 }
