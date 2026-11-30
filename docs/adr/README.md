@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | proposed | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | proposed | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
@@ -25,33 +26,34 @@
 
 ```mermaid
 graph TD
-  n0["Stop an idle opencode-pty daemon that leaks pipes"]
-  n1["Count repeated time-limit stops as failed attempts"]
-  n2["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n3["Close a stuck team after repeated nudges"]
-  n4["Blocked issues for second PRs, resident pass check"]
-  n5["Longer time limit for review and accept, build queue limit"]
-  n6["CVE dependency remediation for CI dependency scanning"]
-  n7["Remove the FizzBee verify stage"]
-  n8["Nudge the boss of an idle factory team"]
-  n9["Console UI initiative role"]
-  n10["Visible factory agents: herdr runner with resident janitor …"]
-  n11["Holdout acceptance scenarios between review and merge"]
-  n12["CI guardrails: mechanical checks over written rules"]
-  n13["Autonomous agent factory: label state machine, no human gate"]
-  n14["Spanner emulator: SQLite per database, buffered read-write …"]
-  n15["Adopt adrlog CLI for architecture decision records"]
-  n1 --> n5
-  n10 --> n13
-  n11 --> n13
-  n12 --> n13
-  n13 --> n15
-  n14 --> n15
-  n2 -. supersedes .-> n12
-  n4 --> n13
-  n5 --> n13
-  n7 --> n13
-  n8 --> n10
-  n9 --> n13
-  style n12 stroke-dasharray: 4
+  n0["Delete test binaries after the run and sweep old ones"]
+  n1["Stop an idle opencode-pty daemon that leaks pipes"]
+  n2["Count repeated time-limit stops as failed attempts"]
+  n3["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n4["Close a stuck team after repeated nudges"]
+  n5["Blocked issues for second PRs, resident pass check"]
+  n6["Longer time limit for review and accept, build queue limit"]
+  n7["CVE dependency remediation for CI dependency scanning"]
+  n8["Remove the FizzBee verify stage"]
+  n9["Nudge the boss of an idle factory team"]
+  n10["Console UI initiative role"]
+  n11["Visible factory agents: herdr runner with resident janitor …"]
+  n12["Holdout acceptance scenarios between review and merge"]
+  n13["CI guardrails: mechanical checks over written rules"]
+  n14["Autonomous agent factory: label state machine, no human gate"]
+  n15["Spanner emulator: SQLite per database, buffered read-write …"]
+  n16["Adopt adrlog CLI for architecture decision records"]
+  n10 --> n14
+  n11 --> n14
+  n12 --> n14
+  n13 --> n14
+  n14 --> n16
+  n15 --> n16
+  n2 --> n6
+  n3 -. supersedes .-> n13
+  n5 --> n14
+  n6 --> n14
+  n8 --> n14
+  n9 --> n11
+  style n13 stroke-dasharray: 4
 ```
