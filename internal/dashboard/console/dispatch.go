@@ -64,6 +64,11 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageCloudSQL, true
+	case workflowsPageID:
+		if s.opts.Workflows == nil {
+			return nil, false
+		}
+		return s.pageWorkflows, true
 	case cloudbuildPageID:
 		if s.opts.CloudBuild == nil {
 			return nil, false
@@ -178,6 +183,11 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiCloudSQL, true
+	case workflowsPageID:
+		if s.opts.Workflows == nil {
+			return nil, false
+		}
+		return s.apiWorkflows, true
 	case cloudbuildPageID:
 		if s.opts.CloudBuild == nil {
 			return nil, false
