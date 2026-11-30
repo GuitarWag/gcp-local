@@ -29,8 +29,8 @@ a durable history.
 1. A snapshot is an in-memory record: name, topic, subscription, offset,
    labels, expireTime, and createdAt. The offset is the value of the
    subscription's sequence counter at CreateSnapshot time. The record lives
-   in the `pubsub/snapshots` namespace of `state.Store`. Expired snapshots
-   are treated as absent.
+   in the `pubsub/snapshots` namespace of `state.Store`. expireTime is
+   stored and echoed; the emulator does not enforce expiry.
 2. The per-subscription backlog and its sequence counter stay in memory.
    Both are lost on restart. Snapshots reference offsets into that backlog,
    so they are also lost on restart. The emulator does not persist or
@@ -63,5 +63,6 @@ a durable history.
 - Seek is destructive: messages at or below the seek point leave the
   backlog permanently. Tests must republish if they need to observe a
   message after a seek.
-- Snapshot expiry uses expireTime only; the emulator does not emulate the
-  7-day default retention of unused snapshots beyond what expireTime says.
+- expireTime is stored and echoed but not enforced: snapshots stay
+  listed and readable whatever expireTime says. The emulator does not
+  emulate the 7-day default expiry of unused snapshots.
