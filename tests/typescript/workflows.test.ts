@@ -92,17 +92,13 @@ describe("workflows executions", () => {
       res.end(JSON.stringify({ msg: "hello from the server" }));
     });
     try {
-      // The emulator's http.get sends a lowercase method, which a real
-      // node http server rejects with 400, so the workflow uses its
-      // supported http.call with an explicit uppercase method.
       const source = [
         "main:",
         "  params: [input]",
         "  steps:",
-        "    - httpCall:",
-        "        call: http.call",
+        "    - httpGet:",
+        "        call: http.get",
         "        args:",
-        "          method: GET",
         `          url: http://127.0.0.1:${port}/hello`,
         "        result: response",
         "    - return: ${response.body}",
@@ -198,10 +194,9 @@ describe("workflows executions", () => {
       const source = [
         "main:",
         "  steps:",
-        "    - httpCall:",
-        "        call: http.call",
+        "    - httpGet:",
+        "        call: http.get",
         "        args:",
-        "          method: GET",
         `          url: http://127.0.0.1:${port}/slow`,
         "        result: response",
         "    - return: ${response.body}",
