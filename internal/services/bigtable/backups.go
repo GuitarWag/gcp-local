@@ -295,7 +295,7 @@ func (a *adminServer) UpdateBackup(_ context.Context, req *btapb.UpdateBackupReq
 // applyBackupMaskField applies one masked field to rec.
 func applyBackupMaskField(rec *backupRecord, reqBackup *btapb.Backup, path string, now int64) error {
 	switch path {
-	case fieldExpireTime:
+	case "expire_time":
 		ts := microsOf(reqBackup.GetExpireTime())
 		if ts <= 0 {
 			return errInvalidArgument("expire_time is required")
