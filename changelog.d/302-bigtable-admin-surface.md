@@ -1,0 +1,2 @@
+Added minor
+- **Bigtable table admin surface.** ModifyColumnFamilies creates, updates and deletes column families. UpdateTable sets deletion protection, change stream config and row key schema through the update mask. GenerateConsistencyToken and CheckConsistency support replication consistency checks. The backup surface — CreateBackup, GetBackup, ListBackups, UpdateBackup, DeleteBackup, CopyBackup and RestoreTable — creates and restores backups with backup metadata. Closes #302.
