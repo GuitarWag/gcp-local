@@ -23,6 +23,8 @@ var tmplFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
+const iamcredentialsPageID = "iamcredentials"
+
 // Options wires the console to its sibling services. Any service left nil
 // is treated as disabled — the corresponding page is hidden from the
 // sidebar and returns 404 if requested directly.
@@ -226,7 +228,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: bigtableID, HealthName: bigtableID, Label: "Bigtable", Href: "/console/" + bigtableID, Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
 		{ID: spannerPageID, HealthName: spannerPageID, Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
-		{ID: "iamcredentials", HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: "token", Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
+		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: "token", Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
 	}
 	return s, nil
 }
