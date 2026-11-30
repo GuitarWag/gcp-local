@@ -432,9 +432,12 @@ export GOOGLE_APPLICATION_CREDENTIALS=~/.gcp-local/fake-creds.json
 
 `eval $(gcp-local env)` exports all of them at once.
 
-A fake service account JSON is written to `~/.gcp-local/fake-creds.json` on
-first start; it satisfies SDK auth checks without contacting Google's token
-endpoint.
+A service account JSON is written to `~/.gcp-local/fake-creds.json` on every
+start. It contains a generated RSA private key, and the key is reused across
+restarts. Its token URI points at the emulator's own `/token` endpoint. The
+endpoint exchanges a signed JWT for an access token, so SDK clients
+authenticate without contacting Google. With `--tls`, clients must trust the
+self-signed cert (`gcp-local trust install`) before the token exchange works.
 
 If you'd rather use Application Default Credentials (ADC) instead of a creds
 file, point the SDK's metadata client at the emulator and skip

@@ -24,6 +24,12 @@ import (
 )
 
 // Build-time identifiers, set via -ldflags by GoReleaser.
+// Endpoint schemes used by the CLI's printed URLs and readiness probes.
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
 var (
 	version = "dev"
 	commit  = "none"
@@ -130,7 +136,12 @@ func runStart(args []string) error {
 		cfg.TLS.KeyFile = paths.KeyFile
 	}
 
-	credsPath, err := auth.WriteFakeCreds(cfg.Project)
+	credsScheme := schemeHTTP
+	if cfg.TLS.Enabled {
+		credsScheme = schemeHTTPS
+	}
+	tokenURI := fmt.Sprintf("%s://localhost:%d/token", credsScheme, cfg.Port)
+	credsPath, err := auth.WriteFakeCreds(cfg.Project, tokenURI)
 	if err != nil {
 		return fmt.Errorf("write creds: %w", err)
 	}
@@ -170,9 +181,9 @@ func runStart(args []string) error {
 		cancel()
 	}()
 
-	scheme := "http"
+	scheme := schemeHTTP
 	if cfg.TLS.Enabled {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 	fmt.Fprintf(os.Stderr, "gcp-local listening on %s://localhost:%d (project=%s)\n", scheme, cfg.Port, cfg.Project)
 	fmt.Fprintf(os.Stderr, "credentials: %s\n", credsPath)
@@ -199,10 +210,10 @@ func startDaemon(args []string, port int, useTLS bool) error {
 		return fmt.Errorf("release: %w", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	scheme := "http"
+	scheme := schemeHTTP
 	client := http.DefaultClient
 	if useTLS {
-		scheme = "https"
+		scheme = schemeHTTPS
 		// Self-signed cert: skip verification for the readiness probe only.
 		client = &http.Client{Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
@@ -292,9 +303,9 @@ func runGcloudSetup(args []string) {
 		resolved = 4443
 	}
 
-	scheme := "http"
+	scheme := schemeHTTP
 	if *useTLS {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 	endpoint := fmt.Sprintf("%s://localhost:%d/", scheme, resolved)
 
