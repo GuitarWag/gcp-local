@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	firestorepb "cloud.google.com/go/firestore/apiv1/firestorepb"
+	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -97,5 +99,208 @@ func TestFirestoreCollectionQuery(t *testing.T) {
 	}
 	if len(docs) != 2 {
 		t.Errorf("expected 2 docs, got %d", len(docs))
+	}
+}
+
+func seedCities(t *testing.T, client *firestore.Client, ctx context.Context) {
+	t.Helper()
+	cities := client.Collection("cities")
+	seed := []struct {
+		id  string
+		pop int64
+	}{
+		{"aaa", 100},
+		{"bbb", 250},
+		{"ccc", 500},
+		{"ddd", 1000},
+	}
+	for _, s := range seed {
+		if _, err := cities.Doc(s.id).Set(ctx, map[string]any{"population": s.pop}); err != nil {
+			t.Fatalf("seed %s: %v", s.id, err)
+		}
+	}
+}
+
+func seedLandmarks(t *testing.T, client *firestore.Client, ctx context.Context) {
+	t.Helper()
+	landmarks := client.Collection("countries").Doc("france").Collection("landmarks")
+	for i, id := range []string{"l1", "l2", "l3", "l4", "l5", "l6"} {
+		if _, err := landmarks.Doc(id).Set(ctx, map[string]any{"rank": 1.5 + 1.0*float64(i)}); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+}
+
+func TestFirestoreAggregationQueries(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seedCities(t, client, ctx)
+
+	result, err := client.Collection("cities").NewAggregationQuery().
+		WithCount("total").
+		WithSum("population", "total_pop").
+		WithAvg("population", "avg_pop").
+		Get(ctx)
+	if err != nil {
+		t.Fatalf("aggregation: %v", err)
+	}
+
+	totalVal, ok := result["total"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("total type = %T", result["total"])
+	}
+	if got := totalVal.GetIntegerValue(); got != 4 {
+		t.Errorf("count = %d, want 4", got)
+	}
+	sumVal, ok := result["total_pop"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("total_pop type = %T", result["total_pop"])
+	}
+	if got := sumVal.GetIntegerValue(); got != 1850 {
+		t.Errorf("sum = %d, want 1850", got)
+	}
+	avgVal, ok := result["avg_pop"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("avg_pop type = %T", result["avg_pop"])
+	}
+	if got := avgVal.GetDoubleValue(); got != 462.5 {
+		t.Errorf("avg = %v, want 462.5", got)
+	}
+}
+
+func TestFirestoreListCollectionIds(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if _, err := client.Collection("cities").Doc("aaa").Set(ctx, map[string]any{"population": int64(1)}); err != nil {
+		t.Fatalf("seed cities: %v", err)
+	}
+	if _, err := client.Collection("countries").Doc("france").Set(ctx, map[string]any{"code": "FR"}); err != nil {
+		t.Fatalf("seed countries: %v", err)
+	}
+	if _, err := client.Collection("countries").Doc("france").Collection("landmarks").Doc("l1").Set(ctx, map[string]any{"rank": 1.5}); err != nil {
+		t.Fatalf("seed landmarks: %v", err)
+	}
+
+	rootIter := client.Collections(ctx)
+	ids := []string{}
+	for {
+		ref, err := rootIter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			t.Fatalf("root collections: %v", err)
+		}
+		ids = append(ids, ref.ID)
+	}
+	if len(ids) != 2 || ids[0] != "cities" || ids[1] != "countries" {
+		t.Errorf("root collections = %v, want [cities countries]", ids)
+	}
+
+	docIter := client.Collection("countries").Doc("france").Collections(ctx)
+	docIDs := []string{}
+	for {
+		ref, err := docIter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			t.Fatalf("doc collections: %v", err)
+		}
+		docIDs = append(docIDs, ref.ID)
+	}
+	if len(docIDs) != 1 || docIDs[0] != "landmarks" {
+		t.Errorf("doc collections = %v, want [landmarks]", docIDs)
+	}
+}
+
+func TestFirestorePartitionQuery(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seedLandmarks(t, client, ctx)
+
+	partitions, err := client.CollectionGroup("landmarks").GetPartitionedQueries(ctx, 4)
+	if err != nil {
+		t.Fatalf("GetPartitionedQueries: %v", err)
+	}
+	if len(partitions) < 1 {
+		t.Fatal("expected at least one partition")
+	}
+
+	seen := map[string]bool{}
+	total := 0
+	for _, q := range partitions {
+		docs, err := q.Documents(ctx).GetAll()
+		if err != nil {
+			t.Fatalf("partition query: %v", err)
+		}
+		for _, d := range docs {
+			if seen[d.Ref.ID] {
+				t.Errorf("doc %s appears in more than one partition", d.Ref.ID)
+			}
+			seen[d.Ref.ID] = true
+			total++
+		}
+	}
+	if total != 6 {
+		t.Errorf("partitions cover %d docs, want 6", total)
+	}
+	for _, id := range []string{"l1", "l2", "l3", "l4", "l5", "l6"} {
+		if !seen[id] {
+			t.Errorf("missing doc %s in partitions", id)
+		}
+	}
+}
+
+func TestFirestoreRunQueryAllDescendantsAndCursors(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seedCities(t, client, ctx)
+	seedLandmarks(t, client, ctx)
+
+	all, err := client.CollectionGroup("landmarks").
+		OrderBy(firestore.DocumentID, firestore.Asc).
+		Documents(ctx).
+		GetAll()
+	if err != nil {
+		t.Fatalf("collection-group query: %v", err)
+	}
+	if len(all) != 6 {
+		t.Errorf("collection-group query: got %d docs, want 6", len(all))
+	}
+	wantIDs := []string{"l1", "l2", "l3", "l4", "l5", "l6"}
+	for i, d := range all {
+		if i >= len(wantIDs) {
+			break
+		}
+		if d.Ref.ID != wantIDs[i] {
+			t.Errorf("doc %d = %s, want %s", i, d.Ref.ID, wantIDs[i])
+		}
+	}
+
+	cursorDocs, err := client.Collection("cities").
+		OrderBy(firestore.DocumentID, firestore.Asc).
+		StartAt("bbb").
+		EndAt("ccc").
+		Documents(ctx).
+		GetAll()
+	if err != nil {
+		t.Fatalf("cursor query: %v", err)
+	}
+	gotIDs := []string{}
+	for _, d := range cursorDocs {
+		gotIDs = append(gotIDs, d.Ref.ID)
+	}
+	if len(gotIDs) != 2 || gotIDs[0] != "bbb" || gotIDs[1] != "ccc" {
+		t.Errorf("cursor query ids = %v, want [bbb ccc]", gotIDs)
 	}
 }
