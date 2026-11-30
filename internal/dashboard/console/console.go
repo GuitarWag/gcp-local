@@ -43,6 +43,20 @@ type Options struct {
 	// reads state through these rather than reaching into the store, so
 	// page rendering stays consistent with whatever the service exposes
 	// over its REST/gRPC surface.
+	Logging        ConsoleLogging
+	Storage        ConsoleStorage
+	PubSub         ConsolePubSub
+	Firestore      ConsoleFirestore
+	Secrets        ConsoleSecrets
+	Tasks          ConsoleTasks
+	Scheduler      ConsoleScheduler
+	KMS            ConsoleKMS
+	Monitoring     ConsoleMonitoring
+	BigQuery       ConsoleBigQuery
+	CloudSQL       ConsoleCloudSQL
+	CloudRun       ConsoleCloudRun
+	Functions      ConsoleCloudRun
+	Memorystore    ConsoleMemorystore
 	Bigtable       ConsoleBigtable
 	Spanner        ConsoleSpanner
 	IAMAdmin       ConsoleIAMAdmin
