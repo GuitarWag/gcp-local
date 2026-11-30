@@ -36,7 +36,7 @@ func (s *Service) loadTable(fullName string) (*table, error) {
 
 // saveTable writes table metadata back.
 func (s *Service) saveTable(t *table) error {
-	raw, err := json.Marshal(t.meta)
+	raw, err := json.Marshal(&t.meta)
 	if err != nil {
 		return err
 	}
