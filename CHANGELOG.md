@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-11-30
+
+### Added
+
+- **Metadata console page.** The console now has a Metadata page at
+  `/console/metadata` showing the project id, numeric project id,
+  service account email, aliases and scopes, a JWKS card for the
+  published RS256 key, and access-token and ID-token actions. Closes #260.
+
+- **Cloud Build emulator.** `cloudbuild.googleapis.com` v1 builds CRUD and
+  build triggers over REST, on global and regional paths, with a timed
+  `QUEUED -> WORKING -> SUCCESS` lifecycle and longrunning operation views
+  over builds. Builds never run containers. Closes #67.
+
 ## [0.23.1] - 2026-11-30
 
 ### Fixed
@@ -985,7 +999,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.23.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.0
 [0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1
 [0.23.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.0
 [0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
