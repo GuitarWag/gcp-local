@@ -8,6 +8,91 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- **Pub/Sub console counts.** The Pub/Sub console page now shows a per-subscription counts line (`N queued · M inflight`) under each subscription in the list, refreshed on the existing poll, sourced from the same in-memory queue the peek view reads. The new `GET /console/api/pubsub/counts?topic=<full topic name>` endpoint returns the queued and in-flight counts per subscription. Closes #323.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (192 Go, 55 Python, 57 TypeScript, 304 total — the #283 counts
+  were already stale), and AGENTS.md gains the missing `cloudbuild/` and
+  `workflows/` entries in the services layout. Closes #352.
+
+## [0.27.0] - 2026-11-30
+
+### Added
+
+- **KMS crypto key versions.** The kms service serves the CryptoKeyVersion
+  surface: create, list, get, patch (state only), destroy and restore, plus
+  asymmetricSign, asymmetricDecrypt and getPublicKey on versions. EC
+  (P-256/P-384), RSA (PKCS1 sign, OAEP decrypt) and Ed25519 versions carry
+  real key material generated with the Go standard library, so signatures
+  verify and decryption round-trips with the real client libraries. Requests
+  accept enum fields as names or proto numbers, and crc32c integrity fields
+  use decimal int64 strings, matching the real API. Closes #224.
+
+## [0.26.3] - 2026-11-30
+
+### Fixed
+
+- **Factory: stop a leaking opencode-pty daemon.** The orchestrator now
+  stops an idle `opencode-pty` daemon that holds more than
+  `FACTORY_PTY_PIPES` (default 1000) open pipes. The daemon leaks the pipes
+  of finished shells and used more than 1 GB after one day.
+
+- **Test harness: delete the built binaries.** The Go integration tests now
+  delete the gcp-local and echofn binaries that they build when the run ends.
+  The factory orchestrator also deletes the binaries of killed test runs
+  after 3 hours. Before this change each run left about 130 MB in the temp
+  folder, and the leftovers filled the disk.
+
+## [0.26.2] - 2026-11-30
+
+### Changed
+
+- **A friendlier README for first-time visitors.** The README fixes the
+  stale install download URL, and adds a Quickstart section, a table of
+  contents and a requirements line. The fake credentials file now carries a
+  real RSA key and a token URI that points at the emulator's own `/token`
+  endpoint, so SDK clients authenticate without contacting Google. Closes #55.
+
+### Fixed
+
+- **Factory stops a job that always runs too long.** The second time-limit stop for the same issue and role now counts as a failed attempt. Before, a time-limit stop never counted, so a job that always ran past 150 minutes kept its slot for ever. Set the number of stops with `FACTORY_LIMIT_STOPS`.
+
+## [0.26.1] - 2026-11-30
+
+### Changed
+
+- **Diff-size cap counts non-test lines.** The 1500-line diff cap in
+  `scripts/ci/policy.sh` now excludes `tests/**` the way lockfiles are
+  excluded, so a large feature whose non-test code fits the cap can land
+  with its Go tests in one PR. The service-needs-tests rule still fails a
+  PR that changes `internal/services/` without a test change. Closes #317.
+
+## [0.26.0] - 2026-11-30
+
+### Added
+
+- **iamcredentials signBlob and signJwt.** iam v1 and iamcredentials v1 now serve service account signBlob and signJwt, returning a signed blob or signed JWT alongside the `gcp-local-key-1` key id. Closes #300.
+
+## [0.25.0] - 2026-11-30
+
+### Added
+
+- **IAM Credentials console page.** The console gains an IAM Credentials page with two action forms: Issue Access Token and Issue ID Token. The access-token form returns the token and expiry time from the same sign path as the generateAccessToken REST endpoint. The ID-token form returns the token and its decoded claims, matching the generateIdToken REST endpoint. Both forms use the emulator's RS256-signed metadata service and static tokens. Closes #293.
+
+### Fixed
+
+- **Cloud Build test coverage restored.** The tests lost in the old
+  branch are back: cancel flows, create validation, regional and legacy
+  isolation, list sorting and pagination, trigger duplicate and error
+  handling, regional trigger isolation, restart persistence, and raw
+  error and operation wire shapes. Closes #270.
+
 ## [0.24.1] - 2026-11-30
 
 ### Changed
@@ -1007,7 +1092,14 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
+[0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
+[0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
+[0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
+[0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
+[0.26.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.0
+[0.25.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.25.0
 [0.24.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.1
 [0.24.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.0
 [0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1

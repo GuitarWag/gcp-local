@@ -62,6 +62,7 @@ type Options struct {
 	IAMAdmin       ConsoleIAMAdmin
 	IAMCredentials ConsoleIAMCredentials
 	Metadata       ConsoleMetadata
+	Gemini         ConsoleGemini
 }
 
 // Small per-page interfaces. Services implement just what the console
@@ -82,6 +83,7 @@ type ConsoleStorage interface {
 type ConsolePubSub interface {
 	ConsoleTopics() ([]map[string]any, error)
 	ConsoleSubscriptions(topic string) ([]map[string]any, error)
+	ConsoleSubscriptionCounts(topic string) ([]map[string]any, error)
 	ConsolePeekMessages(subscription string, limit int) ([]map[string]any, error)
 	ConsolePublish(topic string, data []byte, attrs map[string]string) (string, error)
 }
@@ -191,6 +193,13 @@ type ConsoleMetadata interface {
 	ConsoleJWKS() map[string]any
 }
 
+// ConsoleGemini is the contract for the Gemini page. Gemini is a
+// config-driven fixture service: it holds no state, so the page renders
+// the status card only.
+type ConsoleGemini interface {
+	ConsoleStatus() map[string]any
+}
+
 // Service is the console HTTP handler.
 type Service struct {
 	store   state.Store
@@ -245,6 +254,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
 		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: iconToken, Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
 		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
+		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/gemini", Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
 	}
 	return s, nil
 }
