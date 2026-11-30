@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-11-30
+
+### Fixed
+
+- **Factory fix teams use the open PR.** A fix team took the last PR that GitHub links to the issue, also when that PR was merged and only mentioned the issue. Team f38 started on the merged branch `feat/factory-speed`. The team now takes the last open PR, the same rule as the release script.
+
 ## [0.23.0] - 2026-11-29
 
 ### Added
@@ -979,7 +985,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1
 [0.23.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.0
 [0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
 [0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
