@@ -193,7 +193,7 @@ func (s *Service) handleTopicsList(w http.ResponseWriter, r *http.Request, proje
 		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", r.URL.Query().Get("pageToken")))
 		return
 	}
-	page := topics
+	page := []topicResource{}
 	next := ""
 	if offset < len(topics) {
 		end := min(offset+pageSize, len(topics))
