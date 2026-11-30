@@ -29,7 +29,6 @@ const (
 	flavorValue  = "Google"
 	keyID        = "gcp-local-key-1"
 	issuer       = "gcp-local"
-	algRS256     = "RS256"
 )
 
 type Service struct {
