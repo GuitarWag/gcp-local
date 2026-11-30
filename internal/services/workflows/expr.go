@@ -19,10 +19,48 @@ func evaluateExpr(src string, env *env) (any, error) {
 	return n.eval(env)
 }
 
+// exactInterp reports whether s is exactly one ${...} interpolation: the first
+// "${" begins at index 0 and its matching closing brace ends the string.
+func exactInterp(s string) (string, bool) {
+	if !strings.HasPrefix(s, "${") {
+		return "", false
+	}
+	depth := 1
+	j := 2
+	inString := false
+	var quote byte
+	for j < len(s) && depth > 0 {
+		c := s[j]
+		if inString {
+			switch c {
+			case '\\':
+				j++
+			case quote:
+				inString = false
+			}
+			j++
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			inString = true
+			quote = c
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		j++
+	}
+	if depth != 0 || j != len(s) {
+		return "", false
+	}
+	return s[2 : j-1], true
+}
+
 func evalString(s string, env *env) (any, error) {
-	if strings.HasPrefix(s, "${") && strings.HasSuffix(s, "}") &&
-		strings.Count(s, "${") == 1 {
-		return evaluateExpr(s[2:len(s)-1], env)
+	if inner, ok := exactInterp(s); ok {
+		return evaluateExpr(inner, env)
 	}
 	if !strings.Contains(s, "${") {
 		return s, nil

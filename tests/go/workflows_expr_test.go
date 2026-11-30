@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
 
 // tests/go is a separate Go module and cannot import the internal workflows
@@ -23,8 +25,6 @@ var (
 	probeBuildErr  error
 	exprProbeDir   string
 )
-
-func coverDir() string { return os.Getenv("GCP_LOCAL_COVERDIR") }
 
 func findRepoRoot() (string, error) {
 	wd, err := os.Getwd()
@@ -59,7 +59,7 @@ func probePath(t *testing.T) string {
 		exprProbeDir = tmpDir
 		probeBuildPath = filepath.Join(tmpDir, "exprprobe")
 		args := []string{"build", "-o", probeBuildPath}
-		if coverDir() != "" {
+		if testutil.CoverDir() != "" {
 			args = append(args, "-cover", "-coverpkg=./...")
 		}
 		args = append(args, "./internal/tools/exprprobe")
@@ -94,7 +94,7 @@ func runProbe(t *testing.T, mode, src string, vars map[string]any) probeResult {
 	}
 	cmd := exec.Command(probePath(t))
 	cmd.Stdin = bytes.NewReader(in)
-	if dir := coverDir(); dir != "" {
+	if dir := testutil.CoverDir(); dir != "" {
 		cmd.Env = append(os.Environ(), "GOCOVERDIR="+dir)
 	}
 	var stdout, stderr bytes.Buffer
@@ -335,6 +335,9 @@ func TestWorkflowExprExactInterpolation(t *testing.T) {
 		{"${x} ", map[string]any{"x": float64(42)}, `"42 "`},
 		{" prefix ${x}", map[string]any{"x": float64(42)}, `" prefix 42"`},
 		{"${x} ", map[string]any{"x": "hello"}, `"hello "`},
+		// A ${...} span that doesn't cover the whole string is a template.
+		{"${a} }", map[string]any{"a": float64(1)}, `"1 }"`},
+		{"${a}}", map[string]any{"a": float64(1)}, `"1}"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {

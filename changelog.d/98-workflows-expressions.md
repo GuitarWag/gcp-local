@@ -8,4 +8,5 @@ Added minor
   `&&`/`||`/`!`), typed literals (numbers, quoted strings,
   `true`/`false`/`null`, lists, maps), access on variables and nested
   dicts and lists (`var`, `dict.key`, `dict["key"]`, `list[i]`),
-  `range(a, b)`, and `main.params` binding to the parsed argument.
+  `range(a, b)`, and `main` resolved from the environment (the parsed
+  argument; binding to it lands with the executions interpreter).
