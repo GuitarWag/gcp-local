@@ -47,6 +47,7 @@ RUNNER=${FACTORY_RUNNER:-headless}
 # Resident roles stay open in a herdr tab, so the owner can chat with them.
 RESIDENT=${FACTORY_RESIDENT-$([ "$RUNNER" = herdr ] && echo "janitor scout")}
 RESIDENT_AGENT=${FACTORY_RESIDENT_AGENT:-opencode}
+RESIDENT_MAX_MIN=${FACTORY_RESIDENT_MAX_MIN:-90}
 # Private scenarios. Only the spec and accept prompts name the clone.
 HOLDOUT_REPO=${FACTORY_HOLDOUT_REPO:-GuitarWag/gcp-local-holdout}
 DRY=${FACTORY_DRY:-}
@@ -254,7 +255,7 @@ reap_idle_pty() {
 reap_test_binaries() {
   local dirs
   dirs=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'gcp-local-*-*' -mmin +180 2>/dev/null |
-    grep -E '/gcp-local-(bin|echofn)-[0-9]+$' | grep -vF -f <(ps -eo command= | grep -oE 'gcp-local-(bin|echofn)-[0-9]+' | sort -u; echo /nothing-runs/))
+    grep -E '/gcp-local-(bin|echofn)-[A-Za-z0-9]+$' | grep -vF -f <(ps -eo command= | grep -oE 'gcp-local-(bin|echofn)-[A-Za-z0-9]+' | sort -u; echo /nothing-runs/))
   [ -z "$dirs" ] || [ -n "$DRY" ] || { log "delete $(echo "$dirs" | wc -l | tr -d ' ') old test binaries"; echo "$dirs" | xargs rm -rf; }
 }
 

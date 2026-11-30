@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | proposed | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
 | [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
@@ -18,6 +19,7 @@
 | [Holdout acceptance scenarios between review and merge](20261126-221104-holdout-acceptance-scenarios-between-review-and.md) | accepted | 2026-11-26 | process, factory |
 | [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | superseded | 2026-11-26 | process, ci |
 | [Autonomous agent factory: label state machine, no human gate](20261126-211742-autonomous-agent-factory-label-state-machine.md) | accepted | 2026-11-26 | process, factory |
+| [Gemini emulator: config-driven fixture engine, no inference](20261126-173401-gemini-emulator-config-driven-fixture-engine.md) | proposed | 2026-11-26 | gemini, engine |
 | [Spanner emulator: SQLite per database, buffered read-write transactions](20261126-162636-spanner-emulator-sqlite-per-database-buffered.md) | accepted | 2026-11-26 | spanner, engine |
 | [Adopt adrlog CLI for architecture decision records](20261125-231025-adopt-adrlog-cli-for-architecture-decision.md) | accepted | 2026-11-25 | process, documentation |
 
@@ -25,33 +27,35 @@
 
 ```mermaid
 graph TD
-  n0["Count repeated time-limit stops as failed attempts"]
-  n1["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n2["bigtable: cluster-less backup storage"]
-  n3["Close a stuck team after repeated nudges"]
-  n4["Blocked issues for second PRs, resident pass check"]
-  n5["Longer time limit for review and accept, build queue limit"]
-  n6["CVE dependency remediation for CI dependency scanning"]
-  n7["Remove the FizzBee verify stage"]
-  n8["Nudge the boss of an idle factory team"]
-  n9["Console UI initiative role"]
-  n10["Visible factory agents: herdr runner with resident janitor …"]
-  n11["Holdout acceptance scenarios between review and merge"]
-  n12["CI guardrails: mechanical checks over written rules"]
-  n13["Autonomous agent factory: label state machine, no human gate"]
-  n14["Spanner emulator: SQLite per database, buffered read-write …"]
-  n15["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n5
-  n1 -. supersedes .-> n12
-  n10 --> n13
-  n11 --> n13
-  n12 --> n13
-  n13 --> n15
-  n14 --> n15
-  n4 --> n13
-  n5 --> n13
-  n7 --> n13
-  n8 --> n10
-  n9 --> n13
-  style n12 stroke-dasharray: 4
+  n0["Close a resident that works on one pass too long"]
+  n1["Count repeated time-limit stops as failed attempts"]
+  n2["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n3["bigtable: cluster-less backup storage"]
+  n4["Close a stuck team after repeated nudges"]
+  n5["Blocked issues for second PRs, resident pass check"]
+  n6["Longer time limit for review and accept, build queue limit"]
+  n7["CVE dependency remediation for CI dependency scanning"]
+  n8["Remove the FizzBee verify stage"]
+  n9["Nudge the boss of an idle factory team"]
+  n10["Console UI initiative role"]
+  n11["Visible factory agents: herdr runner with resident janitor …"]
+  n12["Holdout acceptance scenarios between review and merge"]
+  n13["CI guardrails: mechanical checks over written rules"]
+  n14["Autonomous agent factory: label state machine, no human gate"]
+  n15["Gemini emulator: config-driven fixture engine, no inference"]
+  n16["Spanner emulator: SQLite per database, buffered read-write …"]
+  n17["Adopt adrlog CLI for architecture decision records"]
+  n1 --> n6
+  n10 --> n14
+  n11 --> n14
+  n12 --> n14
+  n13 --> n14
+  n14 --> n17
+  n16 --> n17
+  n2 -. supersedes .-> n13
+  n5 --> n14
+  n6 --> n14
+  n8 --> n14
+  n9 --> n11
+  style n13 stroke-dasharray: 4
 ```
