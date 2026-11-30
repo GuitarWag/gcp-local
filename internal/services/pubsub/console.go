@@ -64,6 +64,47 @@ func (s *Service) ConsoleSubscriptions(topic string) ([]map[string]any, error) {
 	return out, nil
 }
 
+// ConsoleSubscriptionCounts lists every subscription, optionally filtered
+// by topic, with the number of queued messages and the number currently
+// inflight.
+func (s *Service) ConsoleSubscriptionCounts(topic string) ([]map[string]any, error) {
+	all, err := s.store.List(nsSubscriptions, "")
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]map[string]any, 0, len(all))
+	for _, v := range all {
+		var sub subscriptionResource
+		if json.Unmarshal(v, &sub) != nil {
+			continue
+		}
+		if topic != "" && sub.Topic != topic {
+			continue
+		}
+		q := s.queues[sub.Name]
+		inflight := 0
+		for _, m := range q {
+			if m.Inflight {
+				inflight++
+			}
+		}
+		out = append(out, map[string]any{
+			"subscription": sub.Name,
+			"topic":        sub.Topic,
+			"queued":       len(q),
+			"inflight":     inflight,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, _ := out[i]["subscription"].(string)
+		b, _ := out[j]["subscription"].(string)
+		return a < b
+	})
+	return out, nil
+}
+
 // ConsolePublish sends a single test message to a topic and returns the
 // generated message ID. Thin wrapper around PublishMessages so the
 // console doesn't have to construct a Message slice.

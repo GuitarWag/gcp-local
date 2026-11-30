@@ -8,6 +8,47 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- **Pub/Sub console counts.** The Pub/Sub console page now shows a per-subscription counts line (`N queued · M inflight`) under each subscription in the list, refreshed on the existing poll, sourced from the same in-memory queue the peek view reads. The new `GET /console/api/pubsub/counts?topic=<full topic name>` endpoint returns the queued and in-flight counts per subscription. Closes #323.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (192 Go, 55 Python, 57 TypeScript, 304 total — the #283 counts
+  were already stale), and AGENTS.md gains the missing `cloudbuild/` and
+  `workflows/` entries in the services layout. Closes #352.
+
+## [0.27.0] - 2026-11-30
+
+### Added
+
+- **KMS crypto key versions.** The kms service serves the CryptoKeyVersion
+  surface: create, list, get, patch (state only), destroy and restore, plus
+  asymmetricSign, asymmetricDecrypt and getPublicKey on versions. EC
+  (P-256/P-384), RSA (PKCS1 sign, OAEP decrypt) and Ed25519 versions carry
+  real key material generated with the Go standard library, so signatures
+  verify and decryption round-trips with the real client libraries. Requests
+  accept enum fields as names or proto numbers, and crc32c integrity fields
+  use decimal int64 strings, matching the real API. Closes #224.
+
+## [0.26.3] - 2026-11-30
+
+### Fixed
+
+- **Factory: stop a leaking opencode-pty daemon.** The orchestrator now
+  stops an idle `opencode-pty` daemon that holds more than
+  `FACTORY_PTY_PIPES` (default 1000) open pipes. The daemon leaks the pipes
+  of finished shells and used more than 1 GB after one day.
+
+- **Test harness: delete the built binaries.** The Go integration tests now
+  delete the gcp-local and echofn binaries that they build when the run ends.
+  The factory orchestrator also deletes the binaries of killed test runs
+  after 3 hours. Before this change each run left about 130 MB in the temp
+  folder, and the leftovers filled the disk.
+
 ## [0.26.2] - 2026-11-30
 
 ### Changed
@@ -1051,7 +1092,10 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
+[0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
+[0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
 [0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
 [0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
 [0.26.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.0
