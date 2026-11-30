@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-11-30
+
+### Added
+
+- **Cloud Build console page.** The console gains a Cloud Build page with a live builds table (id, status, createTime, startTime, finishTime and timeout). A 3 s poll shows builds move QUEUED → WORKING → SUCCESS, and a one-click cancel button moves a non-terminal build to CANCELLED. The page serves two endpoints: GET /console/api/cloudbuild/builds and POST /console/api/cloudbuild/builds/<id>/cancel. Closes #358.
+
 ## [0.29.0] - 2026-11-30
 
 ### Added
@@ -1123,7 +1129,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
 [0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
 [0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
 [0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
