@@ -54,6 +54,7 @@ type Options struct {
 	Monitoring     ConsoleMonitoring
 	BigQuery       ConsoleBigQuery
 	CloudSQL       ConsoleCloudSQL
+	CloudBuild     ConsoleCloudBuild
 	CloudRun       ConsoleCloudRun
 	Functions      ConsoleCloudRun
 	Memorystore    ConsoleMemorystore
@@ -128,6 +129,21 @@ type ConsoleBigQuery interface {
 
 type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
+}
+
+// ConsoleCloudBuild is the contract for the Cloud Build page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleCloudBuild interface {
+	// ConsoleBuilds lists every build, newest-first (createTime descending,
+	// id descending tie-break), one row per build. Each row carries
+	// id, status, createTime and timeout, plus startTime and finishTime
+	// only while set.
+	ConsoleBuilds() ([]map[string]any, error)
+	// ConsoleCancelBuild moves a QUEUED or WORKING build to CANCELLED and
+	// returns the refreshed row. A terminal build returns a 400 error and
+	// an unknown id a 404 error.
+	ConsoleCancelBuild(id string) (map[string]any, error)
 }
 
 type ConsoleCloudRun interface {
@@ -246,6 +262,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "monitoring", HealthName: "monitoring", Label: "Cloud Monitoring", Href: "/console/monitoring", Icon: "show_chart", Endpoint: "/v3/projects/*/timeSeries", Enabled: opts.Monitoring != nil},
 		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
 		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
+		{ID: cloudbuildPageID, HealthName: cloudbuildPageID, Label: "Cloud Build", Href: "/console/" + cloudbuildPageID, Icon: "build", Endpoint: "/v1/projects/*/builds", Enabled: opts.CloudBuild != nil},
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},

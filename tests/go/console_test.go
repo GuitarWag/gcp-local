@@ -42,6 +42,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/monitoring",
 		"/console/bigquery",
 		"/console/cloudsql",
+		"/console/cloudbuild",
 		"/console/cloudrun",
 		"/console/functions",
 		"/console/bigtable",
@@ -1676,4 +1677,204 @@ func TestConsolePubSubCounts(t *testing.T) {
 	if !strings.Contains(pageText, "queued") || !strings.Contains(pageText, "inflight") {
 		t.Errorf("pubsub page JS lacks the counts-line rendering")
 	}
+}
+
+// seedConsoleBuild posts a build to the real REST surface and returns its id.
+func seedConsoleBuild(t *testing.T, em *testutil.Emulator) string {
+	t.Helper()
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/builds"), map[string]any{
+		"steps": []map[string]any{
+			{"name": "golang:1.22", "args": []string{"go", "test"}},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed build: %d %s", resp.StatusCode, body)
+	}
+	var op struct {
+		Metadata struct {
+			Build struct {
+				ID string `json:"id"`
+			} `json:"build"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(body, &op); err != nil {
+		t.Fatalf("decode seed build: %v body=%s", err, body)
+	}
+	if op.Metadata.Build.ID == "" {
+		t.Fatalf("seed build id empty: %s", body)
+	}
+	return op.Metadata.Build.ID
+}
+
+// consoleBuildRows fetches the build rows from the console builds API.
+func consoleBuildRows(t *testing.T, em *testutil.Emulator) []map[string]any {
+	t.Helper()
+	resp, err := http.Get(em.URL("/console/api/cloudbuild/builds"))
+	if err != nil {
+		t.Fatalf("list builds: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list builds status = %d body=%s", resp.StatusCode, body)
+	}
+	var out struct {
+		Builds []map[string]any `json:"builds"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode builds: %v body=%s", err, body)
+	}
+	return out.Builds
+}
+
+// consoleBuildRow polls until the named build reaches wantStatus.
+func consoleBuildRow(t *testing.T, em *testutil.Emulator, id, wantStatus string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		for _, b := range consoleBuildRows(t, em) {
+			if b["id"] == id && b["status"] == wantStatus {
+				return b
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("build %s never reached %s", id, wantStatus)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestConsoleCloudBuild verifies the Cloud Build console page and the two
+// console endpoints: the live builds table and the cancel action.
+func TestConsoleCloudBuild(t *testing.T) {
+	em := testutil.Start(t)
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/cloudbuild"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("page content-type = %q", ct)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Cloud Build") {
+			t.Errorf("page body missing title: %s", body)
+		}
+		if !strings.Contains(string(body), "/console/api/cloudbuild/builds") {
+			t.Errorf("page body missing the builds endpoint call: %s", body)
+		}
+	})
+
+	t.Run("empty-list", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudbuild/builds"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("list status = %d body=%s", resp.StatusCode, body)
+		}
+		var out struct {
+			Builds []map[string]any `json:"builds"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode builds: %v body=%s", err, body)
+		}
+		if len(out.Builds) != 0 {
+			t.Errorf("builds on fresh emulator = %d, want 0", len(out.Builds))
+		}
+	})
+
+	t.Run("lifecycle", func(t *testing.T) {
+		id := seedConsoleBuild(t, em)
+
+		queued := consoleBuildRow(t, em, id, "QUEUED")
+		if !hex64.MatchString(id) {
+			t.Errorf("id %q: want 64 lowercase hex chars", id)
+		}
+		if s, _ := queued["createTime"].(string); s == "" {
+			t.Errorf("QUEUED row missing createTime: %s", queued)
+		}
+		if s, _ := queued["timeout"].(string); s == "" {
+			t.Errorf("QUEUED row missing timeout: %s", queued)
+		}
+
+		working := consoleBuildRow(t, em, id, "WORKING")
+		if s, _ := working["startTime"].(string); s == "" {
+			t.Errorf("WORKING row missing startTime: %s", working)
+		}
+
+		success := consoleBuildRow(t, em, id, "SUCCESS")
+		if s, _ := success["finishTime"].(string); s == "" {
+			t.Errorf("SUCCESS row missing finishTime: %s", success)
+		}
+	})
+
+	t.Run("cancel", func(t *testing.T) {
+		id := seedConsoleBuild(t, em)
+
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+id+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("cancel status = %d body=%s", resp.StatusCode, body)
+		}
+		var row struct {
+			Status     string `json:"status"`
+			FinishTime string `json:"finishTime"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode cancel row: %v body=%s", err, body)
+		}
+		if row.Status != "CANCELLED" {
+			t.Errorf("cancel status = %q, want CANCELLED: %s", row.Status, body)
+		}
+		if row.FinishTime == "" {
+			t.Errorf("cancel row missing finishTime: %s", body)
+		}
+
+		// A second cancel returns 400 with the GCP-style service error body.
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+id+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("second cancel status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 400 body: %v body=%s", err, body)
+		}
+		wantMsg := "build projects/local-project/locations/global/builds/" + id + " is already finished and cannot be cancelled"
+		if errBody.Error.Code != 400 || errBody.Error.Message != wantMsg {
+			t.Errorf("400 body = %s, want code 400 message %q", body, wantMsg)
+		}
+
+		// The list still shows the build as CANCELLED.
+		final := consoleBuildRow(t, em, id, "CANCELLED")
+		if s, _ := final["finishTime"].(string); s == "" {
+			t.Errorf("CANCELLED row missing finishTime: %s", final)
+		}
+	})
+
+	t.Run("unknown-id", func(t *testing.T) {
+		unknown := strings.Repeat("a", 64)
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+unknown+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("unknown id status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 404 body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != 404 || errBody.Error.Message != "build "+unknown+" not found" {
+			t.Errorf("404 body = %s, want code 404 message %q", body, "build "+unknown+" not found")
+		}
+	})
 }
