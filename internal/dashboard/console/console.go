@@ -54,6 +54,7 @@ type Options struct {
 	Monitoring     ConsoleMonitoring
 	BigQuery       ConsoleBigQuery
 	CloudSQL       ConsoleCloudSQL
+	Workflows      ConsoleWorkflows
 	CloudRun       ConsoleCloudRun
 	Functions      ConsoleCloudRun
 	Memorystore    ConsoleMemorystore
@@ -127,6 +128,22 @@ type ConsoleBigQuery interface {
 
 type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
+}
+
+// ConsoleWorkflows is the contract for the Workflows page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleWorkflows interface {
+	// ConsoleWorkflows lists every workflow newest-first. Each record is
+	// {id, name, state, revisionId, description, callLogLevel, labels,
+	// createTime, updateTime}; id is the last path segment of the full name.
+	ConsoleWorkflows() ([]map[string]any, error)
+	// ConsoleWorkflow returns the record above plus sourceContents. name
+	// is the full resource name; a missing name errors with status 404.
+	ConsoleWorkflow(name string) (map[string]any, error)
+	// ConsoleDeleteWorkflow deletes the workflow. name is the full
+	// resource name; a missing name errors with status 404.
+	ConsoleDeleteWorkflow(name string) error
 }
 
 type ConsoleCloudRun interface {
@@ -238,6 +255,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "monitoring", HealthName: "monitoring", Label: "Cloud Monitoring", Href: "/console/monitoring", Icon: "show_chart", Endpoint: "/v3/projects/*/timeSeries", Enabled: opts.Monitoring != nil},
 		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
 		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
+		{ID: "workflows", HealthName: "workflows", Label: "Workflows", Href: "/console/workflows", Icon: "account_tree", Endpoint: "/v1/projects/*/locations/*/workflows", Enabled: opts.Workflows != nil},
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
