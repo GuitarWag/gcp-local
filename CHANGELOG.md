@@ -8,6 +8,17 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.31.2] - 2026-11-30
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (229 Go, 76 Python, 63 TypeScript, 368 total — the #352 counts
+  went stale within hours), and four ADRs move from proposed to accepted
+  now that their implementations are merged (gemini fixture engine,
+  opencode-pty daemon stop, test binary cleanup, resident time limit).
+  Closes #412.
+
 ## [0.31.1] - 2026-11-30
 
 ### Fixed
@@ -1151,7 +1162,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.2...HEAD
+[0.31.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.2
 [0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
 [0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
 [0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
