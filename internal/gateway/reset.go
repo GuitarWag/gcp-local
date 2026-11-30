@@ -26,7 +26,6 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		"scheduler/jobs",
 		workflows.NamespaceWorkflows,
 		workflows.NamespaceOperations,
-		workflows.NamespaceExecutions,
 		"kms/keyrings",
 		"kms/cryptokeys",
 		"kms/cryptokeyversions",

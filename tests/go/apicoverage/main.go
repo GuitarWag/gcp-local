@@ -47,7 +47,6 @@ var restAPIs = [][2]string{
 	{"cloudscheduler", "v1"}, {"cloudkms", "v1"}, {"logging", "v2"}, {"monitoring", "v3"},
 	{"bigquery", "v2"}, {"run", "v2"}, {"cloudfunctions", "v2"}, {"sqladmin", "v1beta4"},
 	{"iam", "v1"}, {"iamcredentials", "v1"}, {"serviceusage", "v1"}, {"workflows", "v1"},
-	{"workflowexecutions", "v1"},
 	{"cloudbuild", "v1"},
 }
 
