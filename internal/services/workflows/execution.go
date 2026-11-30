@@ -51,7 +51,7 @@ type Execution struct {
 	Argument           string            `json:"argument,omitempty"`
 	Result             string            `json:"result,omitempty"`
 	Error              *ExecutionError   `json:"error,omitempty"`
-	CreateTime         time.Time         `json:"createTime"`
+	CreateTime         *time.Time        `json:"createTime,omitempty"`
 	StartTime          time.Time         `json:"startTime"`
 	EndTime            *time.Time        `json:"endTime,omitempty"`
 	Duration           string            `json:"duration,omitempty"`
@@ -203,7 +203,7 @@ func (s *Service) handleCreateExecution(w http.ResponseWriter, r *http.Request, 
 		Name:               executionName(project, loc, wfID, fmt.Sprintf("%012d", execSeq.Add(1))),
 		State:              stateActive,
 		Argument:           jsonStr,
-		CreateTime:         now,
+		CreateTime:         &now,
 		StartTime:          now,
 		WorkflowRevisionID: wf.RevisionID,
 		Labels:             body.Labels,
