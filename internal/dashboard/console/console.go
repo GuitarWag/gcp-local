@@ -54,6 +54,7 @@ type Options struct {
 	Monitoring     ConsoleMonitoring
 	BigQuery       ConsoleBigQuery
 	CloudSQL       ConsoleCloudSQL
+	ServiceUsage   ConsoleServiceUsage
 	Workflows      ConsoleWorkflows
 	CloudBuild     ConsoleCloudBuild
 	CloudRun       ConsoleCloudRun
@@ -130,6 +131,25 @@ type ConsoleBigQuery interface {
 
 type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
+}
+
+// ConsoleServiceUsage is the contract for the Service Usage page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleServiceUsage interface {
+	// ConsoleServices lists every catalog service in static catalog order.
+	// Each record is {name, title, state}: name is the bare service id,
+	// title is the catalog display title, state is ENABLED or DISABLED
+	// (an absent record means ENABLED).
+	ConsoleServices() ([]map[string]any, error)
+	// ConsoleEnableService enables one service and returns the refreshed
+	// {name, title, state} row. Idempotent (an already-ENABLED service
+	// stays ENABLED). An unknown name errors with status 404.
+	ConsoleEnableService(name string) (map[string]any, error)
+	// ConsoleDisableService disables one service and returns the refreshed
+	// row. An unknown name errors with status 404; an already-DISABLED
+	// service errors with status 400 (no write).
+	ConsoleDisableService(name string) (map[string]any, error)
 }
 
 // ConsoleWorkflows is the contract for the Workflows page. Adapter
@@ -279,6 +299,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "monitoring", HealthName: "monitoring", Label: "Cloud Monitoring", Href: "/console/monitoring", Icon: "show_chart", Endpoint: "/v3/projects/*/timeSeries", Enabled: opts.Monitoring != nil},
 		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
 		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
+		{ID: "serviceusage", HealthName: "serviceusage", Label: "Service Usage", Href: "/console/serviceusage", Icon: "api", Endpoint: "/v1/projects/*/services", Enabled: opts.ServiceUsage != nil},
 		{ID: workflowsPageID, HealthName: workflowsPageID, Label: "Workflows", Href: "/console/workflows", Icon: "account_tree", Endpoint: "/v1/projects/*/locations/*/workflows", Enabled: opts.Workflows != nil},
 		{ID: cloudbuildPageID, HealthName: cloudbuildPageID, Label: "Cloud Build", Href: "/console/" + cloudbuildPageID, Icon: "build", Endpoint: "/v1/projects/*/builds", Enabled: opts.CloudBuild != nil},
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
