@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-11-30
+
+### Changed
+
+- **A friendlier README for first-time visitors.** The README fixes the
+  stale install download URL, and adds a Quickstart section, a table of
+  contents and a requirements line. The fake credentials file now carries a
+  real RSA key and a token URI that points at the emulator's own `/token`
+  endpoint, so SDK clients authenticate without contacting Google. Closes #55.
+
+### Fixed
+
+- **Factory stops a job that always runs too long.** The second time-limit stop for the same issue and role now counts as a failed attempt. Before, a time-limit stop never counted, so a job that always ran past 150 minutes kept its slot for ever. Set the number of stops with `FACTORY_LIMIT_STOPS`.
+
 ## [0.26.1] - 2026-11-30
 
 ### Changed
@@ -1037,7 +1051,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
 [0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
 [0.26.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.0
 [0.25.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.25.0
