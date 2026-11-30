@@ -454,6 +454,9 @@ func TestWorkflowsExecutionSucceeded(t *testing.T) {
 	client := newWorkflowsClient(t, em)
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("backend saw %q, want %q", r.Method, http.MethodGet)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"word":"hello","count":7}`)
 	}))
@@ -510,6 +513,9 @@ func TestWorkflowsExecutionHttpFailure(t *testing.T) {
 	client := newWorkflowsClient(t, em)
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("backend saw %q, want %q", r.Method, http.MethodGet)
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer backend.Close()
