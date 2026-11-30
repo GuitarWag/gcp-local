@@ -1,0 +1,2 @@
+Added minor
+- **IAM Credentials console page.** The console gains an IAM Credentials page with two action forms: Issue Access Token and Issue ID Token. The access-token form returns the token and expiry time from the same sign path as the generateAccessToken REST endpoint. The ID-token form returns the token and its decoded claims, matching the generateIdToken REST endpoint. Both forms use the emulator's RS256-signed metadata service and static tokens. Closes #293.

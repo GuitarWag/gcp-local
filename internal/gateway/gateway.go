@@ -21,6 +21,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/services/bigquery"
 	"github.com/GuitarWag/gcp-local/internal/services/bigtable"
+	"github.com/GuitarWag/gcp-local/internal/services/cloudbuild"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudrun"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudsql"
 	"github.com/GuitarWag/gcp-local/internal/services/firestore"
@@ -75,6 +76,7 @@ type Gateway struct {
 	meta    *metadata.Service
 	wf      *workflows.Service
 	iamc    *iamcredentials.Service
+	cb      *cloudbuild.Service
 	svcu    *serviceusage.Service
 	iam     *iam.Store
 	iamSA   *iamadmin.Service
@@ -252,7 +254,6 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		svc := serviceusage.New(store, cfg)
 		g.svcu = svc
 		g.health.Set(svc.Name(), health.StatusReady)
-		svc.Register(g.mux)
 	}
 	if cfg.Services.Workflows.Enabled {
 		svc, err := workflows.New(store, cfg)
@@ -277,6 +278,22 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		g.iamc = iam
 		g.health.Set(iam.Name(), health.StatusReady)
+	}
+
+	if cfg.Services.Cloudbuild.Enabled {
+		svc, err := cloudbuild.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init cloudbuild: %w", err)
+		}
+		g.cb = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+
+	// serviceusage and cloudbuild both serve global operations under
+	// /v1/operations/. One mux pattern dispatches to the service that
+	// knows the id; the gateway 404s when neither does.
+	if g.svcu != nil || g.cb != nil {
+		g.mux.HandleFunc("/v1/operations/", g.dispatchGlobalOperations)
 	}
 
 	if cfg.Dashboard {
@@ -343,6 +360,12 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		if g.iamSA != nil {
 			copts.IAMAdmin = g.iamSA
+		}
+		if g.iamc != nil {
+			copts.IAMCredentials = g.iamc
+		}
+		if g.meta != nil {
+			copts.Metadata = g.meta
 		}
 		cs, err := console.New(store, copts)
 		if err != nil {
@@ -454,6 +477,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 		}
 		if g.wf != nil {
 			g.wf.Stop()
+		}
+		if g.cb != nil {
+			g.cb.Stop()
 		}
 		stopGRPC(g.grpc, 3*time.Second)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())
