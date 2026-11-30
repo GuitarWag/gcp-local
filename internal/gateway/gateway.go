@@ -345,6 +345,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.csql != nil {
 			copts.CloudSQL = g.csql
 		}
+		if g.cb != nil {
+			copts.CloudBuild = g.cb
+		}
 		if g.run != nil {
 			copts.CloudRun = g.run
 		}
