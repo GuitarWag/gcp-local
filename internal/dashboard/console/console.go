@@ -294,6 +294,7 @@ func (s *Service) handleIndex(w http.ResponseWriter, r *http.Request) {
 			"Label":    p.Label,
 			"Href":     p.Href,
 			"Endpoint": p.Endpoint,
+			"Enabled":  p.Enabled,
 			"Status":   "disabled",
 		}
 		if p.Enabled {
