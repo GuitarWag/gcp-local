@@ -84,12 +84,27 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageBigtable, true
-	case "spanner":
+	case spannerPageID:
 		if s.opts.Spanner == nil {
 			return nil, false
 		}
 		return s.pageSpanner, true
-	case geminiServiceID:
+	case iamadminPageID:
+		if s.opts.IAMAdmin == nil {
+			return nil, false
+		}
+		return s.pageIAMAdmin, true
+	case iamcredentialsPageID:
+		if s.opts.IAMCredentials == nil {
+			return nil, false
+		}
+		return s.pageIAMCredentials, true
+	case metadataPageID:
+		if s.opts.Metadata == nil {
+			return nil, false
+		}
+		return s.pageMetadata, true
+	case geminiPageID:
 		if s.opts.Gemini == nil {
 			return nil, false
 		}
@@ -178,12 +193,27 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiBigtable, true
-	case "spanner":
+	case spannerPageID:
 		if s.opts.Spanner == nil {
 			return nil, false
 		}
 		return s.apiSpanner, true
-	case geminiServiceID:
+	case iamadminPageID:
+		if s.opts.IAMAdmin == nil {
+			return nil, false
+		}
+		return s.apiIAMAdmin, true
+	case iamcredentialsPageID:
+		if s.opts.IAMCredentials == nil {
+			return nil, false
+		}
+		return s.apiIAMCredentials, true
+	case metadataPageID:
+		if s.opts.Metadata == nil {
+			return nil, false
+		}
+		return s.apiMetadata, true
+	case geminiPageID:
 		if s.opts.Gemini == nil {
 			return nil, false
 		}

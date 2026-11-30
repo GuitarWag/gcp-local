@@ -34,7 +34,7 @@ func startTLSChild(t *testing.T, homeDir string) (port int, stop func()) {
 	_ = l.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, bin, "start", "--port="+strconv.Itoa(port), "--no-daemon", "--tls")
+	cmd := exec.CommandContext(ctx, bin, "start", "--port="+strconv.Itoa(port), "--no-daemon", "--exit-with-parent", "--tls")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	cmd.Env = append(os.Environ(), "HOME="+homeDir)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/services/iamadmin"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 )
 
 func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
@@ -15,6 +16,7 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, ns := range []string{
 		"storage/buckets",
+		"storage/hmacKeys",
 		"pubsub/topics",
 		"pubsub/subscriptions",
 		"secretmanager/secrets",
@@ -24,11 +26,17 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		"scheduler/jobs",
 		"kms/keyrings",
 		"kms/cryptokeys",
+		workflows.NamespaceWorkflows,
+		workflows.NamespaceOperations,
+		"cloudbuild/builds",
+		"cloudbuild/triggers",
 		"bigtable/tables",
 		"bigtable/rows",
 		iam.Namespace,
 		iamadmin.NamespaceAccounts,
 		iamadmin.NamespaceKeys,
+		"serviceusage/services",
+		"serviceusage/operations",
 	} {
 		all, err := g.store.List(ns, "")
 		if err != nil {

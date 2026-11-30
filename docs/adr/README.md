@@ -4,12 +4,18 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
+| [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
+| [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
+| [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
+| [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
+| [CVE dependency remediation for CI dependency scanning](20261128-062651-cve-dependency-remediation-for-ci-dependency.md) | accepted | 2026-11-28 | cve, deps |
 | [Remove the FizzBee verify stage](20261127-210523-remove-the-fizzbee-verify-stage.md) | accepted | 2026-11-27 | process, factory |
 | [Nudge the boss of an idle factory team](20261127-201615-nudge-the-boss-of-an-idle.md) | accepted | 2026-11-27 | process, factory, herdr |
 | [Console UI initiative role](20261127-121826-console-ui-initiative-role.md) | accepted | 2026-11-27 | process, factory, console |
 | [Visible factory agents: herdr runner with resident janitor and scout](20261126-233622-visible-factory-agents-herdr-runner-with.md) | accepted | 2026-11-26 | process, factory |
 | [Holdout acceptance scenarios between review and merge](20261126-221104-holdout-acceptance-scenarios-between-review-and.md) | accepted | 2026-11-26 | process, factory |
-| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | accepted | 2026-11-26 | process, ci |
+| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | superseded | 2026-11-26 | process, ci |
 | [Autonomous agent factory: label state machine, no human gate](20261126-211742-autonomous-agent-factory-label-state-machine.md) | accepted | 2026-11-26 | process, factory |
 | [Gemini emulator: config-driven fixture engine, no inference](20261126-173401-gemini-emulator-config-driven-fixture-engine.md) | proposed | 2026-11-26 | gemini, engine |
 | [Spanner emulator: SQLite per database, buffered read-write transactions](20261126-162636-spanner-emulator-sqlite-per-database-buffered.md) | accepted | 2026-11-26 | spanner, engine |
@@ -19,22 +25,32 @@
 
 ```mermaid
 graph TD
-  n0["Remove the FizzBee verify stage"]
-  n1["Nudge the boss of an idle factory team"]
-  n2["Console UI initiative role"]
-  n3["Visible factory agents: herdr runner with resident janitor …"]
-  n4["Holdout acceptance scenarios between review and merge"]
-  n5["CI guardrails: mechanical checks over written rules"]
-  n6["Autonomous agent factory: label state machine, no human gate"]
-  n7["Gemini emulator: config-driven fixture engine, no inference"]
-  n8["Spanner emulator: SQLite per database, buffered read-write …"]
-  n9["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n6
-  n1 --> n3
-  n2 --> n6
-  n3 --> n6
-  n4 --> n6
-  n5 --> n6
-  n6 --> n9
-  n8 --> n9
+  n0["Count repeated time-limit stops as failed attempts"]
+  n1["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n2["Close a stuck team after repeated nudges"]
+  n3["Blocked issues for second PRs, resident pass check"]
+  n4["Longer time limit for review and accept, build queue limit"]
+  n5["CVE dependency remediation for CI dependency scanning"]
+  n6["Remove the FizzBee verify stage"]
+  n7["Nudge the boss of an idle factory team"]
+  n8["Console UI initiative role"]
+  n9["Visible factory agents: herdr runner with resident janitor …"]
+  n10["Holdout acceptance scenarios between review and merge"]
+  n11["CI guardrails: mechanical checks over written rules"]
+  n12["Autonomous agent factory: label state machine, no human gate"]
+  n13["Spanner emulator: SQLite per database, buffered read-write …"]
+  n14["Adopt adrlog CLI for architecture decision records"]
+  n0 --> n4
+  n1 -. supersedes .-> n11
+  n10 --> n12
+  n11 --> n12
+  n12 --> n14
+  n13 --> n14
+  n3 --> n12
+  n4 --> n12
+  n6 --> n12
+  n7 --> n9
+  n8 --> n12
+  n9 --> n12
+  style n11 stroke-dasharray: 4
 ```

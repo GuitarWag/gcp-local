@@ -44,6 +44,9 @@ type ServicesConfig struct {
 	Functions     Functions     `yaml:"functions"`
 	Metadata      Metadata      `yaml:"metadata"`
 	Gemini        Gemini        `yaml:"gemini"`
+	Cloudbuild    Cloudbuild    `yaml:"cloudbuild"`
+	ServiceUsage  ServiceUsage  `yaml:"serviceusage"`
+	Workflows     Workflows     `yaml:"workflows"`
 }
 
 type Metadata struct {
@@ -70,6 +73,16 @@ type GeminiFailRule struct {
 	Status     int    `yaml:"status"`
 	Count      int    `yaml:"count"`
 	RetryDelay string `yaml:"retryDelay"`
+}
+
+type Cloudbuild struct {
+	Enabled        bool    `yaml:"enabled"`
+	QueuedSeconds  float64 `yaml:"queued_seconds"`
+	WorkingSeconds float64 `yaml:"working_seconds"`
+}
+
+type ServiceUsage struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type SecretManager struct {
@@ -145,6 +158,10 @@ type Functions struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+type Workflows struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 type Storage struct {
 	Enabled bool     `yaml:"enabled"`
 	Buckets []Bucket `yaml:"buckets"`
@@ -196,6 +213,9 @@ func Default() *Config {
 			Functions:     Functions{Enabled: true},
 			Metadata:      Metadata{Enabled: true},
 			Gemini:        Gemini{},
+			Cloudbuild:    Cloudbuild{Enabled: true, QueuedSeconds: 1.0, WorkingSeconds: 1.0},
+			ServiceUsage:  ServiceUsage{Enabled: true},
+			Workflows:     Workflows{Enabled: true},
 		},
 	}
 }

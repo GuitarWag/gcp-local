@@ -12,10 +12,9 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 
+	"github.com/GuitarWag/gcp-local/internal/auth"
 	"github.com/GuitarWag/gcp-local/internal/config"
 	"github.com/GuitarWag/gcp-local/internal/dashboard"
 	"github.com/GuitarWag/gcp-local/internal/dashboard/console"
@@ -23,6 +22,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/services/bigquery"
 	"github.com/GuitarWag/gcp-local/internal/services/bigtable"
+	"github.com/GuitarWag/gcp-local/internal/services/cloudbuild"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudrun"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudsql"
 	"github.com/GuitarWag/gcp-local/internal/services/firestore"
@@ -37,9 +37,11 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/services/pubsub"
 	"github.com/GuitarWag/gcp-local/internal/services/scheduler"
 	"github.com/GuitarWag/gcp-local/internal/services/secretmanager"
+	"github.com/GuitarWag/gcp-local/internal/services/serviceusage"
 	"github.com/GuitarWag/gcp-local/internal/services/spanner"
 	"github.com/GuitarWag/gcp-local/internal/services/storage"
 	"github.com/GuitarWag/gcp-local/internal/services/tasks"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
@@ -74,14 +76,15 @@ type Gateway struct {
 	run     *cloudrun.Service
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
+	wf      *workflows.Service
 	iamc    *iamcredentials.Service
 	gem     *gemini.Service
+	cb      *cloudbuild.Service
+	svcu    *serviceusage.Service
 	iam     *iam.Store
 	iamSA   *iamadmin.Service
 	grpc    *grpc.Server
 }
-
-type v1Handler func(http.ResponseWriter, *http.Request, []string) bool
 
 func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	store, err := state.Open(cfg)
@@ -102,6 +105,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	g.health.Set(g.iamSA.Name(), health.StatusReady)
 
 	g.mux.HandleFunc("/healthz", g.health.Handler())
+	g.mux.HandleFunc("/token", auth.HandleToken)
 	g.mux.HandleFunc("/admin/reset", g.handleReset)
 	if cfg.Dashboard {
 		dashboard.New(store).Register(g.mux)
@@ -239,6 +243,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init cloudrun: %w", err)
 		}
 		g.run = svc
+		g.mux.HandleFunc("/v1/apis/serving.knative.dev/", svc.HandleNamespaced)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Functions.Enabled {
@@ -247,6 +252,19 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init functions: %w", err)
 		}
 		g.funcs = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+	if cfg.Services.ServiceUsage.Enabled {
+		svc := serviceusage.New(store, cfg)
+		g.svcu = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+	if cfg.Services.Workflows.Enabled {
+		svc, err := workflows.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init workflows: %w", err)
+		}
+		g.wf = svc
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Metadata.Enabled {
@@ -277,6 +295,22 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.gem = gemSvc
 		gemSvc.Register(g.mux)
 		g.health.Set(gemSvc.Name(), health.StatusReady)
+	}
+
+	if cfg.Services.Cloudbuild.Enabled {
+		svc, err := cloudbuild.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init cloudbuild: %w", err)
+		}
+		g.cb = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+
+	// serviceusage and cloudbuild both serve global operations under
+	// /v1/operations/. One mux pattern dispatches to the service that
+	// knows the id; the gateway 404s when neither does.
+	if g.svcu != nil || g.cb != nil {
+		g.mux.HandleFunc("/v1/operations/", g.dispatchGlobalOperations)
 	}
 
 	if cfg.Dashboard {
@@ -344,6 +378,15 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.gem != nil {
 			copts.Gemini = g.gem
 		}
+		if g.iamSA != nil {
+			copts.IAMAdmin = g.iamSA
+		}
+		if g.iamc != nil {
+			copts.IAMCredentials = g.iamc
+		}
+		if g.meta != nil {
+			copts.Metadata = g.meta
+		}
 		cs, err := console.New(store, copts)
 		if err != nil {
 			return nil, fmt.Errorf("init console: %w", err)
@@ -352,108 +395,6 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	}
 
 	return g, nil
-}
-
-func (g *Gateway) dispatchV3(w http.ResponseWriter, r *http.Request) {
-	parts := splitPath(r.URL.Path, "/v3/")
-	if len(parts) < 3 || parts[0] != "projects" {
-		http.NotFound(w, r)
-		return
-	}
-	if g.mon != nil && g.mon.HandleV3(w, r, parts) {
-		return
-	}
-	http.NotFound(w, r)
-}
-
-func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
-	parts := splitPath(r.URL.Path, "/v1/")
-	if len(parts) < 3 || parts[0] != "projects" {
-		http.NotFound(w, r)
-		return
-	}
-	// IAM colon-verbs (:getIamPolicy / :setIamPolicy / :testIamPermissions)
-	// are mounted on every resource type in real GCP. Centralising the
-	// dispatch here keeps per-service code clean — they just expose
-	// CRUD and let the gateway handle IAM round-tripping.
-	if g.handleIAMVerb(w, r, parts) {
-		return
-	}
-	handlers := []v1Handler{}
-	if g.iamSA != nil {
-		handlers = append(handlers, g.iamSA.HandleV1)
-	}
-	if g.pubsub != nil {
-		handlers = append(handlers, g.pubsub.HandleV1)
-	}
-	if g.sm != nil {
-		handlers = append(handlers, g.sm.HandleV1)
-	}
-	if g.sched != nil {
-		handlers = append(handlers, g.sched.HandleV1)
-	}
-	if g.kms != nil {
-		handlers = append(handlers, g.kms.HandleV1)
-	}
-	if g.iamc != nil {
-		handlers = append(handlers, g.iamc.HandleV1)
-	}
-	for _, h := range handlers {
-		if h(w, r, parts) {
-			return
-		}
-	}
-	http.NotFound(w, r)
-}
-
-func (g *Gateway) dispatchV2(w http.ResponseWriter, r *http.Request) {
-	parts := splitPath(r.URL.Path, "/v2/")
-	if len(parts) < 3 || parts[0] != "projects" {
-		http.NotFound(w, r)
-		return
-	}
-	if g.handleIAMVerb(w, r, parts) {
-		return
-	}
-	if g.tasks != nil && g.tasks.HandleV2(w, r, parts) {
-		return
-	}
-	if g.run != nil && g.run.HandleV2(w, r, parts) {
-		return
-	}
-	if g.funcs != nil && g.funcs.HandleV2(w, r, parts) {
-		return
-	}
-	http.NotFound(w, r)
-}
-
-// handleIAMVerb routes ":getIamPolicy", ":setIamPolicy",
-// ":testIamPermissions" requests against any resource whose path is
-// already shaped as projects/.../<type>/<name>. Returns true when an
-// IAM verb was detected and handled.
-func (g *Gateway) handleIAMVerb(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 4 {
-		return false
-	}
-	last := parts[len(parts)-1]
-	idx := strings.LastIndex(last, ":")
-	if idx < 0 {
-		return false
-	}
-	action := last[idx+1:]
-	if !iam.IsVerb(action) {
-		return false
-	}
-	name := last[:idx]
-	clone := append(parts[:0:0], parts...)
-	clone[len(clone)-1] = name
-	resource := strings.Join(clone, "/")
-	return g.iam.Handle(w, r, resource, action)
-}
-
-func splitPath(path, prefix string) []string {
-	rest := strings.TrimPrefix(path, prefix)
-	return strings.Split(rest, "/")
 }
 
 func (g *Gateway) handler() http.Handler {
@@ -505,9 +446,11 @@ func (g *Gateway) Run(ctx context.Context) error {
 			MinVersion: tls.VersionTLS12,
 		}
 	} else {
-		// h2c — HTTP/2 cleartext over a plain HTTP listener.
-		h2s := &http2.Server{}
-		srv.Handler = h2c.NewHandler(g.handler(), h2s)
+		// Unencrypted HTTP/2 over a plain HTTP listener.
+		srv.Handler = g.handler()
+		srv.Protocols = new(http.Protocols)
+		srv.Protocols.SetHTTP1(true)
+		srv.Protocols.SetUnencryptedHTTP2(true)
 	}
 
 	errCh := make(chan error, 1)
@@ -551,6 +494,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 		}
 		if g.funcs != nil {
 			g.funcs.Stop()
+		}
+		if g.cb != nil {
+			g.cb.Stop()
 		}
 		stopGRPC(g.grpc, 3*time.Second)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())
