@@ -28,6 +28,8 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		workflows.NamespaceOperations,
 		"kms/keyrings",
 		"kms/cryptokeys",
+		"cloudbuild/builds",
+		"cloudbuild/triggers",
 		"bigtable/tables",
 		"bigtable/rows",
 		iam.Namespace,
