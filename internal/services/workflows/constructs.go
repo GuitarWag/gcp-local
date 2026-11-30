@@ -204,7 +204,7 @@ func runCall(body map[string]any, st *stepState) error {
 	if err != nil {
 		return fmt.Errorf("call %s: %v", name, err)
 	}
-	method := name[len("http."):]
+	method := strings.ToUpper(name[len("http."):])
 	if name == "http.call" {
 		m, err := callString(argsMap, "method")
 		if err != nil {
