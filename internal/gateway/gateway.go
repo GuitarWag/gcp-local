@@ -361,6 +361,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.iamSA != nil {
 			copts.IAMAdmin = g.iamSA
 		}
+		if g.meta != nil {
+			copts.Metadata = g.meta
+		}
 		cs, err := console.New(store, copts)
 		if err != nil {
 			return nil, fmt.Errorf("init console: %w", err)
