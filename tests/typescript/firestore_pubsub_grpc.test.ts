@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Firestore } from "@google-cloud/firestore";
+import { AggregateField, FieldPath, Firestore } from "@google-cloud/firestore";
 import { PubSub } from "@google-cloud/pubsub";
 
 function host(): string {
@@ -74,4 +74,124 @@ describe("pubsub SDK (gRPC)", () => {
 
     expect(received).toContain("hello-ts-grpc");
   }, 10000);
+});
+
+describe("firestore new RPCs (aggregation, collection ids, partitions, cursors)", () => {
+  const cityPopulations: Array<[string, number]> = [
+    ["tokyo", 100],
+    ["berlin", 200],
+    ["cairo", 300],
+    ["sydney", 400],
+    ["nairobi", 500],
+  ];
+  const landmarkSeeds: Array<[site: string, parent: string, lmId: string]> = [
+    ["ts-site-a", "parent-1", "lm-0"],
+    ["ts-site-a", "parent-1", "lm-1"],
+    ["ts-site-a", "parent-1", "lm-2"],
+    ["ts-site-b", "parent-2", "lm-3"],
+    ["ts-site-b", "parent-2", "lm-4"],
+    ["ts-site-b", "parent-2", "lm-5"],
+  ];
+
+  let fs: Firestore;
+
+  beforeAll(async () => {
+    process.env.FIRESTORE_EMULATOR_HOST = host();
+    fs = new Firestore({ projectId: "local-project" });
+
+    for (const [id, population] of cityPopulations) {
+      await fs.collection("ts-cities").doc(id).set({ name: id, population });
+    }
+    for (const [site, parent, lmId] of landmarkSeeds) {
+      await fs
+        .collection(site)
+        .doc(parent)
+        .collection("ts-landmarks")
+        .doc(lmId)
+        .set({ name: lmId });
+    }
+
+    const areaRef = fs.collection("ts-areas").doc("area-1");
+    await areaRef.set({ name: "area-1" });
+    await areaRef.collection("ts-nested-sub").doc("sub-1").set({ name: "sub-1" });
+  });
+
+  afterAll(async () => {
+    if (!fs) return;
+    await Promise.allSettled([
+      ...cityPopulations.map(([id]) => fs.collection("ts-cities").doc(id).delete()),
+      ...landmarkSeeds.map(([site, parent, lmId]) =>
+        fs.collection(site).doc(parent).collection("ts-landmarks").doc(lmId).delete()
+      ),
+      fs.collection("ts-areas").doc("area-1").collection("ts-nested-sub").doc("sub-1").delete(),
+      fs.collection("ts-areas").doc("area-1").delete(),
+    ]);
+    await fs.terminate();
+  });
+
+  it("aggregates count, sum and average over the seeded cities", async () => {
+    const snapshot = await fs
+      .collection("ts-cities")
+      .aggregate({
+        countOfDocs: AggregateField.count(),
+        totalPopulation: AggregateField.sum("population"),
+        avgPopulation: AggregateField.average("population"),
+      })
+      .get();
+    const data = snapshot.data();
+    expect(data.countOfDocs).toBe(cityPopulations.length);
+    expect(data.totalPopulation).toBe(cityPopulations.reduce((s, [, p]) => s + p, 0));
+    expect(data.avgPopulation).toBeCloseTo(
+      cityPopulations.reduce((s, [, p]) => s + p, 0) / cityPopulations.length
+    );
+  });
+
+  it("lists root and nested collection ids", async () => {
+    const root = await fs.listCollections();
+    const rootIds = root.map((c) => c.id);
+    expect(rootIds).toContain("ts-cities");
+    expect(rootIds).toContain("ts-site-a");
+    expect(rootIds).toContain("ts-site-b");
+    expect(rootIds).toContain("ts-areas");
+    expect(rootIds).not.toContain("ts-landmarks");
+    expect(rootIds).not.toContain("ts-nested-sub");
+
+    const nested = await fs.collection("ts-areas").doc("area-1").listCollections();
+    expect(nested.map((c) => c.id)).toContain("ts-nested-sub");
+  });
+
+  it("partitions a collection-group query and covers all seeded docs", async () => {
+    const docsInPartitions: string[] = [];
+    for await (const partition of fs.collectionGroup("ts-landmarks").getPartitions(4)) {
+      const snap = await partition.toQuery().get();
+      for (const doc of snap.docs) docsInPartitions.push(doc.id);
+    }
+    expect(docsInPartitions.length).toBeGreaterThanOrEqual(landmarkSeeds.length);
+    expect(docsInPartitions.sort()).toEqual(landmarkSeeds.map(([, , id]) => id).sort());
+  });
+
+  it("reads an all-descendants collection-group query", async () => {
+    const snap = await fs.collectionGroup("ts-landmarks").get();
+    expect(snap.size).toBe(landmarkSeeds.length);
+    expect(snap.docs.map((d) => d.id).sort()).toEqual(landmarkSeeds.map(([, , id]) => id).sort());
+  });
+
+  it("reads a startAt/endAt cursor range over the seeded cities", async () => {
+    const snap = await fs
+      .collection("ts-cities")
+      .orderBy(FieldPath.documentId())
+      .startAt("berlin")
+      .endAt("sydney")
+      .get();
+    expect(snap.docs.map((d) => d.id)).toEqual(["berlin", "cairo", "nairobi", "sydney"]);
+  });
+
+  it("reads a startAt-only cursor range over the seeded cities", async () => {
+    const snap = await fs
+      .collection("ts-cities")
+      .orderBy(FieldPath.documentId())
+      .startAt("nairobi")
+      .get();
+    expect(snap.docs.map((d) => d.id)).toEqual(["nairobi", "sydney", "tokyo"]);
+  });
 });
