@@ -1878,3 +1878,43 @@ func TestConsoleCloudBuild(t *testing.T) {
 		}
 	})
 }
+
+// TestConsoleOverviewDisabledRows verifies the overview page renders
+// disabled services (Gemini and Memorystore under the default config)
+// as plain text instead of links, keeps enabled services linked, and
+// that a direct page for a disabled service still returns HTTP 404.
+func TestConsoleOverviewDisabledRows(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	for _, href := range []string{"/console/gemini", "/console/memorystore"} {
+		if strings.Contains(html, `href="`+href+`"`) {
+			t.Errorf("disabled service %s rendered as a link", href)
+		}
+	}
+	if !strings.Contains(html, `href="/console/storage"`) {
+		t.Error("enabled service /console/storage missing link")
+	}
+
+	resp2, err := http.Get(em.URL("/console/gemini"))
+	if err != nil {
+		t.Fatalf("get /console/gemini: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
+	}
+}
