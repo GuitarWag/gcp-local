@@ -3,6 +3,7 @@ package pubsub
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -14,6 +15,14 @@ type Received struct {
 	AckID   string
 	Message Message
 }
+
+// Sentinel errors shared by the pure-Go API and the REST/gRPC layers.
+var (
+	ErrInvalidMask      = errors.New("invalid field mask")
+	ErrSnapshotMissing  = errors.New("snapshot missing")
+	ErrAlreadyDetached  = errors.New("subscription already detached")
+	ErrInvalidSeekState = errors.New("seek requires exactly one of time or snapshot")
+)
 
 func (s *Service) CreateSubscription(name, topic string, ackDeadline int, pushURL string) error {
 	if _, err := s.store.Get(nsTopics, topic); err != nil {
@@ -167,13 +176,13 @@ func (s *Service) ModifyAckDeadline(subName string, ackIDs []string, sec int) er
 }
 
 func (s *Service) ListSubscriptions(projectPrefix string) ([]string, error) {
-	all, err := s.store.List(nsSubscriptions, projectPrefix)
+	subs, err := s.listSubscriptionResources(projectPrefix)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(all))
-	for k := range all {
-		out = append(out, k)
+	out := make([]string, 0, len(subs))
+	for _, sub := range subs {
+		out = append(out, sub.Name)
 	}
 	return out, nil
 }

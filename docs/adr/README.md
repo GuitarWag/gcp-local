@@ -4,12 +4,16 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+<<<<<<< HEAD
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | proposed | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | proposed | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | proposed | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
+=======
+| [Pubsub snapshot storage and seek semantics](20261129-033614-pubsub-snapshot-storage-and-seek-semantics.md) | accepted | 2026-11-29 | pubsub, engine |
+>>>>>>> origin/factory/223-full
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
 | [CVE dependency remediation for CI dependency scanning](20261128-062651-cve-dependency-remediation-for-ci-dependency.md) | accepted | 2026-11-28 | cve, deps |
@@ -28,6 +32,7 @@
 
 ```mermaid
 graph TD
+<<<<<<< HEAD
   n0["Close a resident that works on one pass too long"]
   n1["Delete test binaries after the run and sweep old ones"]
   n2["Stop an idle opencode-pty daemon that leaks pipes"]
@@ -59,4 +64,29 @@ graph TD
   n7 --> n15
   n9 --> n15
   style n14 stroke-dasharray: 4
+=======
+  n0["Pubsub snapshot storage and seek semantics"]
+  n1["Blocked issues for second PRs, resident pass check"]
+  n2["Longer time limit for review and accept, build queue limit"]
+  n3["CVE dependency remediation for CI dependency scanning"]
+  n4["Remove the FizzBee verify stage"]
+  n5["Nudge the boss of an idle factory team"]
+  n6["Console UI initiative role"]
+  n7["Visible factory agents: herdr runner with resident janitor …"]
+  n8["Holdout acceptance scenarios between review and merge"]
+  n9["CI guardrails: mechanical checks over written rules"]
+  n10["Autonomous agent factory: label state machine, no human gate"]
+  n11["Spanner emulator: SQLite per database, buffered read-write …"]
+  n12["Adopt adrlog CLI for architecture decision records"]
+  n1 --> n10
+  n10 --> n12
+  n11 --> n12
+  n2 --> n10
+  n4 --> n10
+  n5 --> n7
+  n6 --> n10
+  n7 --> n10
+  n8 --> n10
+  n9 --> n10
+>>>>>>> origin/factory/223-full
 ```
