@@ -2,13 +2,18 @@ package gcplocaltest
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/bigtable"
+	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
@@ -520,5 +525,396 @@ func TestBigtableReadRowsRowList(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "a" || got[1] != "c" {
 		t.Errorf("RowList rows = %v, want [a c]", got)
+	}
+}
+
+// ---- UpdateTable / deletion protection / consistency tokens (#334) ----
+
+// rawAdminClient returns a low-level admin client pointed at the emulator,
+// for cases the SDK does not expose (arbitrary update masks, consistency
+// tokens). Call after bigtableClients (which sets BIGTABLE_EMULATOR_HOST).
+func rawAdminClient(t *testing.T) btapb.BigtableTableAdminClient {
+	t.Helper()
+	host := os.Getenv("BIGTABLE_EMULATOR_HOST")
+	if host == "" {
+		t.Fatal("BIGTABLE_EMULATOR_HOST not set")
+	}
+	conn, err := grpc.NewClient(
+		"passthrough:///"+host,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("dial raw admin client: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return btapb.NewBigtableTableAdminClient(conn)
+}
+
+func bigtableTableName(table string) string {
+	return "projects/testproj/instances/testinst/tables/" + table
+}
+
+func TestBigtableUpdateTable(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mustTable(t, admin, "upd")
+
+	if err := admin.UpdateTableWithDeletionProtection(ctx, "upd", bigtable.Protected); err != nil {
+		t.Fatalf("UpdateTableWithDeletionProtection(protected): %v", err)
+	}
+	ti, err := admin.TableInfo(ctx, "upd")
+	if err != nil {
+		t.Fatalf("TableInfo: %v", err)
+	}
+	if ti.DeletionProtection != bigtable.Protected {
+		t.Errorf("deletion protection = %v, want Protected", ti.DeletionProtection)
+	}
+
+	if err := admin.UpdateTableWithDeletionProtection(ctx, "upd", bigtable.Unprotected); err != nil {
+		t.Fatalf("UpdateTableWithDeletionProtection(unprotected): %v", err)
+	}
+	ti, err = admin.TableInfo(ctx, "upd")
+	if err != nil {
+		t.Fatalf("TableInfo: %v", err)
+	}
+	if ti.DeletionProtection != bigtable.Unprotected {
+		t.Errorf("deletion protection = %v, want Unprotected", ti.DeletionProtection)
+	}
+
+	// change_stream_config
+	if err := admin.UpdateTableWithChangeStream(ctx, "upd", time.Hour); err != nil {
+		t.Fatalf("UpdateTableWithChangeStream: %v", err)
+	}
+	ti, err = admin.TableInfo(ctx, "upd")
+	if err != nil {
+		t.Fatalf("TableInfo: %v", err)
+	}
+	if ti.ChangeStreamRetention != time.Hour {
+		t.Errorf("change stream retention = %v, want 1h", ti.ChangeStreamRetention)
+	}
+
+	// row_key_schema on a table with none (OK)
+	schema := bigtable.StructType{
+		Fields: []bigtable.StructField{{FieldName: "uid", FieldType: bigtable.BytesType{}}},
+	}
+	if err := admin.UpdateTableWithRowKeySchema(ctx, "upd", schema); err != nil {
+		t.Fatalf("UpdateTableWithRowKeySchema: %v", err)
+	}
+	ti, err = admin.TableInfo(ctx, "upd")
+	if err != nil {
+		t.Fatalf("TableInfo: %v", err)
+	}
+	if ti.RowKeySchema == nil {
+		t.Error("row key schema lost after update")
+	}
+
+	// unknown mask path → UNIMPLEMENTED (assert the status)
+	raw := rawAdminClient(t)
+	_, err = raw.UpdateTable(ctx, &btapb.UpdateTableRequest{
+		Table:      &btapb.Table{Name: bigtableTableName("upd")},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"column_families"}},
+	})
+	if status.Code(err) != codes.Unimplemented {
+		t.Errorf("column_families mask = %v, want UNIMPLEMENTED", err)
+	}
+
+	// missing table → NOT_FOUND
+	err = admin.UpdateTableWithDeletionProtection(ctx, "missing", bigtable.Protected)
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("missing table = %v, want NOT_FOUND", err)
+	}
+
+	// remove schema → INVALID_ARGUMENT without ignore_warnings
+	_, err = raw.UpdateTable(ctx, &btapb.UpdateTableRequest{
+		Table:      &btapb.Table{Name: bigtableTableName("upd")},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"row_key_schema"}},
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("remove schema without ignore_warnings = %v, want INVALID_ARGUMENT", err)
+	}
+
+	// remove schema with ignore_warnings (SDK helper sets it) → OK
+	if err := admin.UpdateTableRemoveRowKeySchema(ctx, "upd"); err != nil {
+		t.Fatalf("UpdateTableRemoveRowKeySchema: %v", err)
+	}
+	ti, err = admin.TableInfo(ctx, "upd")
+	if err != nil {
+		t.Fatalf("TableInfo: %v", err)
+	}
+	if ti.RowKeySchema != nil {
+		t.Error("row key schema still set after removal")
+	}
+}
+
+func TestBigtableDeletionProtection(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mustTable(t, admin, "dp")
+
+	if err := admin.UpdateTableWithDeletionProtection(ctx, "dp", bigtable.Protected); err != nil {
+		t.Fatalf("protect: %v", err)
+	}
+
+	// DeleteTable → FAILED_PRECONDITION
+	err := admin.DeleteTable(ctx, "dp")
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("delete = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// family create still works with protection set
+	if err := admin.CreateColumnFamily(ctx, "dp", "extra"); err != nil {
+		t.Errorf("create column family under protection: %v", err)
+	}
+
+	// family drop → FAILED_PRECONDITION
+	err = admin.DeleteColumnFamily(ctx, "dp", "cf")
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("drop = %v, want FAILED_PRECONDITION", err)
+	}
+}
+
+func TestBigtableConsistencyToken(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mustTable(t, admin, "tok")
+	raw := rawAdminClient(t)
+	name := bigtableTableName("tok")
+
+	// empty token → INVALID_ARGUMENT
+	_, err := raw.CheckConsistency(ctx, &btapb.CheckConsistencyRequest{Name: name})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("empty token = %v, want INVALID_ARGUMENT", err)
+	}
+
+	// missing table → NOT_FOUND
+	_, err = raw.GenerateConsistencyToken(ctx, &btapb.GenerateConsistencyTokenRequest{
+		Name: bigtableTableName("missing"),
+	})
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("generate on missing table = %v, want NOT_FOUND", err)
+	}
+
+	// generate on an existing table → non-empty token
+	genResp, err := raw.GenerateConsistencyToken(ctx, &btapb.GenerateConsistencyTokenRequest{Name: name})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	token := genResp.GetConsistencyToken()
+	if token == "" {
+		t.Fatal("empty consistency token")
+	}
+
+	// standard_read_remote_writes → Consistent=true
+	std, err := raw.CheckConsistency(ctx, &btapb.CheckConsistencyRequest{
+		Name:             name,
+		ConsistencyToken: token,
+		Mode: &btapb.CheckConsistencyRequest_StandardReadRemoteWrites{
+			StandardReadRemoteWrites: &btapb.StandardReadRemoteWrites{},
+		},
+	})
+	if err != nil {
+		t.Fatalf("check standard: %v", err)
+	}
+	if !std.GetConsistent() {
+		t.Error("standard mode: consistent = false, want true")
+	}
+
+	// data_boost_read_local_writes → Consistent=true
+	boost, err := raw.CheckConsistency(ctx, &btapb.CheckConsistencyRequest{
+		Name:             name,
+		ConsistencyToken: token,
+		Mode: &btapb.CheckConsistencyRequest_DataBoostReadLocalWrites{
+			DataBoostReadLocalWrites: &btapb.DataBoostReadLocalWrites{},
+		},
+	})
+	if err != nil {
+		t.Fatalf("check data_boost: %v", err)
+	}
+	if !boost.GetConsistent() {
+		t.Error("data_boost mode: consistent = false, want true")
+	}
+
+	// missing table → NOT_FOUND
+	_, err = raw.CheckConsistency(ctx, &btapb.CheckConsistencyRequest{
+		Name:             bigtableTableName("missing"),
+		ConsistencyToken: token,
+	})
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("check on missing table = %v, want NOT_FOUND", err)
+	}
+}
+
+// ---- backups / restore (blocked by #333 until it lands) ----
+
+func TestBigtableBackups(t *testing.T) {
+	data, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mustTable(t, admin, "bkp")
+
+	// write a row so the backup carries SizeBytes > 0
+	m := bigtable.NewMutation()
+	m.Set("cf", "q", 1_000_000, []byte("v"))
+	if err := data.Open("bkp").Apply(ctx, "row1", m); err != nil {
+		t.Fatalf("write row: %v", err)
+	}
+
+	if err := admin.CreateBackup(ctx, "bkp", "cluster1", "bkp1", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	info, err := admin.BackupInfo(ctx, "cluster1", "bkp1")
+	if err != nil {
+		t.Fatalf("BackupInfo: %v", err)
+	}
+	if info.State != "READY" {
+		t.Errorf("backup state = %q, want READY", info.State)
+	}
+	if info.SizeBytes <= 0 {
+		t.Errorf("backup size = %d, want > 0", info.SizeBytes)
+	}
+	if info.SourceTable != "bkp" {
+		t.Errorf("backup source table = %q, want bkp", info.SourceTable)
+	}
+
+	// update expire_time — well-formed (in range)
+	if err := admin.UpdateBackup(ctx, "cluster1", "bkp1", time.Now().Add(72*time.Hour)); err != nil {
+		t.Errorf("UpdateBackup (well-formed): %v", err)
+	}
+
+	// out-of-range expire_time → INVALID_ARGUMENT
+	err = admin.UpdateBackup(ctx, "cluster1", "bkp1", time.Now().Add(-time.Hour))
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UpdateBackup (out of range) = %v, want INVALID_ARGUMENT", err)
+	}
+
+	// hot_to_standard_time on a STANDARD backup → FAILED_PRECONDITION
+	err = admin.UpdateBackupHotToStandardTime(ctx, "cluster1", "bkp1", time.Now().Add(72*time.Hour))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("UpdateBackupHotToStandardTime on standard = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// copy — success
+	if err := admin.CopyBackup(ctx, "cluster1", "bkp1", "testproj", "testinst", "cluster2", "bkp2", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CopyBackup: %v", err)
+	}
+
+	// taken dest id → ALREADY_EXISTS
+	err = admin.CopyBackup(ctx, "cluster1", "bkp1", "testproj", "testinst", "cluster2", "bkp2", time.Now().Add(48*time.Hour))
+	if status.Code(err) != codes.AlreadyExists {
+		t.Errorf("CopyBackup to taken dest = %v, want ALREADY_EXISTS", err)
+	}
+
+	// copy of a copy → FAILED_PRECONDITION
+	err = admin.CopyBackup(ctx, "cluster2", "bkp2", "testproj", "testinst", "cluster2", "bkp3", time.Now().Add(48*time.Hour))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("CopyBackup of a copy = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// expire_time outside 6h..30d → INVALID_ARGUMENT
+	err = admin.CopyBackup(ctx, "cluster1", "bkp1", "testproj", "testinst", "cluster2", "bkp4", time.Now().Add(-time.Hour))
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("CopyBackup (out of range) = %v, want INVALID_ARGUMENT", err)
+	}
+
+	// source not found → NOT_FOUND
+	err = admin.CopyBackup(ctx, "cluster1", "missing", "testproj", "testinst", "cluster2", "bkp5", time.Now().Add(48*time.Hour))
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("CopyBackup (missing source) = %v, want NOT_FOUND", err)
+	}
+
+	// DeleteBackup — missing → NOT_FOUND
+	err = admin.DeleteBackup(ctx, "cluster1", "missing")
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("DeleteBackup (missing) = %v, want NOT_FOUND", err)
+	}
+}
+
+func TestBigtableBackupsList(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mustTable(t, admin, "bkpList")
+	for _, id := range []string{"b1", "b2"} {
+		if err := admin.CreateBackup(ctx, "bkpList", "cluster9", id, time.Now().Add(48*time.Hour)); err != nil {
+			t.Fatalf("CreateBackup %s: %v", id, err)
+		}
+	}
+
+	raw := rawAdminClient(t)
+	parent := "projects/testproj/instances/testinst/clusters/cluster9"
+	resp, err := raw.ListBackups(ctx, &btapb.ListBackupsRequest{Parent: parent, PageSize: 1})
+	if err != nil {
+		t.Fatalf("ListBackups: %v", err)
+	}
+	if len(resp.GetBackups()) != 1 {
+		t.Errorf("page 1 = %d backups, want 1", len(resp.GetBackups()))
+	}
+	if resp.GetNextPageToken() == "" {
+		t.Error("expected a next page token when results exceed the page")
+	}
+
+	resp2, err := raw.ListBackups(ctx, &btapb.ListBackupsRequest{Parent: parent, PageSize: 1, PageToken: resp.GetNextPageToken()})
+	if err != nil {
+		t.Fatalf("ListBackups (page 2): %v", err)
+	}
+	if len(resp2.GetBackups()) != 1 {
+		t.Errorf("page 2 = %d backups, want 1", len(resp2.GetBackups()))
+	}
+	if resp2.GetBackups()[0].GetName() <= resp.GetBackups()[0].GetName() {
+		t.Errorf("backups not ordered by name: %s then %s", resp.GetBackups()[0].GetName(), resp2.GetBackups()[0].GetName())
+	}
+}
+
+func TestBigtableRestore(t *testing.T) {
+	data, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mustTable(t, admin, "restore")
+
+	m := bigtable.NewMutation()
+	m.Set("cf", "q", 1_000_000, []byte("v"))
+	if err := data.Open("restore").Apply(ctx, "row1", m); err != nil {
+		t.Fatalf("write row: %v", err)
+	}
+	if err := admin.CreateBackup(ctx, "restore", "cluster1", "bkp1", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+
+	// restore — success, data preserved
+	if err := admin.RestoreTable(ctx, "restored", "cluster1", "bkp1"); err != nil {
+		t.Fatalf("RestoreTable: %v", err)
+	}
+	raw := rawAdminClient(t)
+	tblResp, err := raw.GetTable(ctx, &btapb.GetTableRequest{Name: bigtableTableName("restored")})
+	if err != nil {
+		t.Fatalf("GetTable after restore: %v", err)
+	}
+	if tblResp.GetRestoreInfo() == nil {
+		t.Error("restored table missing RestoreInfo")
+	}
+	row, err := data.Open("restored").ReadRow(ctx, "row1")
+	if err != nil {
+		t.Fatalf("ReadRow restored: %v", err)
+	}
+	if got := string(row["cf"][0].Value); got != "v" {
+		t.Errorf("restored row value = %q, want v", got)
+	}
+
+	// target table exists → FAILED_PRECONDITION
+	if err := admin.CreateTable(ctx, "restored-existing"); err != nil {
+		t.Fatalf("CreateTable(restored-existing): %v", err)
+	}
+	err = admin.RestoreTable(ctx, "restored-existing", "cluster1", "bkp1")
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("restore into existing table = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// source backup missing → NOT_FOUND
+	err = admin.RestoreTable(ctx, "no-such", "cluster1", "missing")
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("restore from missing backup = %v, want NOT_FOUND", err)
 	}
 }
