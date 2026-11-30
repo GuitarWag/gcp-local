@@ -16,12 +16,12 @@ TICK=${FACTORY_TICK:-300}
 MAX_JOBS=${FACTORY_MAX_JOBS:-3}
 MAX_TEAMS=${FACTORY_MAX_TEAMS:-6}
 TEAM_IDLE=${FACTORY_TEAM_IDLE:-10}
+TEAM_NUDGES=${FACTORY_TEAM_NUDGES:-3}
 # Entries are "agent" or "agent:provider/model"; jobs take them in turn.
 AGENTS=${FACTORY_AGENTS:-"pi opencode"}
 # A reviewer from another model family catches what the builders miss.
 REVIEW_AGENT=${FACTORY_REVIEW_AGENT:-}
 REVIEW_MODEL=${FACTORY_REVIEW_MODEL:-}
-# pi: herdr-shepherd 0.5 cannot set the opencode model.
 BOSS=${FACTORY_BOSS:-pi}
 WORKER=${FACTORY_WORKER:-pi}
 JOB_LEASE=${FACTORY_JOB_LEASE:-60}
@@ -131,7 +131,9 @@ unblock_issues() {
 }
 
 count_label() {
-  gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length'
+  local n
+  n=$(gh issue list -R "$REPO" --state open --label "$1" --limit 200 --json number -q 'length')
+  echo "${n:-0}"
 }
 
 teams_running() {
@@ -276,7 +278,8 @@ tick() {
 
 while :; do
   if [ -e "$HOME_F/STOP" ]; then log "STOP file found; exit"; exit 0; fi
-  tick
+  # A fatal error (a GitHub 5xx in $((...))) ends only this tick.
+  (tick) || true
   [ "${1:-}" = --once ] && exit 0
   sleep "$TICK"
 done

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/httpresp"
@@ -30,6 +31,11 @@ func (s *Service) buildCollection(w http.ResponseWriter, r *http.Request, projec
 	}
 }
 
+// buildItem routes the builds/{id} surface: GET resolves the build and
+// POST :cancel cancels it. projects.builds.get documents a regional
+// name query param (projects/{p}/locations/{l}/builds/{b}); when it
+// parses, it wins over the path project and id. Real SDKs send it on
+// this legacy URL, sometimes with empty path segments.
 func (s *Service) buildItem(w http.ResponseWriter, r *http.Request, project, loc, seg string) bool {
 	id, verb := splitVerb(seg)
 	switch {
@@ -37,11 +43,31 @@ func (s *Service) buildItem(w http.ResponseWriter, r *http.Request, project, loc
 		_, _ = io.Copy(io.Discard, r.Body) // CancelBuildRequest body is optional
 		s.cancelBuild(w, project, loc, id)
 	case verb == "" && r.Method == http.MethodGet:
+		if p, l, id2, ok := getBuildName(r); ok {
+			s.getBuild(w, p, l, id2)
+			return true
+		}
 		s.getBuild(w, project, loc, id)
 	default:
 		s.writeErr(w, http.StatusNotFound, "not found")
 	}
 	return true
+}
+
+// getBuildName parses the discovery name query param
+// (projects/{p}/locations/{l}/builds/{b}). It fails for an absent or
+// malformed name.
+func getBuildName(r *http.Request) (project, loc, id string, ok bool) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		return "", "", "", false
+	}
+	seg := strings.Split(name, "/")
+	if len(seg) != 6 || seg[0] != segProjects || seg[2] != segLocations ||
+		seg[4] != "builds" || seg[1] == "" || seg[3] == "" || seg[5] == "" {
+		return "", "", "", false
+	}
+	return seg[1], seg[3], seg[5], true
 }
 
 // createBuild stores the request verbatim plus server-set fields and

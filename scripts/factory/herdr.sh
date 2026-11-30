@@ -225,7 +225,10 @@ close_team() {
 spawn_team() {
   local role=$1 issue=$2 branch size wt pr id
   if [ "$role" = fix ]; then
-    pr=$(gh issue view "$issue" -R "$REPO" --json closedByPullRequestsReferences -q '.closedByPullRequestsReferences[-1].number // ""')
+    # A merged PR can also mention the issue with a closing keyword.
+    pr=$(for n in $(gh issue view "$issue" -R "$REPO" --json closedByPullRequestsReferences -q '.closedByPullRequestsReferences[].number'); do
+      [ "$(gh pr view "$n" -R "$REPO" --json state -q .state)" = OPEN ] && echo "$n"
+    done | tail -1)
     branch=$([ -n "$pr" ] && gh pr view "$pr" -R "$REPO" --json headRefName -q .headRefName)
     size=2
   else
@@ -298,7 +301,19 @@ nudge_idle_team() {
   [ -f "$f" ] || { echo "$now" >"$f"; return; }
   since=$(cat "$f")
   [ $((now - since)) -ge $((TEAM_IDLE * 60)) ] || return 0
-  log "team f$issue idle $(((now - since) / 60))m; nudge boss"
+  # A nudge makes the boss work, so count nudges per commit.
+  local nf="$HOME_F/run/team-f$issue.nudges" head last="" n=0
+  head=$(git -C "$HOME_F/wt/f$issue" rev-parse HEAD 2>/dev/null)
+  read -r last n 2>/dev/null <"$nf" || true
+  if [ "$last" = "$head" ]; then n=$((n + 1)); else n=1; fi
+  if [ "$n" -gt "$TEAM_NUDGES" ]; then
+    log "team f$issue: $TEAM_NUDGES nudges and no new commit; close the team and drop the claim"
+    rm -f "$f" "$nf"
+    [ -n "$DRY" ] || { close_team "$issue"; "$CLAIM" drop "$issue" "team-f$issue"; }
+    return
+  fi
+  echo "$head $n" >"$nf"
+  log "team f$issue idle $(((now - since) / 60))m; nudge boss ($n of $TEAM_NUDGES)"
   echo "$now" >"$f"
   [ -n "$DRY" ] || herdr-shepherd "f$issue" --send boss --message "Every agent in team f$issue is idle, but #$issue is still in build or fix. \
 Check each worker's report and the git log. Send again any task or report that a worker missed. \

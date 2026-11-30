@@ -16,7 +16,7 @@ or a PR.
 2. Count the earlier `<!-- factory:accept fail` comments on the issue.
    If there are 3 or more, run `claim.sh flag <issue> "holdout failed 3 times"`
    and stop.
-3. Find the PR (`gh issue view <issue> --json closedByPullRequestsReferences`)
+3. Find the open PR (merged PRs can also be in the list) (`gh issue view <issue> --json closedByPullRequestsReferences`)
    and check it out in your worktree (`gh pr checkout <pr>`).
 4. For each scenario, write one short program with the real SDK named in
    the scenario. Put it in the test folder of that language, in a file

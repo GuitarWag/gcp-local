@@ -64,7 +64,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 		}
 	}
 
-	cmdArgs := append([]string{"start", "--port=" + strconv.Itoa(port), "--no-daemon"}, extraArgs...)
+	cmdArgs := append([]string{"start", "--port=" + strconv.Itoa(port), "--no-daemon", "--exit-with-parent"}, extraArgs...)
 	cmd := exec.CommandContext(ctx, binPath, cmdArgs...)
 	if dir := coverDir(); dir != "" {
 		extraEnv = append(extraEnv, "GOCOVERDIR="+dir)

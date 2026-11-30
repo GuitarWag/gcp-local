@@ -6,6 +6,7 @@
 package bigtable
 
 import (
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	btpb "cloud.google.com/go/bigtable/apiv2/bigtablepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func statusErrorf(c codes.Code, format string, args ...any) error {
@@ -67,6 +69,63 @@ type familyMeta struct {
 	Order uint64        `json:"order"`
 	Gc    *btapb.GcRule `json:"gc,omitempty"`
 	Value *btapb.Type   `json:"value,omitempty"`
+}
+
+// encoding/json cannot round-trip GcRule and Type: each wraps a oneof, and
+// unmarshalling an object into the oneof interface fails. Marshal the protos
+// with protojson and store them as raw JSON.
+type familyMetaJSON struct {
+	Name  string           `json:"name"`
+	Order uint64           `json:"order"`
+	Gc    *json.RawMessage `json:"gc,omitempty"`
+	Value *json.RawMessage `json:"value,omitempty"`
+}
+
+// MarshalJSON encodes Gc and Value with protojson.
+func (f *familyMeta) MarshalJSON() ([]byte, error) {
+	shadow := familyMetaJSON{Name: f.Name, Order: f.Order}
+	if f.Gc != nil {
+		raw, err := protojson.Marshal(f.Gc)
+		if err != nil {
+			return nil, err
+		}
+		shadow.Gc = (*json.RawMessage)(&raw)
+	}
+	if f.Value != nil {
+		raw, err := protojson.Marshal(f.Value)
+		if err != nil {
+			return nil, err
+		}
+		shadow.Value = (*json.RawMessage)(&raw)
+	}
+	return json.Marshal(shadow)
+}
+
+// UnmarshalJSON decodes Gc and Value with protojson.
+func (f *familyMeta) UnmarshalJSON(data []byte) error {
+	var shadow familyMetaJSON
+	if err := json.Unmarshal(data, &shadow); err != nil {
+		return err
+	}
+	f.Name = shadow.Name
+	f.Order = shadow.Order
+	f.Gc = nil
+	f.Value = nil
+	if shadow.Gc != nil {
+		gc := new(btapb.GcRule)
+		if err := protojson.Unmarshal(*shadow.Gc, gc); err != nil {
+			return err
+		}
+		f.Gc = gc
+	}
+	if shadow.Value != nil {
+		v := new(btapb.Type)
+		if err := protojson.Unmarshal(*shadow.Value, v); err != nil {
+			return err
+		}
+		f.Value = v
+	}
+	return nil
 }
 
 // table is the in-memory engine handle: metadata cached, rows on demand

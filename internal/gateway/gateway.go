@@ -39,6 +39,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/services/spanner"
 	"github.com/GuitarWag/gcp-local/internal/services/storage"
 	"github.com/GuitarWag/gcp-local/internal/services/tasks"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
@@ -73,6 +74,7 @@ type Gateway struct {
 	run     *cloudrun.Service
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
+	wf      *workflows.Service
 	iamc    *iamcredentials.Service
 	cb      *cloudbuild.Service
 	svcu    *serviceusage.Service
@@ -253,6 +255,14 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.svcu = svc
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
+	if cfg.Services.Workflows.Enabled {
+		svc, err := workflows.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init workflows: %w", err)
+		}
+		g.wf = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
 	if cfg.Services.Metadata.Enabled {
 		svc, err := metadata.New(store, cfg)
 		if err != nil {
@@ -350,6 +360,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		if g.iamSA != nil {
 			copts.IAMAdmin = g.iamSA
+		}
+		if g.meta != nil {
+			copts.Metadata = g.meta
 		}
 		cs, err := console.New(store, copts)
 		if err != nil {
