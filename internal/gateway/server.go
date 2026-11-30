@@ -87,36 +87,42 @@ func (g *Gateway) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if g.tasks != nil {
-			g.tasks.Stop()
-		}
-		if g.pubsub != nil {
-			g.pubsub.Stop()
-		}
-		if g.sched != nil {
-			g.sched.Stop()
-		}
-		if g.mem != nil {
-			g.mem.Stop(shutdownCtx)
-		}
-		if g.csql != nil {
-			g.csql.Stop(shutdownCtx)
-		}
-		if g.bq != nil {
-			_ = g.bq.Close()
-		}
-		if g.run != nil {
-			g.run.Stop()
-		}
-		if g.funcs != nil {
-			g.funcs.Stop()
-		}
-		if g.cb != nil {
-			g.cb.Stop()
-		}
-		stopGRPC(g.grpc, 3*time.Second)
+		g.stopServices(shutdownCtx)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())
 	case err := <-errCh:
 		return err
 	}
+}
+
+// stopServices stops every service that owns background work. It runs
+// on shutdown, before the HTTP server drains.
+func (g *Gateway) stopServices(shutdownCtx context.Context) {
+	if g.tasks != nil {
+		g.tasks.Stop()
+	}
+	if g.pubsub != nil {
+		g.pubsub.Stop()
+	}
+	if g.sched != nil {
+		g.sched.Stop()
+	}
+	if g.mem != nil {
+		g.mem.Stop(shutdownCtx)
+	}
+	if g.csql != nil {
+		g.csql.Stop(shutdownCtx)
+	}
+	if g.bq != nil {
+		_ = g.bq.Close()
+	}
+	if g.run != nil {
+		g.run.Stop()
+	}
+	if g.funcs != nil {
+		g.funcs.Stop()
+	}
+	if g.cb != nil {
+		g.cb.Stop()
+	}
+	stopGRPC(g.grpc, 3*time.Second)
 }
