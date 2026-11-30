@@ -49,6 +49,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/iamadmin",
 		"/console/iamcredentials",
 		"/console/metadata",
+		"/console/workflows",
 	} {
 		path := path
 		t.Run(path, func(t *testing.T) {
@@ -1675,5 +1676,158 @@ func TestConsolePubSubCounts(t *testing.T) {
 	}
 	if !strings.Contains(pageText, "queued") || !strings.Contains(pageText, "inflight") {
 		t.Errorf("pubsub page JS lacks the counts-line rendering")
+	}
+}
+
+// TestConsoleWorkflowsAPI seeds a workflow through the REST surface,
+// then verifies the console page and the list/detail/delete API plus the
+// error surfaces.
+func TestConsoleWorkflowsAPI(t *testing.T) {
+	em := testutil.Start(t)
+	fullName := "projects/local-project/locations/us-central1/workflows/console-wf"
+	source := "main:\n  steps:\n    - init:\n        assign:\n          - x: 1\n"
+
+	// Seed via REST.
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/locations/us-central1/workflows?workflowId=console-wf"), map[string]any{
+		"sourceContents": source,
+		"description":    "console test",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	// List: seeded entry present with state ACTIVE and a revisionId.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflows"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+	var list struct {
+		Workflows []struct {
+			Name       string `json:"name"`
+			State      string `json:"state"`
+			RevisionID string `json:"revisionId"`
+		} `json:"workflows"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatalf("decode list: %v body=%s", err, body)
+	}
+	var seeded bool
+	for _, wf := range list.Workflows {
+		if wf.Name != fullName {
+			continue
+		}
+		if wf.State != "ACTIVE" {
+			t.Errorf("state = %q, want ACTIVE", wf.State)
+		}
+		if wf.RevisionID == "" {
+			t.Errorf("revisionId empty for %s", fullName)
+		}
+		seeded = true
+	}
+	if !seeded {
+		t.Fatalf("seeded workflow %s missing from list: %s", fullName, body)
+	}
+
+	// Detail: name, state, revisionId and sourceContents round-trip.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(fullName)), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("detail: %d %s", resp.StatusCode, body)
+	}
+	var detail struct {
+		Name           string `json:"name"`
+		State          string `json:"state"`
+		RevisionID     string `json:"revisionId"`
+		SourceContents string `json:"sourceContents"`
+	}
+	if err := json.Unmarshal(body, &detail); err != nil {
+		t.Fatalf("decode detail: %v body=%s", err, body)
+	}
+	if detail.Name != fullName {
+		t.Errorf("name = %q, want %q", detail.Name, fullName)
+	}
+	if detail.State != "ACTIVE" {
+		t.Errorf("state = %q, want ACTIVE", detail.State)
+	}
+	if detail.RevisionID == "" {
+		t.Errorf("revisionId empty")
+	}
+	if detail.SourceContents != source {
+		t.Errorf("sourceContents = %q, want %q", detail.SourceContents, source)
+	}
+
+	// Delete: 200, then the list comes back empty.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(fullName)), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflows"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list after delete: %d %s", resp.StatusCode, body)
+	}
+	var afterDelete struct {
+		Workflows []struct {
+			Name string `json:"name"`
+		} `json:"workflows"`
+	}
+	if err := json.Unmarshal(body, &afterDelete); err != nil {
+		t.Fatalf("decode list after delete: %v body=%s", err, body)
+	}
+	if len(afterDelete.Workflows) != 0 {
+		t.Errorf("workflows after delete = %s, want empty", body)
+	}
+
+	// Errors: unknown name -> 404 GCP-style body; DELETE -> 404;
+	// missing name query -> 400.
+	unknown := "projects/local-project/locations/us-central1/workflows/never-existed"
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("detail unknown status = %d, want 404 body=%s", resp.StatusCode, body)
+	}
+	var notFound struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Errorf("decode 404 body: %v body=%s", err, body)
+	} else {
+		if notFound.Error.Code != http.StatusNotFound {
+			t.Errorf("404 code = %d, want 404", notFound.Error.Code)
+		}
+		if notFound.Error.Message == "" {
+			t.Errorf("404 message empty")
+		}
+	}
+
+	resp, _ = doJSON(t, http.MethodDelete, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("delete unknown status = %d, want 404", resp.StatusCode)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("missing name status = %d, want 400 body=%s", resp.StatusCode, body)
+	}
+
+	// Page: 200, text/html, and the list + detail column chrome.
+	page, err := http.Get(em.URL("/console/workflows"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, `id="workflows"`) {
+		t.Errorf("page body missing workflows list column")
+	}
+	if !strings.Contains(pageText, `id="source"`) {
+		t.Errorf("page body missing source detail column")
 	}
 }
