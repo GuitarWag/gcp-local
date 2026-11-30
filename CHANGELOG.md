@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-11-30
+
+### Added
+
+- **Workflows console page.** The console now renders a Workflows page: every workflow lists with state, revisionId, description and callLogLevel, the detail pane shows the full sourceContents, and one-click delete removes a workflow. Console APIs back the page at `/console/api/workflows/workflows` (list) and `/console/api/workflows/workflow` (detail and delete). Closes #371.
+
+### Fixed
+
+- **Factory: a new resident is not closed at start.** The orchestrator
+  sent "RUN PASS" in the same tick that opened a new janitor or scout tab.
+  At that time the agent did not run yet, so the orchestrator took the tab
+  as exited and closed it, and it opened a new tab every tick. Now the
+  orchestrator sends the first pass one tick later.
+
 ## [0.30.0] - 2026-11-30
 
 ### Added
@@ -1129,7 +1143,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
 [0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
 [0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
 [0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
