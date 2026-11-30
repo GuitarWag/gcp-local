@@ -8,6 +8,19 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- **Pub/Sub console counts.** The Pub/Sub console page now shows a per-subscription counts line (`N queued · M inflight`) under each subscription in the list, refreshed on the existing poll, sourced from the same in-memory queue the peek view reads. The new `GET /console/api/pubsub/counts?topic=<full topic name>` endpoint returns the queued and in-flight counts per subscription. Closes #323.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (192 Go, 55 Python, 57 TypeScript, 304 total — the #283 counts
+  were already stale), and AGENTS.md gains the missing `cloudbuild/` and
+  `workflows/` entries in the services layout. Closes #352.
+
 ## [0.27.0] - 2026-11-30
 
 ### Added
@@ -1079,7 +1092,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
 [0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
 [0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
 [0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
