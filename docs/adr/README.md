@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
@@ -13,7 +14,7 @@
 | [Console UI initiative role](20261127-121826-console-ui-initiative-role.md) | accepted | 2026-11-27 | process, factory, console |
 | [Visible factory agents: herdr runner with resident janitor and scout](20261126-233622-visible-factory-agents-herdr-runner-with.md) | accepted | 2026-11-26 | process, factory |
 | [Holdout acceptance scenarios between review and merge](20261126-221104-holdout-acceptance-scenarios-between-review-and.md) | accepted | 2026-11-26 | process, factory |
-| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | accepted | 2026-11-26 | process, ci |
+| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | superseded | 2026-11-26 | process, ci |
 | [Autonomous agent factory: label state machine, no human gate](20261126-211742-autonomous-agent-factory-label-state-machine.md) | accepted | 2026-11-26 | process, factory |
 | [Spanner emulator: SQLite per database, buffered read-write transactions](20261126-162636-spanner-emulator-sqlite-per-database-buffered.md) | accepted | 2026-11-26 | spanner, engine |
 | [Adopt adrlog CLI for architecture decision records](20261125-231025-adopt-adrlog-cli-for-architecture-decision.md) | accepted | 2026-11-25 | process, documentation |
@@ -22,27 +23,30 @@
 
 ```mermaid
 graph TD
-  n0["Close a stuck team after repeated nudges"]
-  n1["Blocked issues for second PRs, resident pass check"]
-  n2["Longer time limit for review and accept, build queue limit"]
-  n3["CVE dependency remediation for CI dependency scanning"]
-  n4["Remove the FizzBee verify stage"]
-  n5["Nudge the boss of an idle factory team"]
-  n6["Console UI initiative role"]
-  n7["Visible factory agents: herdr runner with resident janitor …"]
-  n8["Holdout acceptance scenarios between review and merge"]
-  n9["CI guardrails: mechanical checks over written rules"]
-  n10["Autonomous agent factory: label state machine, no human gate"]
-  n11["Spanner emulator: SQLite per database, buffered read-write …"]
-  n12["Adopt adrlog CLI for architecture decision records"]
-  n1 --> n10
-  n10 --> n12
-  n11 --> n12
-  n2 --> n10
-  n4 --> n10
-  n5 --> n7
-  n6 --> n10
-  n7 --> n10
-  n8 --> n10
-  n9 --> n10
+  n0["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n1["Close a stuck team after repeated nudges"]
+  n2["Blocked issues for second PRs, resident pass check"]
+  n3["Longer time limit for review and accept, build queue limit"]
+  n4["CVE dependency remediation for CI dependency scanning"]
+  n5["Remove the FizzBee verify stage"]
+  n6["Nudge the boss of an idle factory team"]
+  n7["Console UI initiative role"]
+  n8["Visible factory agents: herdr runner with resident janitor …"]
+  n9["Holdout acceptance scenarios between review and merge"]
+  n10["CI guardrails: mechanical checks over written rules"]
+  n11["Autonomous agent factory: label state machine, no human gate"]
+  n12["Spanner emulator: SQLite per database, buffered read-write …"]
+  n13["Adopt adrlog CLI for architecture decision records"]
+  n0 -. supersedes .-> n10
+  n10 --> n11
+  n11 --> n13
+  n12 --> n13
+  n2 --> n11
+  n3 --> n11
+  n5 --> n11
+  n6 --> n8
+  n7 --> n11
+  n8 --> n11
+  n9 --> n11
+  style n10 stroke-dasharray: 4
 ```
