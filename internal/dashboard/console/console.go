@@ -74,6 +74,7 @@ type ConsoleStorage interface {
 type ConsolePubSub interface {
 	ConsoleTopics() ([]map[string]any, error)
 	ConsoleSubscriptions(topic string) ([]map[string]any, error)
+	ConsoleSubscriptionCounts(topic string) ([]map[string]any, error)
 	ConsolePeekMessages(subscription string, limit int) ([]map[string]any, error)
 	ConsolePublish(topic string, data []byte, attrs map[string]string) (string, error)
 }
