@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -170,4 +172,90 @@ func assertInvalidArgument(t *testing.T, err error) {
 	if !strings.Contains(apiErr.Body, `"status":"INVALID_ARGUMENT"`) {
 		t.Errorf("body %q does not carry status INVALID_ARGUMENT", apiErr.Body)
 	}
+}
+
+func rawSignRequest(t *testing.T, em *testutil.Emulator, action string, method string, body string) (int, []byte) {
+	t.Helper()
+	url := "http://" + em.Host + "/v1/projects/-/serviceAccounts/test@local-project.iam.gserviceaccount.com:" + action
+	var req *http.Request
+	var err error
+	if method == http.MethodPost {
+		req, err = http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	} else {
+		req, err = http.NewRequest(method, url, nil)
+	}
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, action, err)
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return resp.StatusCode, respBody
+}
+
+func assertRawErrorBody(t *testing.T, code int, respBody []byte, wantCode int, wantStatus string, wantMessage string) {
+	t.Helper()
+	if code != wantCode {
+		t.Fatalf("status = %d, want %d (body %s)", code, wantCode, respBody)
+	}
+	var parsed struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+			Status  string `json:"status"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		t.Fatalf("body not JSON: %v (%s)", err, respBody)
+	}
+	if parsed.Error.Status != wantStatus {
+		t.Errorf("error.status = %q, want %q", parsed.Error.Status, wantStatus)
+	}
+	if len(wantMessage) > 0 && parsed.Error.Message != wantMessage {
+		t.Errorf("error.message = %q, want %q", parsed.Error.Message, wantMessage)
+	}
+}
+
+func TestSignJwtSignBlobRawHTTPErrorCases(t *testing.T) {
+	em := testutil.Start(t)
+
+	t.Run("malformed JSON body signJwt", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, "{not json")
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "invalid json")
+	})
+	t.Run("malformed JSON body signBlob", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signBlob", http.MethodPost, "{not json")
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "invalid json")
+	})
+	t.Run("signJwt payload not JSON", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"not json"}`)
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "payload must be valid JSON")
+	})
+	t.Run("signJwt exp null", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"{\"exp\":null}"}`)
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "exp must be an integer timestamp")
+	})
+	t.Run("signJwt exp string", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"{\"exp\":\"soon\"}"}`)
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "exp must be an integer timestamp")
+	})
+	t.Run("signJwt exp float", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodPost, `{"payload":"{\"exp\":1.5}"}`)
+		assertRawErrorBody(t, code, body, 400, "INVALID_ARGUMENT", "exp must be an integer timestamp")
+	})
+	t.Run("signJwt GET", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signJwt", http.MethodGet, "")
+		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "")
+	})
+	t.Run("signBlob GET", func(t *testing.T) {
+		code, body := rawSignRequest(t, em, "signBlob", http.MethodGet, "")
+		assertRawErrorBody(t, code, body, 405, "METHOD_NOT_ALLOWED", "")
+	})
 }
