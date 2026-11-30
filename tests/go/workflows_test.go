@@ -750,9 +750,7 @@ func TestWorkflowsExecutionListViewsAndOrdering(t *testing.T) {
 	}
 
 	// Default view is BASIC; the documented field set is
-	// name/startTime/endTime/duration/state/workflowRevisionId. The
-	// emulator additionally leaks a zero-valued createTime — asserted below
-	// as a known deviation, not as an expected field.
+	// name/startTime/endTime/duration/state/workflowRevisionId.
 	resp, body := doJSON(t, http.MethodGet, execBase(em, "exec-list-views"), nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("list BASIC: %d %s", resp.StatusCode, body)
@@ -767,12 +765,11 @@ func TestWorkflowsExecutionListViewsAndOrdering(t *testing.T) {
 				t.Errorf("BASIC item %v missing %q: %v", item["name"], key, item)
 			}
 		}
-		for _, key := range []string{"argument", "result", "error", "labels", "callLogLevel", "sourceContents"} {
+		for _, key := range []string{"argument", "result", "error", "createTime", "labels", "callLogLevel", "sourceContents"} {
 			if _, ok := item[key]; ok {
 				t.Errorf("BASIC item %v unexpectedly carries %q: %v", item["name"], key, item)
 			}
 		}
-		t.Logf("BASIC item %v carries createTime=%v (spec says it must not)", item["name"], item["createTime"])
 	}
 	// Newest first.
 	names := make([]string, 0, len(basicItems))
