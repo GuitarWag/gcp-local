@@ -55,6 +55,7 @@ type Options struct {
 	BigQuery       ConsoleBigQuery
 	CloudSQL       ConsoleCloudSQL
 	Workflows      ConsoleWorkflows
+	CloudBuild     ConsoleCloudBuild
 	CloudRun       ConsoleCloudRun
 	Functions      ConsoleCloudRun
 	Memorystore    ConsoleMemorystore
@@ -63,6 +64,7 @@ type Options struct {
 	IAMAdmin       ConsoleIAMAdmin
 	IAMCredentials ConsoleIAMCredentials
 	Metadata       ConsoleMetadata
+	Gemini         ConsoleGemini
 }
 
 // Small per-page interfaces. Services implement just what the console
@@ -146,6 +148,21 @@ type ConsoleWorkflows interface {
 	ConsoleDeleteWorkflow(name string) error
 }
 
+// ConsoleCloudBuild is the contract for the Cloud Build page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleCloudBuild interface {
+	// ConsoleBuilds lists every build, newest-first (createTime descending,
+	// id descending tie-break), one row per build. Each row carries
+	// id, status, createTime and timeout, plus startTime and finishTime
+	// only while set.
+	ConsoleBuilds() ([]map[string]any, error)
+	// ConsoleCancelBuild moves a QUEUED or WORKING build to CANCELLED and
+	// returns the refreshed row. A terminal build returns a 400 error and
+	// an unknown id a 404 error.
+	ConsoleCancelBuild(id string) (map[string]any, error)
+}
+
 type ConsoleCloudRun interface {
 	ConsoleResources() ([]map[string]any, error)
 	ConsoleKind() string
@@ -209,6 +226,13 @@ type ConsoleMetadata interface {
 	ConsoleJWKS() map[string]any
 }
 
+// ConsoleGemini is the contract for the Gemini page. Gemini is a
+// config-driven fixture service: it holds no state, so the page renders
+// the status card only.
+type ConsoleGemini interface {
+	ConsoleStatus() map[string]any
+}
+
 // Service is the console HTTP handler.
 type Service struct {
 	store   state.Store
@@ -256,6 +280,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
 		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
 		{ID: workflowsPageID, HealthName: workflowsPageID, Label: "Workflows", Href: "/console/workflows", Icon: "account_tree", Endpoint: "/v1/projects/*/locations/*/workflows", Enabled: opts.Workflows != nil},
+		{ID: cloudbuildPageID, HealthName: cloudbuildPageID, Label: "Cloud Build", Href: "/console/" + cloudbuildPageID, Icon: "build", Endpoint: "/v1/projects/*/builds", Enabled: opts.CloudBuild != nil},
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
@@ -264,6 +289,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
 		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: iconToken, Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
 		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
+		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/gemini", Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
 	}
 	return s, nil
 }

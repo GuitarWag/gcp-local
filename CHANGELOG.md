@@ -8,6 +8,37 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-11-30
+
+### Added
+
+- **Gemini API emulator (generativelanguage).** gcp-local now serves the
+  Gemini API on the real root paths `/v1beta/models/*` (plus `v1` and
+  `v1alpha`): `generateContent`, `streamGenerateContent` as SSE,
+  `countTokens`, and models list/get. Replies come from a config-driven
+  fixture engine under `services.gemini` — per-model fixture replies,
+  configurable streamed chunk counts, simulated latency, and deterministic
+  token counts, with no inference and no `state.Store` persistence. Error
+  injection knobs (`failFirst`) make the first N calls per model fail with
+  a Gemini-shaped error body; 429 responses carry a `google.rpc.RetryInfo`
+  detail with a configured `retryDelay`, so client retry and backoff paths
+  are testable offline. Auth accepts any API key (`x-goog-api-key` header
+  or `?key=`). A console card shows the service status at
+  `/console/api/gemini/status`. No function calling, embeddings, files API,
+  or model tuning. Closes #38.
+
+### Fixed
+
+- **Factory: close a stuck resident.** When the janitor or the scout works
+  on one pass for `FACTORY_RESIDENT_MAX_MIN` minutes (default 90), the
+  orchestrator closes it and starts a new one. Before this change a model
+  outage kept the janitor busy for hours, and no cleanup ran.
+
+- **TypeScript test harness: delete the built binary.** The vitest global
+  teardown now deletes the gcp-local binary that the setup builds (about
+  43 MB per run). The factory sweep of old test binaries now also matches
+  the folder names that Node.js makes.
+
 ## [0.28.0] - 2026-11-30
 
 ### Added
@@ -1092,7 +1123,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
 [0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
 [0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
 [0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3

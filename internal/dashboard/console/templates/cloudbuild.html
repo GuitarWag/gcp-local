@@ -1,0 +1,10 @@
+{{define "content"}}
+<h3>Builds</h3>
+<table class="compact">
+  <thead><tr><th>ID</th><th>Status</th><th>Create time</th><th>Start time</th><th>Finish time</th><th>Timeout</th><th></th></tr></thead>
+  <tbody id="builds"></tbody>
+</table>
+<div class="hint-block" style="margin-top: 16px;">
+  Cloud Build builds, newest first. Cancelling a QUEUED or WORKING build marks it CANCELLED; terminal builds cannot be cancelled.
+</div>
+{{end}}
