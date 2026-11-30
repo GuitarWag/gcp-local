@@ -106,6 +106,6 @@ func (s *Service) apiIAMCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, out)
 	default:
-		http.NotFound(w, r)
+		writeErr(w, http.StatusNotFound, "not found")
 	}
 }

@@ -175,10 +175,17 @@ func TestConsoleIAMCredentialsAPI(t *testing.T) {
 			t.Errorf("%s GET body does not say POST required: %s", path, body)
 		}
 	}
-	// Unknown sub-path -> 404.
+	// Unknown sub-path -> 404 with a GCP-style JSON error body.
 	resp, _ = http.Get(api + "/nope")
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown sub-path status = %d want 404", resp.StatusCode)
 	}
+	nopeBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if !strings.Contains(string(nopeBody), "\"error\"") {
+		t.Errorf("unknown sub-path body does not contain an error object: %s", nopeBody)
+	}
+	if !strings.Contains(string(nopeBody), "\"code\":404") {
+		t.Errorf("unknown sub-path body does not contain code 404: %s", nopeBody)
+	}
 }
