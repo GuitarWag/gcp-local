@@ -1,4 +1,3 @@
-// Scalar and container literal scanners for the expression parser.
 package workflows
 
 import (
@@ -8,7 +7,6 @@ import (
 )
 
 func (p *exprParser) parseArgs() []node {
-	// parses (a, b) after the open paren
 	p.skipSpace()
 	var args []node
 	if p.peek() == ')' {
@@ -36,7 +34,6 @@ func (p *exprParser) parseArgs() []node {
 	}
 }
 
-// digits counts leading [0-9] characters at the cursor.
 func (p *exprParser) digits() int {
 	n := 0
 	for p.pos+n < len(p.src) && p.src[p.pos+n] >= '0' && p.src[p.pos+n] <= '9' {
@@ -126,7 +123,7 @@ func (p *exprParser) parseString() node {
 }
 
 func (p *exprParser) parseList() node {
-	p.pos++ // [
+	p.pos++
 	var items []node
 	p.skipSpace()
 	if p.peek() == ']' {
@@ -154,7 +151,7 @@ func (p *exprParser) parseList() node {
 }
 
 func (p *exprParser) parseMap() node {
-	p.pos++ // {
+	p.pos++
 	var keys, vals []node
 	p.skipSpace()
 	if p.peek() == '}' {
@@ -221,15 +218,11 @@ func (n *unaryNode) eval(env *env) (any, error) {
 	return nil, fmt.Errorf("invalid expression: unknown unary operator %s", n.op)
 }
 
-type litNode struct {
-	val any
-}
+type litNode struct{ val any }
 
 func (n *litNode) eval(*env) (any, error) { return n.val, nil }
 
-type varNode struct {
-	name string
-}
+type varNode struct{ name string }
 
 func (n *varNode) eval(env *env) (any, error) {
 	if v, ok := env.lookup(n.name); ok {
@@ -238,9 +231,7 @@ func (n *varNode) eval(env *env) (any, error) {
 	return nil, fmt.Errorf("undefined variable: %s", n.name)
 }
 
-type listNode struct {
-	items []node
-}
+type listNode struct{ items []node }
 
 func (n *listNode) eval(env *env) (any, error) {
 	out := make([]any, 0, len(n.items))
@@ -285,41 +276,40 @@ type callNode struct {
 }
 
 func (n *callNode) eval(env *env) (any, error) {
-	switch n.name {
-	case "range":
-		if len(n.args) != 2 {
-			return nil, fmt.Errorf("invalid expression: range() takes exactly two arguments")
-		}
-		a, err := n.args[0].eval(env)
-		if err != nil {
-			return nil, err
-		}
-		b, err := n.args[1].eval(env)
-		if err != nil {
-			return nil, err
-		}
-		af, aok := toNumber(a)
-		bf, bok := toNumber(b)
-		if !aok || !bok {
-			return nil, fmt.Errorf("range() arguments must be numbers")
-		}
-		ai, aok := wholeInt(af)
-		bi, bok := wholeInt(bf)
-		if !aok || !bok {
-			return nil, fmt.Errorf("range() arguments must be whole numbers")
-		}
-		out := make([]any, 0, maxInt(bi-ai, 0))
-		for i := ai; i < bi; i++ {
-			out = append(out, float64(i))
-		}
-		return out, nil
+	if n.name != "range" {
+		return nil, fmt.Errorf("unknown function: %s", n.name)
 	}
-	return nil, fmt.Errorf("unknown function: %s", n.name)
+	if len(n.args) != 2 {
+		return nil, fmt.Errorf("invalid expression: range() takes exactly two arguments")
+	}
+	a, err := n.args[0].eval(env)
+	if err != nil {
+		return nil, err
+	}
+	b, err := n.args[1].eval(env)
+	if err != nil {
+		return nil, err
+	}
+	af, aok := toNumber(a)
+	bf, bok := toNumber(b)
+	if !aok || !bok {
+		return nil, fmt.Errorf("range() arguments must be numbers")
+	}
+	ai, aok := wholeInt(af)
+	bi, bok := wholeInt(bf)
+	if !aok || !bok {
+		return nil, fmt.Errorf("range() arguments must be whole numbers")
+	}
+	out := make([]any, 0, max(bi-ai, 0))
+	for i := ai; i < bi; i++ {
+		out = append(out, float64(i))
+	}
+	return out, nil
 }
 
 type accessNode struct {
 	base node
-	key  node // for ["key"] access
+	key  node
 	name string
 }
 
@@ -367,11 +357,4 @@ func (n *accessNode) eval(env *env) (any, error) {
 	default:
 		return nil, fmt.Errorf("cannot index %s", typeName(v))
 	}
-}
-
-func maxInt(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

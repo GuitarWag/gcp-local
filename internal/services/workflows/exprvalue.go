@@ -1,4 +1,3 @@
-// Value helpers shared by the expression evaluator and parser.
 package workflows
 
 import (
@@ -10,7 +9,6 @@ import (
 	"strings"
 )
 
-// stringForm renders a value for string interpolation.
 func stringForm(v any) string {
 	switch t := v.(type) {
 	case nil:
@@ -77,12 +75,8 @@ func typeName(v any) string {
 	}
 }
 
-func toNumber(v any) (float64, bool) {
-	f, ok := v.(float64)
-	return f, ok
-}
+func toNumber(v any) (float64, bool) { f, ok := v.(float64); return f, ok }
 
-// wholeInt converts a whole-number float64 to int64.
 func wholeInt(f float64) (int64, bool) {
 	if f != math.Trunc(f) || f >= 9.22e18 || f <= -9.22e18 {
 		return 0, false
@@ -90,7 +84,6 @@ func wholeInt(f float64) (int64, bool) {
 	return int64(f), true
 }
 
-// truthy applies the null/false/0/"" falsiness rule.
 func truthy(v any) bool {
 	switch t := v.(type) {
 	case nil:

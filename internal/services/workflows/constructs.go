@@ -1,5 +1,3 @@
-// Construct implementations for the workflows interpreter: assign,
-// switch, for, and the http.* call family.
 package workflows
 
 import (
@@ -11,7 +9,6 @@ import (
 	"strings"
 )
 
-// runAssign evaluates each `- key: expr` entry in order.
 func runAssign(entries any, st *stepState) error {
 	list, ok := entries.([]any)
 	if !ok {
@@ -33,8 +30,6 @@ func runAssign(entries any, st *stepState) error {
 	return nil
 }
 
-// runSwitch evaluates conditions in order; the first true condition
-// runs its steps or return. No match falls through.
 func runSwitch(cases any, st *stepState) (any, bool, error) {
 	list, ok := cases.([]any)
 	if !ok {
@@ -56,8 +51,7 @@ func runSwitch(cases any, st *stepState) (any, bool, error) {
 		if !truthy(cv) {
 			continue
 		}
-		branch, ok := m["steps"]
-		if ok {
+		if branch, ok := m["steps"]; ok {
 			steps, err := coerceSteps(branch)
 			if err != nil {
 				return nil, false, err
@@ -83,7 +77,6 @@ func runSwitch(cases any, st *stepState) (any, bool, error) {
 	return nil, false, nil
 }
 
-// coerceSteps converts a decoded steps value into step structs.
 func coerceSteps(v any) ([]step, error) {
 	list, ok := v.([]any)
 	if !ok {
@@ -102,7 +95,6 @@ func coerceSteps(v any) ([]step, error) {
 	return steps, nil
 }
 
-// runFor iterates `in:` (a list, or range(a, b)) binding `value:`.
 func runFor(forDef any, st *stepState) (any, bool, error) {
 	forBody, ok := forDef.(map[string]any)
 	if !ok {
@@ -147,24 +139,18 @@ func runFor(forDef any, st *stepState) (any, bool, error) {
 	return nil, false, nil
 }
 
-// evalBody evaluates a step body that is an expression string (the
-// `return:` case).
 func evalBody(body any, st *stepState) (any, error) {
 	s, ok := body.(string)
 	if !ok {
-		return body, nil // a literal (number, map, list) passes through
+		return body, nil
 	}
 	return evalString(s, &env{vars: st.vars})
 }
 
-// evalValue evaluates any decoded YAML value: strings run through the
-// ${...} rules; maps, lists and scalars pass through, with strings
-// inside containers interpolated.
 func evalValue(v any, st *stepState) (any, error) {
 	return evalDeep(v, &env{vars: st.vars})
 }
 
-// evalDeep interpolates strings in nested structures.
 func evalDeep(v any, env *env) (any, error) {
 	switch t := v.(type) {
 	case string:
@@ -194,14 +180,12 @@ func evalDeep(v any, env *env) (any, error) {
 	}
 }
 
-// runCall performs one http.get / http.post / http.call step.
 func runCall(body map[string]any, st *stepState) error {
 	name, ok := body["call"].(string)
 	if !ok {
 		return fmt.Errorf("call must name a connector")
 	}
-	kind := httpCallKind(name)
-	if kind != callGet && kind != callPost && kind != callAny {
+	if name != "http.get" && name != "http.post" && name != "http.call" {
 		return fmt.Errorf("unsupported construct: call to %s", name)
 	}
 	argsVal, present := body["args"]
@@ -220,8 +204,8 @@ func runCall(body map[string]any, st *stepState) error {
 	if err != nil {
 		return fmt.Errorf("call %s: %v", name, err)
 	}
-	method := string(kind[len("http."):])
-	if kind == callAny {
+	method := name[len("http."):]
+	if name == "http.call" {
 		m, err := callString(argsMap, "method")
 		if err != nil {
 			return fmt.Errorf("call %s: %v", name, err)
@@ -242,7 +226,7 @@ func runCall(body map[string]any, st *stepState) error {
 		return fmt.Errorf("call %s %s read failed: %v", name, url, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("call %s %s returned status %d", name, url, resp.StatusCode)
+		return &httpStatusError{status: resp.StatusCode, message: fmt.Sprintf("call %s %s returned status %d", name, url, resp.StatusCode)}
 	}
 	result := map[string]any{
 		"code":    float64(resp.StatusCode),
@@ -255,7 +239,6 @@ func runCall(body map[string]any, st *stepState) error {
 	return nil
 }
 
-// buildRequest assembles the request from url, headers, query, body.
 func buildRequest(method, url string, args map[string]any) (*http.Request, error) {
 	var bodyReader io.Reader
 	if raw, ok := args["body"]; ok && raw != nil {
@@ -302,7 +285,6 @@ func buildRequest(method, url string, args map[string]any) (*http.Request, error
 	return req, nil
 }
 
-// callString reads a required string arg.
 func callString(args map[string]any, key string) (string, error) {
 	v, ok := args[key]
 	if !ok {
@@ -315,7 +297,6 @@ func callString(args map[string]any, key string) (string, error) {
 	return s, nil
 }
 
-// parseBody parses a JSON body; non-JSON bodies stay raw strings.
 func parseBody(raw []byte) any {
 	var v any
 	if json.Unmarshal(raw, &v) == nil {
@@ -324,7 +305,6 @@ func parseBody(raw []byte) any {
 	return string(raw)
 }
 
-// responseHeaders flattens response headers to single string values.
 func responseHeaders(resp *http.Response) map[string]any {
 	out := make(map[string]any, len(resp.Header))
 	for k, vs := range resp.Header {

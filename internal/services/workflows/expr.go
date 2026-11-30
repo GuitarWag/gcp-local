@@ -1,5 +1,4 @@
-// Package workflows evaluates Google Workflow Executions-style YAML
-// programs for the workflows service.
+// Package workflows evaluates the YAML program dialect.
 package workflows
 
 import (
@@ -7,7 +6,6 @@ import (
 	"strings"
 )
 
-// evaluateExpr evaluates one ${...} expression source.
 func evaluateExpr(src string, env *env) (any, error) {
 	p := &exprParser{src: src}
 	n := p.parseExpr()
@@ -21,9 +19,6 @@ func evaluateExpr(src string, env *env) (any, error) {
 	return n.eval(env)
 }
 
-// evalString evaluates one string value. A string that is exactly
-// ${...} evaluates to the inner value with its type. A string that
-// contains ${...} interpolates each occurrence to its string form.
 func evalString(s string, env *env) (any, error) {
 	trim := strings.TrimSpace(s)
 	if strings.HasPrefix(trim, "${") && strings.HasSuffix(trim, "}") &&
@@ -65,17 +60,11 @@ func evalString(s string, env *env) (any, error) {
 	return b.String(), nil
 }
 
-// env holds the variables visible to an expression.
 type env struct {
 	vars map[string]any
 }
 
-func (e *env) lookup(name string) (any, bool) {
-	v, ok := e.vars[name]
-	return v, ok
-}
-
-// ast nodes
+func (e *env) lookup(name string) (any, bool) { v, ok := e.vars[name]; return v, ok }
 
 type node interface {
 	eval(env *env) (any, error)
@@ -97,7 +86,7 @@ func (n *binaryNode) eval(env *env) (any, error) {
 		}
 		lv := truthy(l)
 		if isAnd != lv {
-			return lv, nil // and: false short-circuits; or: true short-circuits
+			return lv, nil
 		}
 		r, err := n.rhs.eval(env)
 		if err != nil {
@@ -156,7 +145,7 @@ func applyBinary(op string, l, r any) (any, error) {
 				return nil, fmt.Errorf("division by zero")
 			}
 			return lf / rf, nil
-		default: // %
+		default:
 			if rf == 0 {
 				return nil, fmt.Errorf("modulo by zero")
 			}
@@ -177,7 +166,6 @@ func applyBinary(op string, l, r any) (any, error) {
 	return nil, fmt.Errorf("invalid expression: unknown operator %s", op)
 }
 
-// compareOrder compares two numbers or two strings.
 func compareOrder(op string, l, r any) (any, error) {
 	if lf, lok := toNumber(l); lok {
 		rf, rok := toNumber(r)
@@ -202,7 +190,7 @@ func orderResult(op string, less bool, equal bool) bool {
 		return less || equal
 	case ">":
 		return !less && !equal
-	default: // >=
+	default:
 		return !less
 	}
 }

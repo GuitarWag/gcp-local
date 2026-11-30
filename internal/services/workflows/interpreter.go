@@ -8,29 +8,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// maxSteps caps the total step executions in one run.
 const maxSteps = 100000
 
-// httpCallKind names the three supported call connectors.
-type httpCallKind string
-
-const (
-	callGet  httpCallKind = "http.get"
-	callPost httpCallKind = "http.post"
-	callAny  httpCallKind = "http.call"
-)
-
-// unsupportedSteps lists construct keys the interpreter rejects.
-var unsupportedSteps = []string{
-	"parallel", "try", "retry", "except", "raise", "next",
-	"for-each", "parallel-for", "call-subworkflow",
+// httpStatusError marks a non-2xx HTTP response; the execution layer
+// detects it with errors.As.
+type httpStatusError struct {
+	status  int
+	message string
 }
 
-// Run evaluates the workflow YAML source against the parsed execution
-// argument. client is the service's shared HTTP client (caller-owned).
-// It returns the value of the `return:` step, or nil when the program
-// ends without return. The error text names the failing construct or
-// variable.
+func (e *httpStatusError) Error() string { return e.message }
+
+// Run evaluates the workflow YAML source against the argument. client is
+// caller-owned; the result is the `return:` value, or nil when the program
+// ends without return.
 func Run(source []byte, argument any, client *http.Client) (result any, err error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(source, &root); err != nil {
@@ -44,30 +35,24 @@ func Run(source []byte, argument any, client *http.Client) (result any, err erro
 	if err := bindParams(prog, argument, vars); err != nil {
 		return nil, err
 	}
-	st := &stepState{vars: vars, client: client, steps: 0}
+	st := &stepState{vars: vars, client: client}
 	return runSteps(prog.main.steps, st)
 }
 
-// program is the parsed workflow: the `main` routine plus any
-// unsupported top-level keys (named when reached).
 type program struct {
 	main *routine
 }
 
-// routine is one steps list with its declared params.
 type routine struct {
 	params []string
 	steps  []step
 }
 
-// step is one list item of the steps list: a one-key map whose key
-// names the construct and whose value is the step body.
 type step struct {
 	name string
 	body any
 }
 
-// parseProgram walks the YAML document and validates its shape.
 func parseProgram(root *yaml.Node) (*program, error) {
 	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
 		return nil, fmt.Errorf("workflow parse failed: empty document")
@@ -86,8 +71,6 @@ func parseProgram(root *yaml.Node) (*program, error) {
 			}
 			prog.main = r
 		}
-		// subroutines and other top-level keys: only main runs; an
-		// unknown top-level key is not a step, so it is ignored.
 	}
 	if prog.main == nil {
 		return nil, fmt.Errorf("workflow has no main routine")
@@ -95,7 +78,6 @@ func parseProgram(root *yaml.Node) (*program, error) {
 	return prog, nil
 }
 
-// parseRoutine reads `params:` and `steps:` from a routine mapping.
 func parseRoutine(node *yaml.Node) (*routine, error) {
 	if node.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("main must be a mapping")
@@ -128,7 +110,6 @@ func parseRoutine(node *yaml.Node) (*routine, error) {
 	return r, nil
 }
 
-// parseParams reads the params list; entries must be plain names.
 func parseParams(node *yaml.Node) ([]string, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, fmt.Errorf("params must be a list")
@@ -143,7 +124,6 @@ func parseParams(node *yaml.Node) ([]string, error) {
 	return names, nil
 }
 
-// parseSteps reads a steps list. Each entry is a one-key map.
 func parseSteps(node *yaml.Node) ([]step, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, fmt.Errorf("steps must be a list")
@@ -153,11 +133,7 @@ func parseSteps(node *yaml.Node) ([]step, error) {
 		if item.Kind != yaml.MappingNode || len(item.Content) < 2 {
 			return nil, fmt.Errorf("step must be a one-key mapping")
 		}
-		key, body := item.Content[0], item.Content[1]
-		// Reject YAML anchors/aliases: the gopkg.in/yaml.v3 decoder
-		// resolves them before this check, so an alias that survives
-		// means it referenced an unknown node.
-		s := step{name: key.Value, body: decodeValue(body)}
+		s := step{name: item.Content[0].Value, body: decodeValue(item.Content[1])}
 		if s.name == "" {
 			return nil, fmt.Errorf("step must be a one-key mapping")
 		}
@@ -166,15 +142,12 @@ func parseSteps(node *yaml.Node) ([]step, error) {
 	return steps, nil
 }
 
-// decodeValue converts a YAML node into plain Go values
-// (map[string]any, []any, string, float64/int, bool, nil).
 func decodeValue(node *yaml.Node) any {
 	switch node.Kind {
 	case yaml.DocumentNode:
 		if len(node.Content) > 0 {
 			return decodeValue(node.Content[0])
 		}
-		return nil
 	case yaml.MappingNode:
 		out := make(map[string]any, len(node.Content)/2)
 		for i := 0; i+1 < len(node.Content); i += 2 {
@@ -189,9 +162,8 @@ func decodeValue(node *yaml.Node) any {
 		return out
 	case yaml.ScalarNode:
 		return scalarValue(node)
-	default:
-		return nil
 	}
+	return nil
 }
 
 func scalarValue(node *yaml.Node) any {
@@ -217,8 +189,7 @@ func scalarValue(node *yaml.Node) any {
 	}
 }
 
-// bindParams applies the params binding rule: one name binds the whole
-// argument; multiple names bind argument[name] per name.
+// one name binds the whole argument; multiple names bind argument[name].
 func bindParams(p *program, argument any, vars map[string]any) error {
 	switch len(p.main.params) {
 	case 0:
@@ -226,26 +197,23 @@ func bindParams(p *program, argument any, vars map[string]any) error {
 	case 1:
 		vars[p.main.params[0]] = argument
 		return nil
-	default:
-		argMap, ok := argument.(map[string]any)
-		if !ok && argument != nil {
-			return fmt.Errorf("execution argument must be an object for params %v", p.main.params)
-		}
-		for _, name := range p.main.params {
-			vars[name] = argMap[name] // nil when absent
-		}
-		return nil
 	}
+	argMap, ok := argument.(map[string]any)
+	if !ok && argument != nil {
+		return fmt.Errorf("execution argument must be an object for params %v", p.main.params)
+	}
+	for _, name := range p.main.params {
+		vars[name] = argMap[name]
+	}
+	return nil
 }
 
-// stepState carries one run's mutable state.
 type stepState struct {
 	vars   map[string]any
 	client *http.Client
 	steps  int
 }
 
-// runSteps executes a steps list in order.
 func runSteps(steps []step, st *stepState) (any, error) {
 	for _, s := range steps {
 		st.steps++
@@ -263,26 +231,23 @@ func runSteps(steps []step, st *stepState) (any, error) {
 	return nil, nil
 }
 
-// runStep dispatches one step. done reports that the run produced a
-// return value. The construct is the step body's single key; the step
-// label itself is free-form.
+// done reports that the run produced a return value. The construct is the
+// step body's single key; the step label itself is free-form.
 func runStep(s step, st *stepState) (any, bool, error) {
 	body, ok := s.body.(map[string]any)
 	if !ok {
 		body = map[string]any{}
 	}
 	construct := s.name
-	if _, known := body["assign"]; known {
-		construct = "assign"
-	} else if _, known := body["switch"]; known {
-		construct = "switch"
-	} else if _, known := body["for"]; known {
-		construct = "for"
-	} else if _, known := body["call"]; known {
-		construct = "call"
-	} else if _, known := body["return"]; known {
-		construct = "return"
-	} else if len(body) == 1 {
+	found := false
+	for _, k := range []string{"assign", "switch", "for", "call", "return"} {
+		if _, known := body[k]; known {
+			construct = k
+			found = true
+			break
+		}
+	}
+	if !found && len(body) == 1 {
 		for k := range body {
 			construct = k
 		}
@@ -316,15 +281,10 @@ func runStep(s step, st *stepState) (any, bool, error) {
 	}
 }
 
-// isUnsupportedConstruct reports whether the key names a documented
-// unsupported construct (kept distinct for clearer error paths).
 func isUnsupportedConstruct(name string) bool {
 	switch name {
 	case "parallel", "try", "retry", "except", "raise", "next":
 		return true
 	}
-	if strings.HasPrefix(name, "sys.") || strings.HasPrefix(name, "googleapis.") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(name, "sys.") || strings.HasPrefix(name, "googleapis.")
 }

@@ -1,12 +1,9 @@
-// Expression parser: turns the text between ${ and } into an AST.
 package workflows
 
 import (
 	"fmt"
 	"strings"
 )
-
-// parser
 
 type exprParser struct {
 	src string
@@ -27,18 +24,11 @@ func (p *exprParser) peek() byte {
 	return p.src[p.pos]
 }
 
-func (p *exprParser) hasPrefix(s string) bool {
-	return strings.HasPrefix(p.src[p.pos:], s)
-}
+func (p *exprParser) hasPrefix(s string) bool { return strings.HasPrefix(p.src[p.pos:], s) }
 
 func (p *exprParser) skipSpace() {
-	for p.pos < len(p.src) {
-		switch p.src[p.pos] {
-		case ' ', '\t', '\n', '\r':
-			p.pos++
-		default:
-			return
-		}
+	for p.pos < len(p.src) && (p.src[p.pos] == ' ' || p.src[p.pos] == '\t' || p.src[p.pos] == '\n' || p.src[p.pos] == '\r') {
+		p.pos++
 	}
 }
 
@@ -49,9 +39,6 @@ func (p *exprParser) fail(format string, a ...any) node {
 
 func (p *exprParser) parseExpr() node { return p.parseBinary(0) }
 
-// opLevels lists binary operators from lowest to highest precedence.
-// A level applies when the cursor is at one of its symbols, or at one
-// of its words as a bare word.
 var opLevels = [][]string{
 	{"||", "or"},
 	{"&&", "and"},
@@ -64,16 +51,12 @@ func (p *exprParser) parseBinary(level int) node {
 	if level >= len(opLevels) {
 		return p.parseUnary()
 	}
-	ops := opLevels[level]
 	lhs := p.parseBinary(level + 1)
 	for p.err == nil {
 		p.skipSpace()
 		op := ""
-		for _, candidate := range ops {
-			if p.hasPrefix(candidate) {
-				if isWordOp(candidate) && !p.atWordBoundary(len(candidate)) {
-					continue
-				}
+		for _, candidate := range opLevels[level] {
+			if p.hasPrefix(candidate) && (!isWordOp(candidate) || p.atWordBoundary(len(candidate))) {
 				op = candidate
 				p.pos += len(candidate)
 				break
@@ -91,13 +74,8 @@ func (p *exprParser) parseBinary(level int) node {
 	return nil
 }
 
-// isWordOp reports whether the operator is spelled as a bare word.
-func isWordOp(op string) bool {
-	return op[0] >= 'a' && op[0] <= 'z'
-}
+func isWordOp(op string) bool { return op[0] >= 'a' && op[0] <= 'z' }
 
-// atWordBoundary reports that the text after the operator at the
-// cursor is not an identifier character, so the word operator ends.
 func (p *exprParser) atWordBoundary(opLen int) bool {
 	after := p.pos + opLen
 	if after >= len(p.src) {
@@ -106,26 +84,9 @@ func (p *exprParser) atWordBoundary(opLen int) bool {
 	return !isIdentChar(p.src[after])
 }
 
-// hasWord reports whether the next token is the bare word w.
-func (p *exprParser) hasWord(w string) bool {
-	if !p.hasPrefix(w) {
-		return false
-	}
-	after := p.pos + len(w)
-	if after >= len(p.src) {
-		return true
-	}
-	c := p.src[after]
-	return !(isIdentChar(c) || c == '(')
-}
+func isIdentStart(c byte) bool { return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
-func isIdentStart(c byte) bool {
-	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-func isIdentChar(c byte) bool {
-	return isIdentStart(c) || (c >= '0' && c <= '9')
-}
+func isIdentChar(c byte) bool { return isIdentStart(c) || (c >= '0' && c <= '9') }
 
 func (p *exprParser) parseUnary() node {
 	p.skipSpace()
@@ -144,13 +105,6 @@ func (p *exprParser) parseUnary() node {
 			return nil
 		}
 		return &unaryNode{op: "!", expr: e}
-	case p.hasPrefix("not ") || p.hasPrefix("not("):
-		p.pos += 3
-		e := p.parseUnary()
-		if p.err != nil {
-			return nil
-		}
-		return &unaryNode{op: "not", expr: e}
 	case p.hasPrefix("not") && p.atWordBoundary(3):
 		p.pos += 3
 		e := p.parseUnary()
@@ -228,7 +182,6 @@ func (p *exprParser) parseIdent() node {
 	}
 	p.skipSpace()
 	if p.peek() == '(' {
-		// only range(a, b) is supported
 		p.pos++
 		args := p.parseArgs()
 		if p.err != nil {
