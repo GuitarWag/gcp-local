@@ -5,9 +5,10 @@ UpdateTable (deletion_protection, change_stream_config, row_key_schema),
 GenerateConsistencyToken + CheckConsistency, backups (create, get, list,
 update, delete, copy) and RestoreTable.
 
-The emulator is deliberately minimal: no backup data is actually copied or
-restored, but the admin surface and the metadata round-trip are real, so the
-tests assert on the documented API behaviour, not just on the happy path.
+The emulator is deliberately minimal: restore replays the source table's
+rows when the source table still exists and creates an empty table otherwise,
+and the admin surface and the metadata round-trip are real, so the tests
+assert on the documented API behaviour, not just on the happy path.
 
 Deletion protection is exercised on dedicated tables. Backups use an
 `expire_time` of 48h, comfortably inside the emulator's 6h-to-90d window.
@@ -578,3 +579,39 @@ def test_restore_table_missing_backup_rejected(client):
                 "backup": _backup_name(instance, "nope-missing"),
             }
         )
+
+
+def test_restore_table_after_source_deleted(client):
+    instance, table = _make_table(client, "restore-deleted")
+
+    row = table.direct_row("row1")
+    row.set_cell("cf", b"q", b"v", timestamp=_expire(0))
+    row.commit()
+
+    backup = _make_backup(instance, "restore-deleted", "bk-restore-deleted")
+    op = backup.create(cluster_id=CLUSTER_1)
+    assert op.done()
+
+    api = client.table_admin_client
+    api.delete_table(request={"name": _table_name(instance, "restore-deleted")})
+
+    op = api._restore_table(
+        request={
+            "parent": instance.name,
+            "table_id": "restored-deleted",
+            "backup": backup.name,
+        }
+    )
+    assert op.done()
+
+    md = op.metadata
+    assert md.name == _table_name(instance, "restored-deleted")
+    assert md.source_type == RestoreSourceType.BACKUP
+
+    restored_meta = api.get_table(
+        request={"name": _table_name(instance, "restored-deleted")}
+    )
+    assert restored_meta.restore_info.source_type == RestoreSourceType.BACKUP
+    assert restored_meta.restore_info.backup_info.backup == backup.name
+
+    assert instance.table("restored-deleted").read_row("row1") is None

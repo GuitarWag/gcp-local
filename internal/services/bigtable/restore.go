@@ -10,8 +10,9 @@ import (
 )
 
 // RestoreTable restores a backup into a fresh table. The source table's
-// column families and rows are copied; the restored table inherits no other
-// configuration.
+// column families and rows are copied when the source still exists; when the
+// source is gone, the table is created empty. The restored table inherits no
+// other configuration.
 func (a *adminServer) RestoreTable(_ context.Context, req *btapb.RestoreTableRequest) (*longrunningpb.Operation, error) {
 	a.svc.mu.Lock()
 	defer a.svc.mu.Unlock()
@@ -68,10 +69,10 @@ func (a *adminServer) buildRestoredTable(targetName string, src *backupRecord) (
 	}}
 	srcTable, err := a.svc.loadTable(src.SourceTable)
 	if err != nil {
+		if isNotFound(err) {
+			return t, nil
+		}
 		return nil, statusErrorf(codes.Internal, "restore source table: %v", err)
-	}
-	if srcTable == nil {
-		return t, nil
 	}
 	srcMeta := srcTable.meta
 	t.meta.Families = copyFamilies(srcMeta.Families, targetName)
