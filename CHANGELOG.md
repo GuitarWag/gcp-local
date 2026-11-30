@@ -8,6 +8,14 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-11-30
+
+### Fixed
+
+- **Console overview: disabled services render as plain text.** Disabled
+  services in the console overview Services table now render their name as
+  plain text instead of a link to a 404 page; enabled services keep their links.
+
 ## [0.31.0] - 2026-11-30
 
 ### Added
@@ -1143,7 +1151,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.1...HEAD
+[0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
 [0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
 [0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
 [0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
