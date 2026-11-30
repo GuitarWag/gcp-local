@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
@@ -794,6 +795,43 @@ func TestBigtableBackups(t *testing.T) {
 	err = admin.UpdateBackupHotToStandardTime(ctx, "cluster1", "bkp1", time.Now().Add(72*time.Hour))
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("UpdateBackupHotToStandardTime on standard = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// CreateBackup of a STANDARD backup with HotToStandardTime → FAILED_PRECONDITION
+	raw := rawAdminClient(t)
+	_, err = raw.CreateBackup(ctx, &btapb.CreateBackupRequest{
+		Parent:   "projects/testproj/instances/testinst/clusters/cluster1",
+		BackupId: "bkp-standard-hts",
+		Backup: &btapb.Backup{
+			SourceTable:       bigtableTableName("bkp"),
+			ExpireTime:        timestamppb.New(time.Now().Add(48 * time.Hour)),
+			HotToStandardTime: timestamppb.New(time.Now().Add(72 * time.Hour)),
+			BackupType:        btapb.Backup_STANDARD,
+		},
+	})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("CreateBackup(STANDARD + hot_to_standard_time) = %v, want FAILED_PRECONDITION", err)
+	}
+
+	// CreateBackup of a HOT backup → success, GetBackup round-trips hot_to_standard_time
+	hotTime := time.Now().Add(72 * time.Hour)
+	if err := admin.CreateBackupWithOptions(ctx, "bkp", "cluster1", "bkp-hot",
+		bigtable.WithExpiry(time.Now().Add(48*time.Hour)),
+		bigtable.WithHotToStandardBackup(hotTime)); err != nil {
+		t.Fatalf("CreateBackup(HOT + hot_to_standard_time): %v", err)
+	}
+	hotInfo, err := admin.BackupInfo(ctx, "cluster1", "bkp-hot")
+	if err != nil {
+		t.Fatalf("BackupInfo(HOT): %v", err)
+	}
+	if hotInfo.BackupType != bigtable.BackupTypeHot {
+		t.Errorf("HOT backup type = %v, want Hot", hotInfo.BackupType)
+	}
+	if hotInfo.HotToStandardTime == nil {
+		t.Fatal("HOT backup HotToStandardTime missing after round-trip")
+	}
+	if d := hotInfo.HotToStandardTime.UnixMicro() - hotTime.UnixMicro(); d < 0 || d > 60_000_000 {
+		t.Errorf("HOT backup HotToStandardTime = %v, want ~%v (diff %d micros)", hotInfo.HotToStandardTime, hotTime, d)
 	}
 
 	// copy — success

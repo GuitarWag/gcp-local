@@ -175,6 +175,9 @@ func (a *adminServer) CreateBackup(_ context.Context, req *btapb.CreateBackupReq
 	if t := reqBackup.GetBackupType(); t == btapb.Backup_STANDARD || t == btapb.Backup_HOT {
 		backupType = int(t)
 	}
+	if backupType != int(btapb.Backup_HOT) && microsOf(reqBackup.GetHotToStandardTime()) != 0 {
+		return nil, statusErrorf(codes.FailedPrecondition, "hot_to_standard_time is only valid on a HOT backup")
+	}
 	sizeInt, err := a.svc.rowSize(sourceTable)
 	if err != nil {
 		return nil, statusErrorf(codes.Internal, "backup size: %v", err)
