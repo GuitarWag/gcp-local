@@ -1,2 +1,0 @@
-Added minor
-- **Cloud Build console page.** The console gains a Cloud Build page with a live builds table (id, status, createTime, startTime, finishTime and timeout). A 3 s poll shows builds move QUEUED → WORKING → SUCCESS, and a one-click cancel button moves a non-terminal build to CANCELLED. The page serves two endpoints: GET /console/api/cloudbuild/builds and POST /console/api/cloudbuild/builds/<id>/cancel. Closes #358.
