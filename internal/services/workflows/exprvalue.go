@@ -10,6 +10,9 @@ import (
 )
 
 func stringForm(v any) string {
+	if f, ok := toNumber(v); ok {
+		return formatNumber(f)
+	}
 	switch t := v.(type) {
 	case nil:
 		return kwNull
@@ -17,8 +20,6 @@ func stringForm(v any) string {
 		return t
 	case bool:
 		return strconv.FormatBool(t)
-	case float64:
-		return formatNumber(t)
 	case []any:
 		return formatSeq(t)
 	case map[string]any:
@@ -75,7 +76,36 @@ func typeName(v any) string {
 	}
 }
 
-func toNumber(v any) (float64, bool) { f, ok := v.(float64); return f, ok }
+func toNumber(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int8:
+		return float64(n), true
+	case int16:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint:
+		return float64(n), true
+	case uint8:
+		return float64(n), true
+	case uint16:
+		return float64(n), true
+	case uint32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	default:
+		return 0, false
+	}
+}
 
 func wholeInt(f float64) (int64, bool) {
 	if f != math.Trunc(f) || f >= 9.22e18 || f <= -9.22e18 {
@@ -90,23 +120,24 @@ func truthy(v any) bool {
 		return false
 	case bool:
 		return t
-	case float64:
-		return t != 0
 	case string:
 		return t != ""
-	default:
-		return true
 	}
+	if f, ok := toNumber(v); ok {
+		return f != 0
+	}
+	return true
 }
 
 func equals(l, r any) bool {
 	if l == nil || r == nil {
 		return l == nil && r == nil
 	}
+	if lf, lok := toNumber(l); lok {
+		rf, rok := toNumber(r)
+		return rok && lf == rf
+	}
 	switch lv := l.(type) {
-	case float64:
-		rf, ok := r.(float64)
-		return ok && lv == rf
 	case string:
 		rs, ok := r.(string)
 		return ok && lv == rs

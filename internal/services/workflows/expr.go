@@ -20,10 +20,9 @@ func evaluateExpr(src string, env *env) (any, error) {
 }
 
 func evalString(s string, env *env) (any, error) {
-	trim := strings.TrimSpace(s)
-	if strings.HasPrefix(trim, "${") && strings.HasSuffix(trim, "}") &&
-		strings.Count(trim, "${") == 1 {
-		return evaluateExpr(trim[2:len(trim)-1], env)
+	if strings.HasPrefix(s, "${") && strings.HasSuffix(s, "}") &&
+		strings.Count(s, "${") == 1 {
+		return evaluateExpr(s[2:len(s)-1], env)
 	}
 	if !strings.Contains(s, "${") {
 		return s, nil
@@ -38,8 +37,24 @@ func evalString(s string, env *env) (any, error) {
 		b.WriteString(s[i : i+start])
 		j := i + start + 2
 		depth := 1
+		inString := false
+		quote := byte(0)
 		for j < len(s) && depth > 0 {
-			switch s[j] {
+			c := s[j]
+			if inString {
+				switch c {
+				case '\\':
+					j++
+				case quote:
+					inString = false
+				}
+				j++
+				continue
+			}
+			switch c {
+			case '"', '\'':
+				inString = true
+				quote = c
 			case '{':
 				depth++
 			case '}':
@@ -100,16 +115,6 @@ func (n *binaryNode) eval(env *env) (any, error) {
 			return nil, err
 		}
 		return truthy(r), nil
-	case "in":
-		r, err := n.rhs.eval(env)
-		if err != nil {
-			return nil, err
-		}
-		l, err := n.lhs.eval(env)
-		if err != nil {
-			return nil, err
-		}
-		return containsValue(r, l), nil
 	}
 	l, err := n.lhs.eval(env)
 	if err != nil {
@@ -202,23 +207,18 @@ func orderResult(op string, less bool, equal bool) bool {
 	}
 }
 
-func containsValue(container, v any) bool {
-	switch t := container.(type) {
-	case []any:
-		for _, item := range t {
-			if equals(item, v) {
-				return true
-			}
-		}
-		return false
-	case map[string]any:
-		s, ok := v.(string)
-		if !ok {
-			return false
-		}
-		_, ok = t[s]
-		return ok
-	default:
-		return false
-	}
+// Evaluate parses and evaluates one expression with the given variables.
+// It is a test entry point: the exprprobe command and the tests/go suite
+// reach the engine through it, because tests outside the main module
+// cannot import internal packages. The executions interpreter (#393)
+// calls the unexported internals directly.
+func Evaluate(src string, vars map[string]any) (any, error) {
+	return evaluateExpr(src, &env{vars: vars})
+}
+
+// EvalString interpolates ${...} expressions inside a string with the
+// given variables. It is the second test entry point, for the same
+// reason as Evaluate.
+func EvalString(s string, vars map[string]any) (any, error) {
+	return evalString(s, &env{vars: vars})
 }

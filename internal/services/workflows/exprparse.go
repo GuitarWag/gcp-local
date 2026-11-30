@@ -42,7 +42,7 @@ func (p *exprParser) parseExpr() node { return p.parseBinary(0) }
 var opLevels = [][]string{
 	{"||", kwOr},
 	{"&&", kwAnd},
-	{"==", "!=", "<=", ">=", "<", ">", "in"},
+	{"==", "!=", "<=", ">=", "<", ">"},
 	{"+", "-"},
 	{"*", "/", "%"},
 }
