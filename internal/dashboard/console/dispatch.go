@@ -104,6 +104,11 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageMetadata, true
+	case geminiPageID:
+		if s.opts.Gemini == nil {
+			return nil, false
+		}
+		return s.pageGemini, true
 	}
 	return nil, false
 }
@@ -208,6 +213,11 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiMetadata, true
+	case geminiPageID:
+		if s.opts.Gemini == nil {
+			return nil, false
+		}
+		return s.apiGemini, true
 	}
 	return nil, false
 }
