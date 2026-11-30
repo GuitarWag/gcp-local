@@ -43,9 +43,22 @@ type ServicesConfig struct {
 	CloudRun      CloudRun      `yaml:"cloudrun"`
 	Functions     Functions     `yaml:"functions"`
 	Metadata      Metadata      `yaml:"metadata"`
+	Cloudbuild    Cloudbuild    `yaml:"cloudbuild"`
+	ServiceUsage  ServiceUsage  `yaml:"serviceusage"`
+	Workflows     Workflows     `yaml:"workflows"`
 }
 
 type Metadata struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+type Cloudbuild struct {
+	Enabled        bool    `yaml:"enabled"`
+	QueuedSeconds  float64 `yaml:"queued_seconds"`
+	WorkingSeconds float64 `yaml:"working_seconds"`
+}
+
+type ServiceUsage struct {
 	Enabled bool `yaml:"enabled"`
 }
 
@@ -122,6 +135,10 @@ type Functions struct {
 	Enabled bool `yaml:"enabled"`
 }
 
+type Workflows struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 type Storage struct {
 	Enabled bool     `yaml:"enabled"`
 	Buckets []Bucket `yaml:"buckets"`
@@ -172,6 +189,9 @@ func Default() *Config {
 			CloudRun:      CloudRun{Enabled: true},
 			Functions:     Functions{Enabled: true},
 			Metadata:      Metadata{Enabled: true},
+			Cloudbuild:    Cloudbuild{Enabled: true, QueuedSeconds: 1.0, WorkingSeconds: 1.0},
+			ServiceUsage:  ServiceUsage{Enabled: true},
+			Workflows:     Workflows{Enabled: true},
 		},
 	}
 }

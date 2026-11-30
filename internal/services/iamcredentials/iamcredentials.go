@@ -4,6 +4,7 @@
 package iamcredentials
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -113,4 +114,61 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	httpresp.JSON(w, code, map[string]any{
 		"error": map[string]any{"code": code, "message": msg},
 	})
+}
+
+// consoleError carries the HTTP status the console handler maps into a
+// GCP-style error body via errors.As on interface{ StatusCode() int }.
+type consoleError struct {
+	status int
+	msg    string
+}
+
+func (e *consoleError) Error() string   { return e.msg }
+func (e *consoleError) StatusCode() int { return e.status }
+
+func consoleErr(status int, msg string) error {
+	return &consoleError{status: status, msg: msg}
+}
+
+// ConsoleAccessToken mints an access token through the same sign path as
+// the generateAccessToken REST handler.
+func (s *Service) ConsoleAccessToken(email string) (map[string]any, error) {
+	if email == "" {
+		return nil, consoleErr(http.StatusBadRequest, "email required")
+	}
+	tok, ttl := s.meta.SignAccessToken()
+	expire := time.Now().Add(time.Duration(ttl) * time.Second).UTC().Format(time.RFC3339)
+	return map[string]any{"accessToken": tok, "expireTime": expire}, nil
+}
+
+// ConsoleIDToken mints an ID token through the same sign path as the
+// generateIdToken REST handler and decodes the claims for the console.
+func (s *Service) ConsoleIDToken(email, audience string, includeEmail bool) (map[string]any, error) {
+	if email == "" {
+		return nil, consoleErr(http.StatusBadRequest, "email required")
+	}
+	if audience == "" {
+		return nil, consoleErr(http.StatusBadRequest, "audience required")
+	}
+	signEmail := ""
+	if includeEmail {
+		signEmail = email
+	}
+	jwt, err := s.meta.SignIDToken(audience, email, signEmail)
+	if err != nil {
+		return nil, consoleErr(http.StatusInternalServerError, err.Error())
+	}
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 3 {
+		return nil, consoleErr(http.StatusInternalServerError, "malformed JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, consoleErr(http.StatusInternalServerError, err.Error())
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil, consoleErr(http.StatusInternalServerError, err.Error())
+	}
+	return map[string]any{"token": jwt, "claims": claims}, nil
 }

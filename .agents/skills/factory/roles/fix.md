@@ -21,3 +21,17 @@ worktree is on the PR branch.
 6. Post a PR comment that maps each finding number to its commit, or
    explains why the finding is wrong.
 7. Run `claim.sh advance <issue> stage:fix stage:review`.
+
+## When the work needs a second PR
+
+Some work cannot go in one PR, for example a guardrail change that must
+not mix with code. Do not wait for a PR that has no issue: nothing
+merges it.
+
+1. File a new issue for the second part:
+   `gh issue create --title "..." --body "Part of #<issue>. ..." --label stage:review`.
+2. Open the second PR with `Closes #<new issue>` in its body.
+3. On this issue, post `<!-- factory:blocked-by #<new issue> -->`, add
+   the label `factory:blocked`, and run `claim.sh release <issue> <agent-id>`.
+   Tell the workers that the work stops. The orchestrator closes the team,
+   and it starts a new team when the new issue closes.

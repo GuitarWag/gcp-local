@@ -12,8 +12,6 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 
 	"github.com/GuitarWag/gcp-local/internal/auth"
@@ -24,6 +22,7 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/services/bigquery"
 	"github.com/GuitarWag/gcp-local/internal/services/bigtable"
+	"github.com/GuitarWag/gcp-local/internal/services/cloudbuild"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudrun"
 	"github.com/GuitarWag/gcp-local/internal/services/cloudsql"
 	"github.com/GuitarWag/gcp-local/internal/services/firestore"
@@ -37,9 +36,11 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/services/pubsub"
 	"github.com/GuitarWag/gcp-local/internal/services/scheduler"
 	"github.com/GuitarWag/gcp-local/internal/services/secretmanager"
+	"github.com/GuitarWag/gcp-local/internal/services/serviceusage"
 	"github.com/GuitarWag/gcp-local/internal/services/spanner"
 	"github.com/GuitarWag/gcp-local/internal/services/storage"
 	"github.com/GuitarWag/gcp-local/internal/services/tasks"
+	"github.com/GuitarWag/gcp-local/internal/services/workflows"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
@@ -74,13 +75,14 @@ type Gateway struct {
 	run     *cloudrun.Service
 	funcs   *cloudrun.Service
 	meta    *metadata.Service
+	wf      *workflows.Service
 	iamc    *iamcredentials.Service
+	cb      *cloudbuild.Service
+	svcu    *serviceusage.Service
 	iam     *iam.Store
 	iamSA   *iamadmin.Service
 	grpc    *grpc.Server
 }
-
-type v1Handler func(http.ResponseWriter, *http.Request, []string) bool
 
 func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	store, err := state.Open(cfg)
@@ -239,6 +241,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init cloudrun: %w", err)
 		}
 		g.run = svc
+		g.mux.HandleFunc("/v1/apis/serving.knative.dev/", svc.HandleNamespaced)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Functions.Enabled {
@@ -247,6 +250,19 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 			return nil, fmt.Errorf("init functions: %w", err)
 		}
 		g.funcs = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+	if cfg.Services.ServiceUsage.Enabled {
+		svc := serviceusage.New(store, cfg)
+		g.svcu = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+	if cfg.Services.Workflows.Enabled {
+		svc, err := workflows.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init workflows: %w", err)
+		}
+		g.wf = svc
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Metadata.Enabled {
@@ -264,6 +280,22 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		g.iamc = iam
 		g.health.Set(iam.Name(), health.StatusReady)
+	}
+
+	if cfg.Services.Cloudbuild.Enabled {
+		svc, err := cloudbuild.New(store, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("init cloudbuild: %w", err)
+		}
+		g.cb = svc
+		g.health.Set(svc.Name(), health.StatusReady)
+	}
+
+	// serviceusage and cloudbuild both serve global operations under
+	// /v1/operations/. One mux pattern dispatches to the service that
+	// knows the id; the gateway 404s when neither does.
+	if g.svcu != nil || g.cb != nil {
+		g.mux.HandleFunc("/v1/operations/", g.dispatchGlobalOperations)
 	}
 
 	if cfg.Dashboard {
@@ -328,6 +360,15 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.sp != nil {
 			copts.Spanner = g.sp
 		}
+		if g.iamSA != nil {
+			copts.IAMAdmin = g.iamSA
+		}
+		if g.iamc != nil {
+			copts.IAMCredentials = g.iamc
+		}
+		if g.meta != nil {
+			copts.Metadata = g.meta
+		}
 		cs, err := console.New(store, copts)
 		if err != nil {
 			return nil, fmt.Errorf("init console: %w", err)
@@ -387,9 +428,11 @@ func (g *Gateway) Run(ctx context.Context) error {
 			MinVersion: tls.VersionTLS12,
 		}
 	} else {
-		// h2c — HTTP/2 cleartext over a plain HTTP listener.
-		h2s := &http2.Server{}
-		srv.Handler = h2c.NewHandler(g.handler(), h2s)
+		// Unencrypted HTTP/2 over a plain HTTP listener.
+		srv.Handler = g.handler()
+		srv.Protocols = new(http.Protocols)
+		srv.Protocols.SetHTTP1(true)
+		srv.Protocols.SetUnencryptedHTTP2(true)
 	}
 
 	errCh := make(chan error, 1)
@@ -433,6 +476,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 		}
 		if g.funcs != nil {
 			g.funcs.Stop()
+		}
+		if g.cb != nil {
+			g.cb.Stop()
 		}
 		stopGRPC(g.grpc, 3*time.Second)
 		return errors.Join(srv.Shutdown(shutdownCtx), g.store.Close())

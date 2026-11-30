@@ -5,65 +5,17 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/GuitarWag/gcp-local/internal/httpresp"
 	"github.com/GuitarWag/gcp-local/internal/iam"
-	"github.com/GuitarWag/gcp-local/internal/services/iamadmin"
 )
 
-// pathProjects is the first segment of every /vN/projects/... path.
-const pathProjects = "projects"
+const projectsSegment = "projects"
 
-func (g *Gateway) dispatchV3(w http.ResponseWriter, r *http.Request) {
-	parts := splitPath(r.URL.Path, "/v3/")
-	if len(parts) < 3 || parts[0] != pathProjects {
-		http.NotFound(w, r)
-		return
-	}
-	if g.mon != nil && g.mon.HandleV3(w, r, parts) {
-		return
-	}
-	http.NotFound(w, r)
-}
-
-func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	for _, ns := range []string{
-		"storage/buckets",
-		"pubsub/topics",
-		"pubsub/subscriptions",
-		"secretmanager/secrets",
-		"secretmanager/versions",
-		"tasks/queues",
-		"tasks/tasks",
-		"scheduler/jobs",
-		"kms/keyrings",
-		"kms/cryptokeys",
-		"bigtable/tables",
-		"bigtable/rows",
-		iam.Namespace,
-		iamadmin.NamespaceAccounts,
-		iamadmin.NamespaceKeys,
-	} {
-		all, err := g.store.List(ns, "")
-		if err != nil {
-			http.Error(w, fmt.Sprintf("list %s: %v", ns, err), http.StatusInternalServerError)
-			return
-		}
-		for k := range all {
-			if err := g.store.Delete(ns, k); err != nil {
-				http.Error(w, fmt.Sprintf("delete %s/%s: %v", ns, k, err), http.StatusInternalServerError)
-				return
-			}
-		}
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
+type v1Handler func(http.ResponseWriter, *http.Request, []string) bool
 
 func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path, "/v1/")
-	if len(parts) < 3 || parts[0] != pathProjects {
+	if len(parts) < 3 || parts[0] != projectsSegment {
 		http.NotFound(w, r)
 		return
 	}
@@ -87,11 +39,23 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	if g.sched != nil {
 		handlers = append(handlers, g.sched.HandleV1)
 	}
+	if g.wf != nil {
+		handlers = append(handlers, g.wf.HandleV1)
+	}
 	if g.kms != nil {
 		handlers = append(handlers, g.kms.HandleV1)
 	}
 	if g.iamc != nil {
 		handlers = append(handlers, g.iamc.HandleV1)
+	}
+	if g.cb != nil {
+		handlers = append(handlers, g.cb.HandleV1)
+	}
+	if g.svcu != nil {
+		handlers = append(handlers, g.svcu.HandleV1)
+	}
+	if g.run != nil {
+		handlers = append(handlers, g.run.HandleV1)
 	}
 	for _, h := range handlers {
 		if h(w, r, parts) {
@@ -103,7 +67,7 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) dispatchV2(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path, "/v2/")
-	if len(parts) < 3 || parts[0] != pathProjects {
+	if len(parts) < 3 || parts[0] != projectsSegment {
 		http.NotFound(w, r)
 		return
 	}
@@ -120,6 +84,32 @@ func (g *Gateway) dispatchV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+func (g *Gateway) dispatchV3(w http.ResponseWriter, r *http.Request) {
+	parts := splitPath(r.URL.Path, "/v3/")
+	if len(parts) < 3 || parts[0] != projectsSegment {
+		http.NotFound(w, r)
+		return
+	}
+	if g.mon != nil && g.mon.HandleV3(w, r, parts) {
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// dispatchGlobalOperations chains the global /v1/operations/ handlers.
+// The first service that knows the id answers; the gateway writes the
+// final 404 when none does.
+func (g *Gateway) dispatchGlobalOperations(w http.ResponseWriter, r *http.Request) {
+	if g.svcu != nil && g.svcu.HandleOperation(w, r) {
+		return
+	}
+	if g.cb != nil && g.cb.HandleOperation(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/v1/operations/")
+	httpresp.Err(w, http.StatusNotFound, fmt.Sprintf("Operation operations/%s not found.", id))
 }
 
 // handleIAMVerb routes ":getIamPolicy", ":setIamPolicy",

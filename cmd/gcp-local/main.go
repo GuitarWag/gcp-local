@@ -86,7 +86,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `gcp-local — local GCP emulator
 
 Usage:
-  gcp-local start [--port=N] [--config=FILE] [--no-daemon] [--tls]
+  gcp-local start [--port=N] [--config=FILE] [--no-daemon] [--tls] [--exit-with-parent]
   gcp-local env
   gcp-local gcloud-setup [--port=N] [--project=ID] [--config=NAME] [--tls]
   gcp-local gcloud-teardown [--config=NAME] [--delete]
@@ -99,6 +99,9 @@ Usage:
 Flags:
   --tls        serve HTTPS using a self-signed cert under ~/.gcp-local/tls/.
                First use generates the cert; reuses it on subsequent runs.
+  --exit-with-parent
+               with --no-daemon, stop when the process that started
+               gcp-local exits. Test harnesses use it.
 `)
 }
 
@@ -108,6 +111,7 @@ func runStart(args []string) error {
 	cfgPath := fs.String("config", "", "config file path")
 	noDaemon := fs.Bool("no-daemon", false, "run in foreground")
 	useTLS := fs.Bool("tls", false, "serve HTTPS using a self-signed cert under ~/.gcp-local/tls/")
+	exitWithParent := fs.Bool("exit-with-parent", false, "with --no-daemon, stop when the parent process exits")
 	daemonChild := fs.Bool("__daemon-child", false, "internal: running as daemon child")
 	_ = daemonChild
 	if err := fs.Parse(args); err != nil {
@@ -180,6 +184,9 @@ func runStart(args []string) error {
 		flushCoverage()
 		cancel()
 	}()
+	if *exitWithParent && *noDaemon {
+		go watchParent(ctx, cancel)
+	}
 
 	scheme := schemeHTTP
 	if cfg.TLS.Enabled {
