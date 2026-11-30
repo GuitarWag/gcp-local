@@ -3,6 +3,7 @@ package pubsub
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,42 @@ func snapStatus(err error) error {
 	default:
 		return status.Error(codes.Internal, err.Error())
 	}
+}
+
+// grpcPage applies the REST paging rules to an already-sorted slice: unset
+// pageSize means 50; a negative or >1000 pageSize, an invalid or negative
+// token, or a token past the end is INVALID_ARGUMENT; a token exactly at the
+// end yields an empty page with no token; otherwise the next page token is
+// the integer offset of the next page.
+func grpcPage[T any](items []T, pageSize int32, token string) ([]T, string, error) {
+	if pageSize < 0 || pageSize > 1000 {
+		return nil, "", status.Error(codes.InvalidArgument, "invalid pageSize")
+	}
+	size := 50
+	if pageSize > 0 {
+		size = int(pageSize)
+	}
+	offset := 0
+	if token != "" {
+		n, err := strconv.Atoi(token)
+		if err != nil || n < 0 {
+			return nil, "", status.Error(codes.InvalidArgument, "invalid pageToken")
+		}
+		offset = n
+	}
+	if offset > len(items) {
+		return nil, "", status.Error(codes.InvalidArgument, "invalid pageToken")
+	}
+	page := make([]T, 0, len(items))
+	next := ""
+	if offset < len(items) {
+		end := min(offset+size, len(items))
+		page = items[offset:end]
+		if end < len(items) {
+			next = strconv.Itoa(end)
+		}
+	}
+	return page, next, nil
 }
 
 // durationString renders a proto duration as the google.duration form the

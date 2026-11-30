@@ -142,17 +142,22 @@ func (s *Service) handleSnapshots(w http.ResponseWriter, r *http.Request, projec
 		s.writeErr(w, http.StatusNotFound, "unknown action: "+action)
 		return
 	}
+	// The bare collection route is GET-only; per-snapshot routes carry the ID.
+	if name == "" {
+		if r.Method != http.MethodGet {
+			s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.snapshotList(w, r, project)
+		return
+	}
 	// REST paths carry the bare snapshot ID; the store keys on the full
 	// resource name so REST and gRPC see the same snapshots.
 	full := fmt.Sprintf("projects/%s/snapshots/%s", project, name)
 	switch r.Method {
 	case http.MethodPut:
-		s.snapshotCreate(w, r, full, name)
+		s.snapshotCreate(w, r, full)
 	case http.MethodGet:
-		if name == "" {
-			s.snapshotList(w, r)
-			return
-		}
 		s.snapshotGet(w, r, full)
 	case http.MethodDelete:
 		s.snapshotDelete(w, r, full)
@@ -163,23 +168,16 @@ func (s *Service) handleSnapshots(w http.ResponseWriter, r *http.Request, projec
 	}
 }
 
-func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, full, bare string) {
+func (s *Service) snapshotCreate(w http.ResponseWriter, r *http.Request, full string) {
 	var body struct {
-		Snapshot struct {
-			Name         string            `json:"name"`
-			Subscription string            `json:"subscription"`
-			Labels       map[string]string `json:"labels"`
-		} `json:"snapshot"`
+		Subscription string            `json:"subscription"`
+		Labels       map[string]string `json:"labels"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if body.Snapshot.Name != "" && body.Snapshot.Name != bare && body.Snapshot.Name != full {
-		s.writeErr(w, http.StatusBadRequest, "snapshot name mismatch")
-		return
-	}
-	snap, err := s.createSnapshot(full, body.Snapshot.Subscription, body.Snapshot.Labels)
+	snap, err := s.createSnapshot(full, body.Subscription, body.Labels)
 	if err != nil {
 		s.writeSnapshotErr(w, err)
 		return
@@ -196,42 +194,50 @@ func (s *Service) snapshotGet(w http.ResponseWriter, _ *http.Request, name strin
 	s.writeJSON(w, http.StatusOK, snapshotJSON(snap))
 }
 
-func (s *Service) snapshotList(w http.ResponseWriter, r *http.Request) {
-	pageSize := 0
-	if ps := r.URL.Query().Get("pageSize"); ps != "" {
-		if n, err := strconv.Atoi(ps); err == nil && n > 0 {
+func (s *Service) snapshotList(w http.ResponseWriter, r *http.Request, project string) {
+	pageSize := 50
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 1000 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageSize: %q.", v))
+			return
+		}
+		if n > 0 {
 			pageSize = n
 		}
 	}
-	start := 0
-	if pt := r.URL.Query().Get("pageToken"); pt != "" {
-		if n, err := strconv.Atoi(pt); err == nil {
-			start = n
+	offset := 0
+	if v := r.URL.Query().Get("pageToken"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", v))
+			return
 		}
+		offset = n
 	}
-	snaps, err := s.listSnapshots("")
+	snaps, err := s.listSnapshots("projects/" + project + "/snapshots/")
 	if err != nil {
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	end := len(snaps)
-	if pageSize > 0 && start+pageSize < end {
-		end = start + pageSize
+	if offset > len(snaps) {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", r.URL.Query().Get("pageToken")))
+		return
 	}
-	page := snaps
-	if start > 0 || end < len(snaps) {
-		if start > len(snaps) {
-			start = len(snaps)
+	page := []map[string]any{}
+	next := ""
+	if offset < len(snaps) {
+		end := min(offset+pageSize, len(snaps))
+		for _, snap := range snaps[offset:end] {
+			page = append(page, snapshotJSON(snap))
 		}
-		page = snaps[start:end]
+		if end < len(snaps) {
+			next = strconv.Itoa(end)
+		}
 	}
-	list := make([]map[string]any, 0, len(page))
-	for _, snap := range page {
-		list = append(list, snapshotJSON(snap))
-	}
-	resp := map[string]any{fieldSnapshots: list}
-	if end < len(snaps) {
-		resp["nextPageToken"] = strconv.Itoa(end)
+	resp := map[string]any{fieldSnapshots: page}
+	if next != "" {
+		resp["nextPageToken"] = next
 	}
 	s.writeJSON(w, http.StatusOK, resp)
 }

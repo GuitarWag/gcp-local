@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -814,9 +815,8 @@ func TestPubSubRESTSnapshotsPagingAndCrossSurface(t *testing.T) {
 	// Create two snapshots via REST, one via gRPC.
 	for _, id := range []string{"gosnaprest-b", "gosnaprest-a"} {
 		resp, body := doJSON(t, http.MethodPut, base+"/snapshots/"+id, map[string]any{
-			"snapshot": map[string]any{
-				"subscription": "projects/" + project + "/subscriptions/gosnaprest-s",
-			},
+			"subscription": "projects/" + project + "/subscriptions/gosnaprest-s",
+			"labels":       map[string]string{"src": "rest"},
 		})
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("REST create %s: %d %s", id, resp.StatusCode, body)
@@ -944,6 +944,132 @@ func TestPubSubRESTSnapshotsPagingAndCrossSurface(t *testing.T) {
 	}
 }
 
+func TestPubSubRESTSnapshotsCollectionErrors(t *testing.T) {
+	em := testutil.Start(t)
+	base := em.URL("/v1/projects/" + project)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	client := newPubSubClient(t, em)
+
+	// Each project gets a topic and a subscription to hang snapshots on.
+	topic, err := client.CreateTopic(ctx, "gosnapcoll-t")
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	if _, err := client.CreateSubscription(ctx, "gosnapcoll-s", pubsub.SubscriptionConfig{Topic: topic}); err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+	for _, id := range []string{"gosnapcoll-b", "gosnapcoll-a"} {
+		resp, body := doJSON(t, http.MethodPut, base+"/snapshots/"+id, map[string]any{
+			"subscription": "projects/" + project + "/subscriptions/gosnapcoll-s",
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("REST create %s: %d %s", id, resp.StatusCode, body)
+		}
+	}
+
+	// PUT on the bare collection route: 405.
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		resp, _ := doJSON(t, method, base+"/snapshots", map[string]any{
+			"subscription": "projects/" + project + "/subscriptions/gosnapcoll-s",
+		})
+		if resp.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("%s on bare collection = %d, want 405", method, resp.StatusCode)
+		}
+	}
+
+	// Invalid pageToken: 400.
+	resp, body := doJSON(t, http.MethodGet, base+"/snapshots?pageToken=abc", nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("pageToken=abc = %d, want 400 (%s)", resp.StatusCode, body)
+	}
+
+	// pageToken equal to the snapshot count: 200 empty list, no token.
+	resp, body = doJSON(t, http.MethodGet, base+"/snapshots?pageToken=2", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pageToken=2 = %d %s, want 200", resp.StatusCode, body)
+	}
+	var empty struct {
+		Snapshots []struct {
+			Name string `json:"name"`
+		} `json:"snapshots"`
+		NextPageToken string `json:"nextPageToken"`
+	}
+	if err := json.Unmarshal(body, &empty); err != nil {
+		t.Fatalf("decode empty page: %v", err)
+	}
+	if len(empty.Snapshots) != 0 {
+		t.Errorf("pageToken=2 returned %d snapshots, want 0", len(empty.Snapshots))
+	}
+	if empty.NextPageToken != "" {
+		t.Errorf("nextPageToken = %q, want absent", empty.NextPageToken)
+	}
+
+	// pageToken beyond the count: 400.
+	resp, _ = doJSON(t, http.MethodGet, base+"/snapshots?pageToken=3", nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("pageToken=3 = %d, want 400", resp.StatusCode)
+	}
+
+	// Two projects: each list returns only its own snapshots.
+	other := "other-project"
+	otherBase := em.URL("/v1/projects/" + other)
+	resp, body = doJSON(t, http.MethodPut, otherBase+"/topics/gosnapcoll-other-t", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("other topic: %d %s", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodPut, otherBase+"/subscriptions/gosnapcoll-other-s", map[string]any{
+		"topic": "projects/" + other + "/topics/gosnapcoll-other-t",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("other sub: %d %s", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodPut, otherBase+"/snapshots/gosnapcoll-other-snap", map[string]any{
+		"subscription": "projects/" + other + "/subscriptions/gosnapcoll-other-s",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("other snapshot: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, base+"/snapshots", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local list: %d %s", resp.StatusCode, body)
+	}
+	var local struct {
+		Snapshots []struct {
+			Name string `json:"name"`
+		} `json:"snapshots"`
+	}
+	if err := json.Unmarshal(body, &local); err != nil {
+		t.Fatalf("decode local list: %v", err)
+	}
+	for _, s := range local.Snapshots {
+		if strings.HasPrefix(s.Name, "projects/"+other+"/") {
+			t.Errorf("local list leaked %q", s.Name)
+		}
+	}
+	if len(local.Snapshots) != 2 {
+		t.Errorf("local list = %d snapshots, want 2", len(local.Snapshots))
+	}
+
+	resp, body = doJSON(t, http.MethodGet, otherBase+"/snapshots", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("other list: %d %s", resp.StatusCode, body)
+	}
+	var otherList struct {
+		Snapshots []struct {
+			Name string `json:"name"`
+		} `json:"snapshots"`
+	}
+	if err := json.Unmarshal(body, &otherList); err != nil {
+		t.Fatalf("decode other list: %v", err)
+	}
+	if len(otherList.Snapshots) != 1 || otherList.Snapshots[0].Name != "projects/"+other+"/snapshots/gosnapcoll-other-snap" {
+		t.Errorf("other list = %v, want only gosnapcoll-other-snap", otherList.Snapshots)
+	}
+}
+
 func mustGRPCConn(t *testing.T, em *testutil.Emulator) *grpc.ClientConn {
 	t.Helper()
 	conn, err := grpc.NewClient(em.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -952,4 +1078,177 @@ func mustGRPCConn(t *testing.T, em *testutil.Emulator) *grpc.ClientConn {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn
+}
+
+func TestPubSubGRPCListPaging(t *testing.T) {
+	em := testutil.Start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn := mustGRPCConn(t, em)
+	pubc := pb.NewPublisherClient(conn)
+	subc := pb.NewSubscriberClient(conn)
+
+	for _, name := range []string{"gp-t0", "gp-t1", "gp-t2"} {
+		if _, err := pubc.CreateTopic(ctx, &pb.Topic{Name: "projects/" + project + "/topics/" + name}); err != nil {
+			t.Fatalf("create topic %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"gp-s0", "gp-s1", "gp-s2"} {
+		if _, err := subc.CreateSubscription(ctx, &pb.Subscription{
+			Name:  "projects/" + project + "/subscriptions/" + name,
+			Topic: "projects/" + project + "/topics/gp-t0",
+		}); err != nil {
+			t.Fatalf("create sub %s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"gp-n0", "gp-n1"} {
+		if _, err := subc.CreateSnapshot(ctx, &pb.CreateSnapshotRequest{
+			Name:         "projects/" + project + "/snapshots/" + name,
+			Subscription: "projects/" + project + "/subscriptions/gp-s0",
+		}); err != nil {
+			t.Fatalf("create snapshot %s: %v", name, err)
+		}
+	}
+
+	t.Run("topic subscriptions", func(t *testing.T) {
+		resp, err := pubc.ListTopicSubscriptions(ctx, &pb.ListTopicSubscriptionsRequest{
+			Topic:    "projects/" + project + "/topics/gp-t0",
+			PageSize: 2,
+		})
+		if err != nil {
+			t.Fatalf("list page 1: %v", err)
+		}
+		if len(resp.Subscriptions) != 2 || resp.NextPageToken != "2" {
+			t.Fatalf("page 1 = %d entries, token %q; want 2 entries, token \"2\"", len(resp.Subscriptions), resp.NextPageToken)
+		}
+		resp, err = pubc.ListTopicSubscriptions(ctx, &pb.ListTopicSubscriptionsRequest{
+			Topic:     "projects/" + project + "/topics/gp-t0",
+			PageToken: resp.NextPageToken,
+		})
+		if err != nil {
+			t.Fatalf("list page 2: %v", err)
+		}
+		if len(resp.Subscriptions) != 1 || resp.NextPageToken != "" {
+			t.Fatalf("page 2 = %d entries, token %q; want 1 entry, no token", len(resp.Subscriptions), resp.NextPageToken)
+		}
+		resp, err = pubc.ListTopicSubscriptions(ctx, &pb.ListTopicSubscriptionsRequest{
+			Topic:     "projects/" + project + "/topics/gp-t0",
+			PageToken: "3",
+		})
+		if err != nil {
+			t.Fatalf("list at end: %v", err)
+		}
+		if len(resp.Subscriptions) != 0 || resp.NextPageToken != "" {
+			t.Fatalf("at end = %d entries, token %q; want empty page, no token", len(resp.Subscriptions), resp.NextPageToken)
+		}
+	})
+
+	t.Run("topic snapshots", func(t *testing.T) {
+		resp, err := pubc.ListTopicSnapshots(ctx, &pb.ListTopicSnapshotsRequest{
+			Topic:    "projects/" + project + "/topics/gp-t0",
+			PageSize: 1,
+		})
+		if err != nil {
+			t.Fatalf("list page 1: %v", err)
+		}
+		if len(resp.Snapshots) != 1 || resp.NextPageToken != "1" {
+			t.Fatalf("page 1 = %d entries, token %q; want 1 entry, token \"1\"", len(resp.Snapshots), resp.NextPageToken)
+		}
+	})
+
+	t.Run("project subscriptions and snapshots", func(t *testing.T) {
+		subs, err := subc.ListSubscriptions(ctx, &pb.ListSubscriptionsRequest{
+			Project:  "projects/" + project,
+			PageSize: 2,
+		})
+		if err != nil {
+			t.Fatalf("list subs page 1: %v", err)
+		}
+		if len(subs.Subscriptions) != 2 || subs.NextPageToken != "2" {
+			t.Fatalf("subs page 1 = %d entries, token %q; want 2 entries, token \"2\"", len(subs.Subscriptions), subs.NextPageToken)
+		}
+		snaps, err := subc.ListSnapshots(ctx, &pb.ListSnapshotsRequest{
+			Project:  "projects/" + project,
+			PageSize: 1,
+		})
+		if err != nil {
+			t.Fatalf("list snapshots page 1: %v", err)
+		}
+		if len(snaps.Snapshots) != 1 || snaps.NextPageToken != "1" {
+			t.Fatalf("snapshots page 1 = %d entries, token %q; want 1 entry, token \"1\"", len(snaps.Snapshots), snaps.NextPageToken)
+		}
+	})
+
+	t.Run("invalid arguments", func(t *testing.T) {
+		cases := []struct {
+			name string
+			req  *pb.ListTopicSubscriptionsRequest
+		}{
+			{"pageSize over cap", &pb.ListTopicSubscriptionsRequest{Topic: "projects/" + project + "/topics/gp-t0", PageSize: 1001}},
+			{"pageSize negative", &pb.ListTopicSubscriptionsRequest{Topic: "projects/" + project + "/topics/gp-t0", PageSize: -1}},
+			{"pageToken not a number", &pb.ListTopicSubscriptionsRequest{Topic: "projects/" + project + "/topics/gp-t0", PageToken: "abc"}},
+			{"pageToken past end", &pb.ListTopicSubscriptionsRequest{Topic: "projects/" + project + "/topics/gp-t0", PageToken: "4"}},
+		}
+		for _, tc := range cases {
+			if _, err := pubc.ListTopicSubscriptions(ctx, tc.req); status.Code(err) != codes.InvalidArgument {
+				t.Errorf("%s: code = %v, want InvalidArgument", tc.name, status.Code(err))
+			}
+		}
+	})
+}
+
+func TestPubSubGRPCModifyPushConfigValidation(t *testing.T) {
+	em := testutil.Start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn := mustGRPCConn(t, em)
+	pubc := pb.NewPublisherClient(conn)
+	subc := pb.NewSubscriberClient(conn)
+
+	topic := "projects/" + project + "/topics/mpc-t"
+	sub := "projects/" + project + "/subscriptions/mpc-s"
+	if _, err := pubc.CreateTopic(ctx, &pb.Topic{Name: topic}); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	if _, err := subc.CreateSubscription(ctx, &pb.Subscription{Name: sub, Topic: topic}); err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+
+	// An empty pushConfig drives the subscription to pull.
+	if _, err := subc.ModifyPushConfig(ctx, &pb.ModifyPushConfigRequest{
+		Subscription: sub,
+		PushConfig:   &pb.PushConfig{},
+	}); err != nil {
+		t.Fatalf("empty pushConfig: %v", err)
+	}
+	got, err := subc.GetSubscription(ctx, &pb.GetSubscriptionRequest{Subscription: sub})
+	if err != nil {
+		t.Fatalf("get sub: %v", err)
+	}
+	if got.GetPushConfig() != nil && got.GetPushConfig().GetPushEndpoint() != "" {
+		t.Errorf("pushConfig = %v, want cleared", got.GetPushConfig())
+	}
+
+	// A pushConfig with fields but no endpoint is INVALID_ARGUMENT.
+	if _, err := subc.ModifyPushConfig(ctx, &pb.ModifyPushConfigRequest{
+		Subscription: sub,
+		PushConfig:   &pb.PushConfig{Attributes: map[string]string{"k": "v"}},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("attributes without endpoint: code = %v, want InvalidArgument", status.Code(err))
+	}
+
+	// A set endpoint replaces the push config.
+	if _, err := subc.ModifyPushConfig(ctx, &pb.ModifyPushConfigRequest{
+		Subscription: sub,
+		PushConfig:   &pb.PushConfig{PushEndpoint: "https://example.com/hook"},
+	}); err != nil {
+		t.Fatalf("endpoint pushConfig: %v", err)
+	}
+	got, err = subc.GetSubscription(ctx, &pb.GetSubscriptionRequest{Subscription: sub})
+	if err != nil {
+		t.Fatalf("get sub: %v", err)
+	}
+	if got.GetPushConfig().GetPushEndpoint() != "https://example.com/hook" {
+		t.Errorf("pushEndpoint = %q, want https://example.com/hook", got.GetPushConfig().GetPushEndpoint())
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -110,7 +111,15 @@ func (p *publisherServer) ListTopicSubscriptions(_ context.Context, req *pb.List
 	if err != nil {
 		return nil, snapStatus(err)
 	}
-	return &pb.ListTopicSubscriptionsResponse{Subscriptions: names}, nil
+	page, next, err := grpcPage(names, req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	out := &pb.ListTopicSubscriptionsResponse{Subscriptions: page}
+	if next != "" {
+		out.NextPageToken = next
+	}
+	return out, nil
 }
 
 func (p *publisherServer) ListTopicSnapshots(_ context.Context, req *pb.ListTopicSnapshotsRequest) (*pb.ListTopicSnapshotsResponse, error) {
@@ -118,7 +127,15 @@ func (p *publisherServer) ListTopicSnapshots(_ context.Context, req *pb.ListTopi
 	if err != nil {
 		return nil, snapStatus(err)
 	}
-	return &pb.ListTopicSnapshotsResponse{Snapshots: names}, nil
+	page, next, err := grpcPage(names, req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	out := &pb.ListTopicSnapshotsResponse{Snapshots: page}
+	if next != "" {
+		out.NextPageToken = next
+	}
+	return out, nil
 }
 
 func (p *publisherServer) DetachSubscription(_ context.Context, req *pb.DetachSubscriptionRequest) (*pb.DetachSubscriptionResponse, error) {
@@ -208,9 +225,16 @@ func (s *subscriberServer) ListSubscriptions(_ context.Context, req *pb.ListSubs
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	page, next, err := grpcPage(subs, req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
 	out := &pb.ListSubscriptionsResponse{}
-	for _, sub := range subs {
+	for _, sub := range page {
 		out.Subscriptions = append(out.Subscriptions, subscriptionPB(sub))
+	}
+	if next != "" {
+		out.NextPageToken = next
 	}
 	return out, nil
 }
@@ -218,6 +242,9 @@ func (s *subscriberServer) ListSubscriptions(_ context.Context, req *pb.ListSubs
 func (s *subscriberServer) ModifyPushConfig(_ context.Context, req *pb.ModifyPushConfigRequest) (*emptypb.Empty, error) {
 	var push *pushConfig
 	if pc := req.GetPushConfig(); pc != nil {
+		if pc.GetPushEndpoint() == "" && !proto.Equal(pc, new(pb.PushConfig)) {
+			return nil, status.Error(codes.InvalidArgument, "push_config requires a push_endpoint")
+		}
 		push = &pushConfig{PushEndpoint: pc.GetPushEndpoint()}
 	}
 	if err := s.svc.modifyPushConfig(req.GetSubscription(), push); err != nil {
@@ -284,9 +311,16 @@ func (s *subscriberServer) ListSnapshots(_ context.Context, req *pb.ListSnapshot
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	page, next, err := grpcPage(snaps, req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
 	out := &pb.ListSnapshotsResponse{}
-	for _, snap := range snaps {
+	for _, snap := range page {
 		out.Snapshots = append(out.Snapshots, snapshotPB(snap))
+	}
+	if next != "" {
+		out.NextPageToken = next
 	}
 	return out, nil
 }

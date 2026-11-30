@@ -47,9 +47,6 @@ func (s *Service) modifyPushConfig(name string, push *pushConfig) error {
 		return ErrSubMissing
 	}
 	clears := push == nil || push.PushEndpoint == ""
-	if !clears && push.PushEndpoint == "" {
-		return ErrInvalidMask
-	}
 	if clears {
 		sub.PushConfig = nil
 	} else {
