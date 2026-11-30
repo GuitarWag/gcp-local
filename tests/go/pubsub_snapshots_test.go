@@ -715,6 +715,87 @@ func TestPubSubRESTListsPaging(t *testing.T) {
 	}
 }
 
+func TestPubSubRESTSubscriptionsPaging(t *testing.T) {
+	em := testutil.Start(t)
+	base := em.URL("/v1/projects/" + project)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	client := newPubSubClient(t, em)
+	topic, err := client.CreateTopic(ctx, "pag-t")
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	for _, name := range []string{"pag-s0", "pag-s1", "pag-s2"} {
+		if _, err := client.CreateSubscription(ctx, name, pubsub.SubscriptionConfig{Topic: topic}); err != nil {
+			t.Fatalf("create sub %s: %v", name, err)
+		}
+	}
+
+	type subsPage struct {
+		Subscriptions []struct {
+			Name string `json:"name"`
+		} `json:"subscriptions"`
+		NextPageToken string `json:"nextPageToken"`
+	}
+
+	resp, body := doJSON(t, http.MethodGet, base+"/subscriptions?pageSize=2", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subscriptions page 1: %d %s", resp.StatusCode, body)
+	}
+	var p1 subsPage
+	if err := json.Unmarshal(body, &p1); err != nil {
+		t.Fatalf("decode subscriptions page 1: %v", err)
+	}
+	if len(p1.Subscriptions) != 2 {
+		t.Fatalf("page 1 = %d entries, want 2", len(p1.Subscriptions))
+	}
+	if p1.Subscriptions[0].Name != "projects/"+project+"/subscriptions/pag-s0" {
+		t.Errorf("page 1 entry 0 = %q, want pag-s0", p1.Subscriptions[0].Name)
+	}
+	if p1.NextPageToken != "2" {
+		t.Errorf("nextPageToken = %q, want \"2\"", p1.NextPageToken)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, base+"/subscriptions?pageToken=2", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subscriptions page 2: %d %s", resp.StatusCode, body)
+	}
+	var p2 subsPage
+	if err := json.Unmarshal(body, &p2); err != nil {
+		t.Fatalf("decode subscriptions page 2: %v", err)
+	}
+	if len(p2.Subscriptions) != 1 {
+		t.Fatalf("page 2 = %d entries, want 1", len(p2.Subscriptions))
+	}
+	if p2.Subscriptions[0].Name != "projects/"+project+"/subscriptions/pag-s2" {
+		t.Errorf("page 2 entry = %q, want pag-s2", p2.Subscriptions[0].Name)
+	}
+	if p2.NextPageToken != "" {
+		t.Errorf("nextPageToken = %q, want absent", p2.NextPageToken)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, base+"/subscriptions?pageToken=3", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subscriptions after end: %d %s", resp.StatusCode, body)
+	}
+	var p3 subsPage
+	if err := json.Unmarshal(body, &p3); err != nil {
+		t.Fatalf("decode subscriptions after end: %v", err)
+	}
+	if len(p3.Subscriptions) != 0 {
+		t.Errorf("subscriptions after end = %d entries, want 0", len(p3.Subscriptions))
+	}
+	if p3.NextPageToken != "" {
+		t.Errorf("nextPageToken = %q, want absent", p3.NextPageToken)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, base+"/subscriptions?pageToken=4", nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("subscriptions pageToken=4 = %d, want 400: %s", resp.StatusCode, body)
+	}
+}
+
 func TestPubSubRESTSnapshotsPagingAndCrossSurface(t *testing.T) {
 	em := testutil.Start(t)
 	base := em.URL("/v1/projects/" + project)

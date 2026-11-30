@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -219,13 +220,43 @@ func subscriptionJSON(sub subscriptionResource) map[string]any {
 	if len(sub.Labels) > 0 {
 		out[fieldLabels] = sub.Labels
 	}
+	if sub.MessageRetentionDuration != "" {
+		out["messageRetentionDuration"] = sub.MessageRetentionDuration
+	}
 	return out
 }
 
+type subscriptionsListResponse struct {
+	Subscriptions []map[string]any `json:"subscriptions"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+}
+
+// handleSubscriptionsList serves GET /v1/projects/{project}/subscriptions.
+// Tokens are integer offsets, matching the topics list handler.
 func (s *Service) handleSubscriptionsList(w http.ResponseWriter, r *http.Request, project string) {
 	if r.Method != http.MethodGet {
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
+	}
+	pageSize := 50
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 1000 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageSize: %q.", v))
+			return
+		}
+		if n > 0 {
+			pageSize = n
+		}
+	}
+	offset := 0
+	if v := r.URL.Query().Get("pageToken"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", v))
+			return
+		}
+		offset = n
 	}
 	prefix := fmt.Sprintf("projects/%s/subscriptions/", project)
 	subs, err := s.listSubscriptionResources(prefix)
@@ -233,11 +264,22 @@ func (s *Service) handleSubscriptionsList(w http.ResponseWriter, r *http.Request
 		s.writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	list := make([]map[string]any, 0, len(subs))
-	for _, sub := range subs {
-		list = append(list, subscriptionJSON(sub))
+	if offset > len(subs) {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", r.URL.Query().Get("pageToken")))
+		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{fieldSubscriptions: list})
+	page := []map[string]any{}
+	next := ""
+	if offset < len(subs) {
+		end := min(offset+pageSize, len(subs))
+		for _, sub := range subs[offset:end] {
+			page = append(page, subscriptionJSON(sub))
+		}
+		if end < len(subs) {
+			next = strconv.Itoa(end)
+		}
+	}
+	s.writeJSON(w, http.StatusOK, subscriptionsListResponse{Subscriptions: page, NextPageToken: next})
 }
 
 func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, name, action string) {
