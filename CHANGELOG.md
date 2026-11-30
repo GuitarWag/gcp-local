@@ -8,6 +8,19 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-30
+
+### Added
+
+- **KMS crypto key versions.** The kms service serves the CryptoKeyVersion
+  surface: create, list, get, patch (state only), destroy and restore, plus
+  asymmetricSign, asymmetricDecrypt and getPublicKey on versions. EC
+  (P-256/P-384), RSA (PKCS1 sign, OAEP decrypt) and Ed25519 versions carry
+  real key material generated with the Go standard library, so signatures
+  verify and decryption round-trips with the real client libraries. Requests
+  accept enum fields as names or proto numbers, and crc32c integrity fields
+  use decimal int64 strings, matching the real API. Closes #224.
+
 ## [0.26.3] - 2026-11-30
 
 ### Fixed
@@ -1066,7 +1079,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.3...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
 [0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
 [0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
 [0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
