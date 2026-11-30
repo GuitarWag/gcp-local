@@ -56,6 +56,7 @@ type Options struct {
 	Spanner        ConsoleSpanner
 	IAMAdmin       ConsoleIAMAdmin
 	IAMCredentials ConsoleIAMCredentials
+	Metadata       ConsoleMetadata
 }
 
 // Small per-page interfaces. Services implement just what the console
@@ -176,6 +177,15 @@ type ConsoleIAMCredentials interface {
 	ConsoleIDToken(email, audience string, includeEmail bool) (map[string]any, error)
 }
 
+// ConsoleMetadata is the contract for the metadata page: project
+// identity, service-account tokens, and the JWT signing key set.
+type ConsoleMetadata interface {
+	ConsoleStatus() map[string]any
+	ConsoleAccessToken() map[string]any
+	ConsoleIDToken(audience, sub, email string) (string, map[string]any, error)
+	ConsoleJWKS() map[string]any
+}
+
 // Service is the console HTTP handler.
 type Service struct {
 	store   state.Store
@@ -229,6 +239,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: spannerPageID, HealthName: spannerPageID, Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
 		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: "token", Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
+		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
 	}
 	return s, nil
 }

@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/GuitarWag/gcp-local/internal/httpresp"
 	"github.com/GuitarWag/gcp-local/internal/iam"
 )
 
@@ -45,6 +47,9 @@ func (g *Gateway) dispatchV1(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.iamc != nil {
 		handlers = append(handlers, g.iamc.HandleV1)
+	}
+	if g.cb != nil {
+		handlers = append(handlers, g.cb.HandleV1)
 	}
 	if g.svcu != nil {
 		handlers = append(handlers, g.svcu.HandleV1)
@@ -91,6 +96,20 @@ func (g *Gateway) dispatchV3(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// dispatchGlobalOperations chains the global /v1/operations/ handlers.
+// The first service that knows the id answers; the gateway writes the
+// final 404 when none does.
+func (g *Gateway) dispatchGlobalOperations(w http.ResponseWriter, r *http.Request) {
+	if g.svcu != nil && g.svcu.HandleOperation(w, r) {
+		return
+	}
+	if g.cb != nil && g.cb.HandleOperation(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/v1/operations/")
+	httpresp.Err(w, http.StatusNotFound, fmt.Sprintf("Operation operations/%s not found.", id))
 }
 
 // handleIAMVerb routes ":getIamPolicy", ":setIamPolicy",

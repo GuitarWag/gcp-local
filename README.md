@@ -46,7 +46,7 @@ dashboard.
   variables.
 - Persists state to BoltDB or keeps it in memory, your choice.
 - Boots in ~50 ms. Restarts cleanly. Resets state on demand.
-- Has 209 integration tests using the real SDK clients, including
+- Has 272 integration tests using the real SDK clients, including
   race-detector-clean concurrency tests.
 
 ---
@@ -360,6 +360,7 @@ services:
 | Memorystore      | working           | miniredis on its own port. Disabled by default.    |
 | Cloud Run        | working (subset)  | REST CRUD + invoke. Either proxies to `backendUrl` or spawns the configured `command` on first invoke (PORT + K_SERVICE env, cached child handle, terminated on resource delete / shutdown). No container image support. |
 | Cloud Functions  | working (subset)  | Same shape as Cloud Run.                           |
+| Cloud Build      | working (subset)  | Builds CRUD + trigger stub over REST — global and regional paths — with fixture `QUEUED -> WORKING -> SUCCESS` lifecycle and no container execution. |
 | CloudSQL         | working (subset)  | REST instance admin + real Postgres or MySQL wire protocol. Engines: `sqlite` (default, Postgres-wire), `mysql` (MySQL-wire). Both backed by in-memory sqlite. Per-instance TCP listener, schema + CRUD + transactions. Also serves the sqladmin v1beta4 surface: databases CRUD, backupRuns (newest first, paginated), a static flags table filtered by databaseVersion, and operations.get that reports DONE immediately. pgembedded opt-in not yet implemented. |
 | Metadata server  | working           | `/computeMetadata/v1/...` shaped like GCE/Cloud Run's metadata service. `instance/service-accounts/default/{token,email,scopes,identity}`, `project/{project-id,numeric-project-id}`. Identity endpoint returns an RS256-signed JWT carrying the requested `audience`. |
 | IAM credentials  | working           | `iamcredentials.googleapis.com` `generateAccessToken` and `generateIdToken` for service-account impersonation. Shares signing key with metadata server. |
@@ -504,19 +505,19 @@ OTLP-gRPC collector. Any other value is rejected at start-up.
 # Go (173 tests, race-detector clean)
 cd tests/go && go test -race ./...
 
-# Python (29 tests)
+# Python (48 tests)
 cd tests/python
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 
-# TypeScript (25 tests)
+# TypeScript (51 tests)
 cd tests/typescript
 pnpm install
 pnpm test
 ```
 
-227 integration tests total. Tests use the real GCP client libraries — they
+272 integration tests total. Tests use the real GCP client libraries — they
 exercise the same wire surface your production code will hit.
 
 ## Divergences from the design spec

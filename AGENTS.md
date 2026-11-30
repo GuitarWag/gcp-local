@@ -30,7 +30,7 @@ internal/
     bigquery/         SQLite-backed
     bigtable/         gRPC data path on state.Store
     spanner/          gRPC data path, SQLite per database
-    cloudsql/         REST instance management
+    cloudsql/         REST instance management + sqladmin v1beta4 (databases, backupRuns, flags, operations)
     memorystore/      miniredis (own port)
     cloudrun/         Used for both Cloud Run and Functions
     metadata/         GCE-shaped metadata server
@@ -210,6 +210,13 @@ To stop every factory loop, create the file `~/.factory/STOP`.
   `command` pointing at a built fixture binary.
 - BigQuery uses SQLite, not DuckDB. SQL surface is small; tests stay in
   simple `SELECT/INSERT` territory.
+- Cloud SQL sqladmin v1beta4 covers four pieces: databases (full CRUD at
+  `/sql/v1beta4/projects/{p}/instances/{i}/databases`), backupRuns (insert,
+  get, delete, list; list orders newest first with an opaque `pageToken`
+  that appears only when `maxResults` cuts the list), a static flags table
+  at `/sql/v1beta4/flags` filtered by the `databaseVersion` query parameter,
+  and operations (every mutation stores one operation that reports DONE
+  immediately; `operations.get` returns the stored operation).
 - Memorystore is disabled by default because it grabs its own port. Enable
   it explicitly in config when testing redis-using code.
 - Daemon mode is the default for `gcp-local start`. CI scripts should pass

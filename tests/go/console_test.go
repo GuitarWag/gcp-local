@@ -2,11 +2,14 @@ package gcplocaltest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +48,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/spanner",
 		"/console/iamadmin",
 		"/console/iamcredentials",
+		"/console/metadata",
 	} {
 		path := path
 		t.Run(path, func(t *testing.T) {
@@ -127,6 +131,28 @@ func TestConsoleLoggingAPI(t *testing.T) {
 	}
 	if len(out.Entries) < 2 {
 		t.Errorf("entries = %d, want >= 2", len(out.Entries))
+	}
+}
+
+// TestConsoleMetadataPage verifies the metadata page renders with the
+// console chrome.
+func TestConsoleMetadataPage(t *testing.T) {
+	em := testutil.Start(t)
+	page, err := http.Get(em.URL("/console/metadata"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	if !strings.Contains(html, "<title>Metadata") || !strings.Contains(html, "/console/api/metadata/status") {
+		t.Errorf("page body missing Metadata chrome:\n%s", html)
 	}
 }
 
@@ -1106,4 +1132,306 @@ func spannerStructList(vals ...string) *structpb.ListValue {
 		lv.Values = append(lv.Values, &structpb.Value{Kind: &structpb.Value_StringValue{StringValue: v}})
 	}
 	return lv
+}
+
+// TestConsoleMetadataAPI covers the metadata console API: status reads,
+// the access-token read, ID-token signing with default and explicit
+// claims, the published JWKS, and the error paths.
+func TestConsoleMetadataAPI(t *testing.T) {
+	em := testutil.Start(t)
+	api := em.URL("/console/api/metadata")
+	email := "gcp-local@local-project.iam.gserviceaccount.com"
+
+	// Status: full projection of the identity fields.
+	resp, body := doJSON(t, http.MethodGet, api+"/status", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	var status struct {
+		Project          string   `json:"project"`
+		NumericProjectID string   `json:"numericProjectId"`
+		Email            string   `json:"email"`
+		Aliases          []string `json:"aliases"`
+		Scopes           []string `json:"scopes"`
+		Kid              string   `json:"kid"`
+	}
+	if err := json.Unmarshal(body, &status); err != nil {
+		t.Fatalf("decode status: %v body=%s", err, body)
+	}
+	if status.Project != "local-project" {
+		t.Errorf("project = %q, want local-project", status.Project)
+	}
+	if status.NumericProjectID != "1234567890" {
+		t.Errorf("numericProjectId = %q, want 1234567890", status.NumericProjectID)
+	}
+	if status.Email != email {
+		t.Errorf("email = %q, want %q", status.Email, email)
+	}
+	if len(status.Aliases) != 1 || status.Aliases[0] != "default" {
+		t.Errorf("aliases = %v, want [default]", status.Aliases)
+	}
+	if len(status.Scopes) == 0 || status.Scopes[0] != "https://www.googleapis.com/auth/cloud-platform" {
+		t.Errorf("scopes = %v, want cloud-platform", status.Scopes)
+	}
+	if status.Kid != "gcp-local-key-1" {
+		t.Errorf("kid = %q, want gcp-local-key-1", status.Kid)
+	}
+
+	// Access token: stable bearer token with a one-hour TTL.
+	resp, body = doJSON(t, http.MethodGet, api+"/token", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("token: %d %s", resp.StatusCode, body)
+	}
+	var tok struct {
+		AccessToken string `json:"accessToken"`
+		ExpiresIn   int    `json:"expiresIn"`
+		TokenType   string `json:"tokenType"`
+	}
+	if err := json.Unmarshal(body, &tok); err != nil {
+		t.Fatalf("decode token: %v body=%s", err, body)
+	}
+	if tok.AccessToken != "gcp-local-access-token" {
+		t.Errorf("accessToken = %q, want gcp-local-access-token", tok.AccessToken)
+	}
+	if tok.ExpiresIn != 3600 {
+		t.Errorf("expiresIn = %d, want 3600", tok.ExpiresIn)
+	}
+	if tok.TokenType != "Bearer" {
+		t.Errorf("tokenType = %q, want Bearer", tok.TokenType)
+	}
+
+	// ID token with defaults: the header is a JWT header, and the claims
+	// carry the default sub and the service-account email.
+	resp, body = doJSON(t, http.MethodPost, api+"/id-token", map[string]any{
+		"audience": "https://target/",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("id-token: %d %s", resp.StatusCode, body)
+	}
+	var idt struct {
+		Token  string         `json:"token"`
+		Claims map[string]any `json:"claims"`
+	}
+	if err := json.Unmarshal(body, &idt); err != nil {
+		t.Fatalf("decode id-token: %v body=%s", err, body)
+	}
+	parts := strings.Split(idt.Token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("token has %d parts, want 3: %s", len(parts), idt.Token)
+	}
+	hdr, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("decode jwt header: %v", err)
+	}
+	var jwtHeader map[string]any
+	if err := json.Unmarshal(hdr, &jwtHeader); err != nil {
+		t.Fatalf("decode jwt header json: %v (%s)", err, hdr)
+	}
+	if jwtHeader["alg"] != "RS256" || jwtHeader["typ"] != "JWT" || jwtHeader["kid"] != "gcp-local-key-1" {
+		t.Errorf("jwt header = %v, want RS256/JWT/gcp-local-key-1", jwtHeader)
+	}
+	if idt.Claims["iss"] != "gcp-local" {
+		t.Errorf("iss = %v, want gcp-local", idt.Claims["iss"])
+	}
+	if idt.Claims["aud"] != "https://target/" {
+		t.Errorf("aud = %v, want https://target/", idt.Claims["aud"])
+	}
+	if idt.Claims["sub"] != "000000000000000000000" {
+		t.Errorf("sub = %v, want default 000000000000000000000", idt.Claims["sub"])
+	}
+	if idt.Claims["email"] != email {
+		t.Errorf("email = %v, want %q", idt.Claims["email"], email)
+	}
+	exp, _ := idt.Claims["exp"].(float64)
+	iat, _ := idt.Claims["iat"].(float64)
+	if exp == 0 || iat == 0 || exp != iat+3600 {
+		t.Errorf("exp/iat = %v/%v, want exp = iat + 3600", idt.Claims["exp"], idt.Claims["iat"])
+	}
+	// The returned claims must decode from the returned token itself.
+	if got := decodeJWTClaims(t, idt.Token); got["aud"] != "https://target/" {
+		t.Errorf("token claims aud = %v, want https://target/", got["aud"])
+	}
+
+	// Explicit sub and email round-trip into the claims exactly.
+	resp, body = doJSON(t, http.MethodPost, api+"/id-token", map[string]any{
+		"audience": "https://target/",
+		"sub":      "my-sub-123",
+		"email":    "someone@example.com",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("id-token explicit: %d %s", resp.StatusCode, body)
+	}
+	var idt2 struct {
+		Claims map[string]any `json:"claims"`
+	}
+	if err := json.Unmarshal(body, &idt2); err != nil {
+		t.Fatalf("decode id-token explicit: %v body=%s", err, body)
+	}
+	if idt2.Claims["sub"] != "my-sub-123" {
+		t.Errorf("sub = %v, want my-sub-123", idt2.Claims["sub"])
+	}
+	if idt2.Claims["email"] != "someone@example.com" {
+		t.Errorf("email = %v, want someone@example.com", idt2.Claims["email"])
+	}
+
+	// JWKS: one RSA/RS256 key with the fixed kid; the modulus is a
+	// 2048-bit RSA modulus and the exponent is 65537.
+	resp, body = doJSON(t, http.MethodGet, api+"/jwks", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("jwks: %d %s", resp.StatusCode, body)
+	}
+	var jwks struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Alg string `json:"alg"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(body, &jwks); err != nil {
+		t.Fatalf("decode jwks: %v body=%s", err, body)
+	}
+	if len(jwks.Keys) != 1 {
+		t.Fatalf("keys = %d, want 1: %s", len(jwks.Keys), body)
+	}
+	k := jwks.Keys[0]
+	if k.Kty != "RSA" || k.Alg != "RS256" || k.Kid != "gcp-local-key-1" {
+		t.Errorf("key = %+v, want RSA/RS256/gcp-local-key-1", k)
+	}
+	nb, err := base64.RawURLEncoding.DecodeString(k.N)
+	if err != nil {
+		t.Fatalf("decode n: %v", err)
+	}
+	n := new(big.Int).SetBytes(nb)
+	if n.BitLen() != 2048 {
+		t.Errorf("modulus bitlen = %d, want 2048", n.BitLen())
+	}
+	eb, err := base64.RawURLEncoding.DecodeString(k.E)
+	if err != nil {
+		t.Fatalf("decode e: %v", err)
+	}
+	if new(big.Int).SetBytes(eb).Int64() != 65537 {
+		t.Errorf("exponent = %d, want 65537", new(big.Int).SetBytes(eb).Int64())
+	}
+
+	// Errors: empty audience, malformed body, wrong method, unknown path.
+	resp, body = doJSON(t, http.MethodPost, api+"/id-token", map[string]any{"audience": ""})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("empty audience status = %d want 400 body=%s", resp.StatusCode, body)
+	}
+	var errBody struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &errBody); err != nil {
+		t.Fatalf("decode 400: %v body=%s", err, body)
+	}
+	if errBody.Error.Code != http.StatusBadRequest {
+		t.Errorf("400 code = %d, want 400", errBody.Error.Code)
+	}
+	if errBody.Error.Message != "non-empty audience parameter required" {
+		t.Errorf("400 message = %q, want %q", errBody.Error.Message, "non-empty audience parameter required")
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, api+"/id-token", strings.NewReader("{not json"))
+	req.Header.Set("Content-Type", "application/json")
+	badResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("bad body: %v", err)
+	}
+	badBody, _ := io.ReadAll(badResp.Body)
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Errorf("malformed body status = %d want 400", badResp.StatusCode)
+	}
+	var badErr struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(badBody, &badErr); err != nil {
+		t.Fatalf("decode malformed-body 400: %v body=%s", err, badBody)
+	}
+	if badErr.Error.Code != http.StatusBadRequest {
+		t.Errorf("malformed body 400 code = %d, want 400", badErr.Error.Code)
+	}
+
+	resp, _ = doJSON(t, http.MethodGet, api+"/id-token", nil)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("GET id-token status = %d want 405", resp.StatusCode)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, api+"/nope", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown subpath status = %d want 404 body=%s", resp.StatusCode, body)
+	}
+	var notFound struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Fatalf("decode 404: %v body=%s", err, body)
+	}
+	if notFound.Error.Code != http.StatusNotFound {
+		t.Errorf("404 code = %d, want 404", notFound.Error.Code)
+	}
+	if notFound.Error.Message == "" {
+		t.Errorf("404 message is empty")
+	}
+}
+
+// TestConsoleMetadataDisabled verifies a config with the metadata
+// service off: the page 404s, the sidebar drops the link, and the API
+// is gone.
+func TestConsoleMetadataDisabled(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "gcp-local.yaml")
+	cfgBody := "project: local-project\nstate: memory\nservices:\n  metadata:\n    enabled: false\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	em := startWithConfig(t, cfgPath)
+
+	resp, err := http.Get(em.URL("/console/metadata"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("page status = %d want 404", resp.StatusCode)
+	}
+
+	resp2, body := doJSON(t, http.MethodGet, em.URL("/console/api/metadata/status"), nil)
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("api status = %d want 404 body=%s", resp2.StatusCode, body)
+	}
+
+	// The 404 page renders no sidebar, so the sidebar-drop check must
+	// run against the overview page's sidebar nav. The overview's
+	// summary table still links every page, so the whole body is not
+	// the right place to look for the href.
+	overview, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("overview: %v", err)
+	}
+	overviewBody, _ := io.ReadAll(overview.Body)
+	overview.Body.Close()
+	if overview.StatusCode != http.StatusOK {
+		t.Fatalf("overview status = %d want 200", overview.StatusCode)
+	}
+	overviewText := string(overviewBody)
+	navStart := strings.Index(overviewText, `<nav class="sidebar">`)
+	navEnd := strings.Index(overviewText, "</nav>")
+	if navStart < 0 || navEnd < 0 || navEnd < navStart {
+		t.Fatalf("sidebar not found in overview body:\n%s", overviewText)
+	}
+	sidebar := overviewText[navStart:navEnd]
+	if strings.Contains(sidebar, `href="/console/metadata"`) {
+		t.Errorf("sidebar links /console/metadata:\n%s", sidebar)
+	}
 }
