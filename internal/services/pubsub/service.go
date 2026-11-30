@@ -92,12 +92,23 @@ func (s *Service) Register(_ *http.ServeMux) {
 // HandleV1 handles /v1/projects/{p}/(topics|subscriptions)/... segments.
 // `parts` is the path split at "/", starting with "projects".
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 4 {
+	if len(parts) < 3 {
 		return false
 	}
-	kind := parts[2]
-	if kind != "topics" && kind != "subscriptions" {
+	switch parts[2] {
+	case fieldTopics, fieldSubscriptions:
+	default:
 		return false
+	}
+	// Collection route. Topics and subscriptions list on GET.
+	if len(parts) == 3 {
+		switch parts[2] {
+		case fieldTopics:
+			s.handleTopicsList(w, r, parts[1])
+		case fieldSubscriptions:
+			s.handleSubscriptionsList(w, r, parts[1])
+		}
+		return true
 	}
 	s.dispatch(w, r)
 	return true

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"sync/atomic"
 	"time"
 )
@@ -175,6 +176,59 @@ func (s *Service) ListSubscriptions(projectPrefix string) ([]string, error) {
 		out = append(out, k)
 	}
 	return out, nil
+}
+
+// listSubscriptionResources decodes every subscription under projectPrefix.
+// The result is sorted by name so list output is stable across calls.
+func (s *Service) listSubscriptionResources(projectPrefix string) ([]subscriptionResource, error) {
+	all, err := s.store.List(nsSubscriptions, projectPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]subscriptionResource, 0, len(all))
+	for _, v := range all {
+		var sub subscriptionResource
+		if json.Unmarshal(v, &sub) != nil {
+			continue
+		}
+		out = append(out, sub)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// subscriptionJSON maps a stored subscription onto the REST list shape.
+func subscriptionJSON(sub subscriptionResource) map[string]any {
+	out := map[string]any{
+		fieldName:            sub.Name,
+		fieldTopic:           sub.Topic,
+		"ackDeadlineSeconds": sub.AckDeadlineSeconds,
+	}
+	if sub.PushConfig != nil {
+		out["pushConfig"] = sub.PushConfig
+	}
+	if len(sub.Labels) > 0 {
+		out[fieldLabels] = sub.Labels
+	}
+	return out
+}
+
+func (s *Service) handleSubscriptionsList(w http.ResponseWriter, r *http.Request, project string) {
+	if r.Method != http.MethodGet {
+		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	prefix := fmt.Sprintf("projects/%s/subscriptions/", project)
+	subs, err := s.listSubscriptionResources(prefix)
+	if err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	list := make([]map[string]any, 0, len(subs))
+	for _, sub := range subs {
+		list = append(list, subscriptionJSON(sub))
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{fieldSubscriptions: list})
 }
 
 func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, name, action string) {

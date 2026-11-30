@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -129,6 +131,78 @@ func (s *Service) ListTopics(projectPrefix string) ([]string, error) {
 		out = append(out, k)
 	}
 	return out, nil
+}
+
+// listTopicResources returns the full topic resources under projectPrefix,
+// sorted by name. Shared by the REST collection handler.
+func (s *Service) listTopicResources(projectPrefix string) ([]topicResource, error) {
+	all, err := s.store.List(nsTopics, projectPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]topicResource, 0, len(all))
+	for _, v := range all {
+		var t topicResource
+		if json.Unmarshal(v, &t) != nil {
+			continue
+		}
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+type topicsListResponse struct {
+	Topics        []topicResource `json:"topics"`
+	NextPageToken string          `json:"nextPageToken,omitempty"`
+}
+
+// handleTopicsList serves GET /v1/projects/{project}/topics. Tokens are
+// integer offsets, matching the serviceusage list handler.
+func (s *Service) handleTopicsList(w http.ResponseWriter, r *http.Request, project string) {
+	if r.Method != http.MethodGet {
+		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	pageSize := 50
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 1000 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageSize: %q.", v))
+			return
+		}
+		if n > 0 {
+			pageSize = n
+		}
+	}
+	offset := 0
+	if v := r.URL.Query().Get("pageToken"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", v))
+			return
+		}
+		offset = n
+	}
+	topics, err := s.listTopicResources("projects/" + project + "/topics/")
+	if err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if offset > len(topics) {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", r.URL.Query().Get("pageToken")))
+		return
+	}
+	page := topics
+	next := ""
+	if offset < len(topics) {
+		end := min(offset+pageSize, len(topics))
+		page = topics[offset:end]
+		if end < len(topics) {
+			next = strconv.Itoa(end)
+		}
+	}
+	s.writeJSON(w, http.StatusOK, topicsListResponse{Topics: page, NextPageToken: next})
 }
 
 func (s *Service) publish(w http.ResponseWriter, r *http.Request, topic string) {

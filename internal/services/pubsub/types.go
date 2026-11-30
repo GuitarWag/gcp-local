@@ -11,6 +11,15 @@ const (
 	nsSubscriptions = "pubsub/subscriptions"
 )
 
+// JSON field names shared by the REST handlers.
+const (
+	fieldLabels        = "labels"
+	fieldName          = "name"
+	fieldSubscriptions = "subscriptions"
+	fieldTopic         = "topic"
+	fieldTopics        = "topics"
+)
+
 var (
 	ErrAlreadyExists = errors.New("already exists")
 	ErrTopicMissing  = errors.New("topic missing")
@@ -22,10 +31,11 @@ type topicResource struct {
 }
 
 type subscriptionResource struct {
-	Name               string      `json:"name"`
-	Topic              string      `json:"topic"`
-	AckDeadlineSeconds int         `json:"ackDeadlineSeconds"`
-	PushConfig         *pushConfig `json:"pushConfig,omitempty"`
+	Name               string            `json:"name"`
+	Topic              string            `json:"topic"`
+	AckDeadlineSeconds int               `json:"ackDeadlineSeconds"`
+	PushConfig         *pushConfig       `json:"pushConfig,omitempty"`
+	Labels             map[string]string `json:"labels,omitempty"`
 }
 
 type pushConfig struct {
