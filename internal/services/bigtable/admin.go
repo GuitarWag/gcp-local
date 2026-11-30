@@ -52,11 +52,7 @@ func (a *adminServer) ListTables(_ context.Context, req *btapb.ListTablesRequest
 	}
 	res := &btapb.ListTablesResponse{}
 	for _, t := range tables {
-		res.Tables = append(res.Tables, &btapb.Table{
-			Name:           t.meta.Name,
-			ColumnFamilies: adminFamiliesProto(t),
-			Granularity:    btapb.Table_MILLIS,
-		})
+		res.Tables = append(res.Tables, adminTableProto(t))
 	}
 	return res, nil
 }
