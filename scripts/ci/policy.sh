@@ -111,10 +111,10 @@ fi
 
 # 9. Diff size forces the plan stage to split big features.
 if [ -z "$release" ]; then
-  size=$(git diff --numstat "$mb" -- . ':!go.sum' ':!tests/go/go.sum' ':!tests/typescript/pnpm-lock.yaml' \
+  size=$(git diff --numstat "$mb" -- . ':!go.sum' ':!tests/**' \
     ':!*.pb.go' ':!CHANGELOG.md' | awk '{ s += $1 + $2 } END { print s + 0 }')
   [ "$size" -le "$MAX_DIFF" ] ||
-    fail "diff has $size changed lines (limit $MAX_DIFF). Split the work into smaller PRs."
+    fail "diff has $size non-test changed lines (limit $MAX_DIFF). Split the work into smaller PRs."
 fi
 
 if [ "$fails" -gt 0 ]; then

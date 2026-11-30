@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
 
+	"github.com/GuitarWag/gcp-local/internal/auth"
 	"github.com/GuitarWag/gcp-local/internal/config"
 	"github.com/GuitarWag/gcp-local/internal/dashboard"
 	"github.com/GuitarWag/gcp-local/internal/dashboard/console"
@@ -102,6 +103,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	g.health.Set(g.iamSA.Name(), health.StatusReady)
 
 	g.mux.HandleFunc("/healthz", g.health.Handler())
+	g.mux.HandleFunc("/token", auth.HandleToken)
 	g.mux.HandleFunc("/admin/reset", g.handleReset)
 	if cfg.Dashboard {
 		dashboard.New(store).Register(g.mux)
@@ -360,6 +362,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		if g.iamSA != nil {
 			copts.IAMAdmin = g.iamSA
+		}
+		if g.iamc != nil {
+			copts.IAMCredentials = g.iamc
 		}
 		if g.meta != nil {
 			copts.Metadata = g.meta

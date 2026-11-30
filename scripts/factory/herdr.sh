@@ -104,6 +104,7 @@ reap_herdr_jobs() {
       [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
     elif ! "$CLAIM" holds "$issue" "$id"; then
       log "herdr: $id finished; close tab"
+      rm -f "$HOME_F/run/limit-$issue-${id%%-*}"
       [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue"
     else
       hf="$HOME_F/run/$id.screen"
@@ -119,9 +120,18 @@ reap_herdr_jobs() {
         log "watchdog: stop $id (screen unchanged ${idle}m, running ${age}m)"
         [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
       elif [ "$age" -ge "$(max_min "$id")" ]; then
-        # ponytail: no retry cap; add one if jobs loop.
-        log "watchdog: stop $id at the time limit (running ${age}m); no failed attempt"
-        [ -n "$DRY" ] || { "$CLAIM" release "$issue" "$id"; end_herdr_job "$id" "$pane" "$issue"; }
+        # The first stop is free; a job that always runs long counts.
+        local lf="$HOME_F/run/limit-$issue-${id%%-*}" n
+        n=$(($(cat "$lf" 2>/dev/null || echo 0) + 1))
+        if [ "$n" -ge "$LIMIT_STOPS" ]; then
+          log "watchdog: stop $id at the time limit (running ${age}m, stop $n at ${id%%-*}); failed attempt"
+          rm -f "$lf"
+          [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
+        else
+          log "watchdog: stop $id at the time limit (running ${age}m); no failed attempt"
+          echo "$n" >"$lf"
+          [ -n "$DRY" ] || { "$CLAIM" release "$issue" "$id"; end_herdr_job "$id" "$pane" "$issue"; }
+        fi
       fi
     fi
   done

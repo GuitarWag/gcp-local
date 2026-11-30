@@ -1,7 +1,7 @@
 ---
 id: 20261126-214345-ci-guardrails-mechanical-checks-over-written
 title: "CI guardrails: mechanical checks over written rules"
-status: accepted
+status: superseded
 date: 2026-11-26
 branch: chore/ci-guardrails
 worktree: gcp-local
@@ -12,7 +12,7 @@ affects:
   - .golangci-new.yml
   - .github/workflows/ci.yml
 supersedes: []
-superseded_by: []
+superseded_by: [20261130-051528-max-diff-cap-counts-non-test]
 depends_on: [20261126-211742-autonomous-agent-factory-label-state-machine]
 journal_refs: []
 tags: [process, ci]

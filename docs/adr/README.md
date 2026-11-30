@@ -4,7 +4,14 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+<<<<<<< HEAD
 | [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
+=======
+| [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | proposed | 2026-11-30 |  |
+| [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | proposed | 2026-11-30 |  |
+| [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
+| [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
+>>>>>>> origin/main
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
@@ -14,7 +21,7 @@
 | [Console UI initiative role](20261127-121826-console-ui-initiative-role.md) | accepted | 2026-11-27 | process, factory, console |
 | [Visible factory agents: herdr runner with resident janitor and scout](20261126-233622-visible-factory-agents-herdr-runner-with.md) | accepted | 2026-11-26 | process, factory |
 | [Holdout acceptance scenarios between review and merge](20261126-221104-holdout-acceptance-scenarios-between-review-and.md) | accepted | 2026-11-26 | process, factory |
-| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | accepted | 2026-11-26 | process, ci |
+| [CI guardrails: mechanical checks over written rules](20261126-214345-ci-guardrails-mechanical-checks-over-written.md) | superseded | 2026-11-26 | process, ci |
 | [Autonomous agent factory: label state machine, no human gate](20261126-211742-autonomous-agent-factory-label-state-machine.md) | accepted | 2026-11-26 | process, factory |
 | [Spanner emulator: SQLite per database, buffered read-write transactions](20261126-162636-spanner-emulator-sqlite-per-database-buffered.md) | accepted | 2026-11-26 | spanner, engine |
 | [Adopt adrlog CLI for architecture decision records](20261125-231025-adopt-adrlog-cli-for-architecture-decision.md) | accepted | 2026-11-25 | process, documentation |
@@ -23,6 +30,7 @@
 
 ```mermaid
 graph TD
+<<<<<<< HEAD
   n0["bigtable: cluster-less backup storage"]
   n1["Close a stuck team after repeated nudges"]
   n2["Blocked issues for second PRs, resident pass check"]
@@ -47,4 +55,36 @@ graph TD
   n7 --> n11
   n8 --> n11
   n9 --> n11
+=======
+  n0["Delete test binaries after the run and sweep old ones"]
+  n1["Stop an idle opencode-pty daemon that leaks pipes"]
+  n2["Count repeated time-limit stops as failed attempts"]
+  n3["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n4["Close a stuck team after repeated nudges"]
+  n5["Blocked issues for second PRs, resident pass check"]
+  n6["Longer time limit for review and accept, build queue limit"]
+  n7["CVE dependency remediation for CI dependency scanning"]
+  n8["Remove the FizzBee verify stage"]
+  n9["Nudge the boss of an idle factory team"]
+  n10["Console UI initiative role"]
+  n11["Visible factory agents: herdr runner with resident janitor …"]
+  n12["Holdout acceptance scenarios between review and merge"]
+  n13["CI guardrails: mechanical checks over written rules"]
+  n14["Autonomous agent factory: label state machine, no human gate"]
+  n15["Spanner emulator: SQLite per database, buffered read-write …"]
+  n16["Adopt adrlog CLI for architecture decision records"]
+  n10 --> n14
+  n11 --> n14
+  n12 --> n14
+  n13 --> n14
+  n14 --> n16
+  n15 --> n16
+  n2 --> n6
+  n3 -. supersedes .-> n13
+  n5 --> n14
+  n6 --> n14
+  n8 --> n14
+  n9 --> n11
+  style n13 stroke-dasharray: 4
+>>>>>>> origin/main
 ```

@@ -1,7 +1,11 @@
 package auth
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +24,10 @@ type fakeServiceAccount struct {
 	ClientX509CertURL       string `json:"client_x509_cert_url"`
 }
 
-func WriteFakeCreds(project string) (string, error) {
+// WriteFakeCreds writes a fake service-account JSON to ~/.gcp-local/fake-creds.json.
+// The private key is reused from an existing file when it parses as an RSA key;
+// otherwise a fresh RSA-2048 key is generated. tokenURI is recorded verbatim.
+func WriteFakeCreds(project, tokenURI string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -30,15 +37,19 @@ func WriteFakeCreds(project string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "fake-creds.json")
+	privateKey, err := resolvePrivateKey(path)
+	if err != nil {
+		return "", err
+	}
 	sa := fakeServiceAccount{
 		Type:                    "service_account",
 		ProjectID:               project,
 		PrivateKeyID:            "gcp-local-fake-key",
-		PrivateKey:              fakePrivateKey,
+		PrivateKey:              privateKey,
 		ClientEmail:             fmt.Sprintf("gcp-local@%s.iam.gserviceaccount.com", project),
 		ClientID:                "000000000000000000000",
 		AuthURI:                 "https://accounts.google.com/o/oauth2/auth",
-		TokenURI:                "https://oauth2.googleapis.com/token",
+		TokenURI:                tokenURI,
 		AuthProviderX509CertURL: "https://www.googleapis.com/oauth2/v1/certs",
 		ClientX509CertURL:       "https://www.googleapis.com/robot/v1/metadata/x509/gcp-local",
 	}
@@ -52,9 +63,32 @@ func WriteFakeCreds(project string) (string, error) {
 	return path, nil
 }
 
-const fakePrivateKey = `-----BEGIN PRIVATE KEY-----
-MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDFakeFakeFakeFa
-keFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFa
-keFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFakeFa
------END PRIVATE KEY-----
-`
+func resolvePrivateKey(path string) (string, error) {
+	if data, err := os.ReadFile(path); err == nil {
+		var existing fakeServiceAccount
+		if json.Unmarshal(data, &existing) == nil && isParseableRSAPrivateKey(existing.PrivateKey) {
+			return existing.PrivateKey, nil
+		}
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return "", err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
+}
+
+func isParseableRSAPrivateKey(key string) bool {
+	block, _ := pem.Decode([]byte(key))
+	if block == nil {
+		return false
+	}
+	if _, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+		return true
+	}
+	_, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	return err == nil
+}
