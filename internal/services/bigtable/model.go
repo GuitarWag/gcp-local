@@ -57,11 +57,128 @@ func (r *row) size() int {
 	return size
 }
 
-// tableMeta is the serialised table record: families + creation order.
+// tableMeta is the serialised table record: families + creation order +
+// admin fields.
 type tableMeta struct {
-	Name     string                 `json:"name"`
-	Families map[string]*familyMeta `json:"families"`
-	Counter  uint64                 `json:"counter"` // family creation order
+	Name               string                    `json:"name"`
+	Families           map[string]*familyMeta    `json:"families"`
+	Counter            uint64                    `json:"counter"` // family creation order
+	DeletionProtection bool                      `json:"deletionProtection,omitempty"`
+	ChangeStreamConfig *btapb.ChangeStreamConfig `json:"changeStreamConfig,omitempty"`
+	RowKeySchema       *btapb.Type_Struct        `json:"rowKeySchema,omitempty"`
+	RestoreInfo        *btapb.RestoreInfo        `json:"restoreInfo,omitempty"`
+}
+
+// GetChangeStreamConfig returns the typed change stream config (nil when
+// absent).
+func (m *tableMeta) GetChangeStreamConfig() *btapb.ChangeStreamConfig {
+	return m.ChangeStreamConfig
+}
+
+// GetRowKeySchema returns the typed row key schema (nil when absent).
+func (m *tableMeta) GetRowKeySchema() *btapb.Type_Struct {
+	return m.RowKeySchema
+}
+
+// GetRestoreInfo returns the typed restore info (nil when absent).
+func (m *tableMeta) GetRestoreInfo() *btapb.RestoreInfo {
+	return m.RestoreInfo
+}
+
+// tableMetaJSON is the encoding shadow: fields carrying oneofs or nested
+// messages are stored as raw protojson, the way familyMeta handles Gc/Value.
+type tableMetaJSON struct {
+	Name               string                 `json:"name"`
+	Families           map[string]*familyMeta `json:"families"`
+	Counter            uint64                 `json:"counter"`
+	DeletionProtection bool                   `json:"deletionProtection,omitempty"`
+	ChangeStreamConfig *json.RawMessage       `json:"changeStreamConfig,omitempty"`
+	RowKeySchema       *json.RawMessage       `json:"rowKeySchema,omitempty"`
+	RestoreInfo        *json.RawMessage       `json:"restoreInfo,omitempty"`
+}
+
+// MarshalJSON encodes the raw protojson shadow fields.
+func (m *tableMeta) MarshalJSON() ([]byte, error) {
+	shadow := tableMetaJSON{
+		Name:               m.Name,
+		Families:           m.Families,
+		Counter:            m.Counter,
+		DeletionProtection: m.DeletionProtection,
+	}
+	if m.ChangeStreamConfig != nil {
+		raw, err := protojson.Marshal(m.ChangeStreamConfig)
+		if err != nil {
+			return nil, err
+		}
+		shadow.ChangeStreamConfig = (*json.RawMessage)(&raw)
+	}
+	if m.RowKeySchema != nil {
+		raw, err := protojson.Marshal(m.RowKeySchema)
+		if err != nil {
+			return nil, err
+		}
+		shadow.RowKeySchema = (*json.RawMessage)(&raw)
+	}
+	if m.RestoreInfo != nil {
+		raw, err := protojson.Marshal(m.RestoreInfo)
+		if err != nil {
+			return nil, err
+		}
+		shadow.RestoreInfo = (*json.RawMessage)(&raw)
+	}
+	return json.Marshal(shadow)
+}
+
+// UnmarshalJSON decodes the raw protojson shadow fields.
+func (m *tableMeta) UnmarshalJSON(data []byte) error {
+	var shadow tableMetaJSON
+	if err := json.Unmarshal(data, &shadow); err != nil {
+		return err
+	}
+	m.Name = shadow.Name
+	m.Families = shadow.Families
+	m.Counter = shadow.Counter
+	m.DeletionProtection = shadow.DeletionProtection
+	m.ChangeStreamConfig = nil
+	m.RowKeySchema = nil
+	m.RestoreInfo = nil
+	if shadow.ChangeStreamConfig != nil {
+		c := new(btapb.ChangeStreamConfig)
+		if err := protojson.Unmarshal(*shadow.ChangeStreamConfig, c); err != nil {
+			return err
+		}
+		m.ChangeStreamConfig = c
+	}
+	if shadow.RowKeySchema != nil {
+		s := new(btapb.Type_Struct)
+		if err := protojson.Unmarshal(*shadow.RowKeySchema, s); err != nil {
+			return err
+		}
+		m.RowKeySchema = s
+	}
+	if shadow.RestoreInfo != nil {
+		r := new(btapb.RestoreInfo)
+		if err := protojson.Unmarshal(*shadow.RestoreInfo, r); err != nil {
+			return err
+		}
+		m.RestoreInfo = r
+	}
+	return nil
+}
+
+// backupRecord is the serialised backup record: plain scalars (micros for
+// times). SourceBackup stays empty when the record is not a copy.
+type backupRecord struct {
+	Name              string `json:"name"`
+	SourceTable       string `json:"sourceTable"`
+	SourceBackup      string `json:"sourceBackup,omitempty"`
+	ExpireTime        int64  `json:"expireTime"`
+	StartTime         int64  `json:"startTime"`
+	EndTime           int64  `json:"endTime"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	State             string `json:"state"` // "READY"
+	BackupType        int    `json:"backupType"`
+	HotToStandardTime int64  `json:"hotToStandardTime,omitempty"` // only when HOT
 }
 
 type familyMeta struct {
