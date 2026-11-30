@@ -92,6 +92,11 @@ func backupProto(rec *backupRecord) *btapb.Backup {
 		SizeBytes:    rec.SizeBytes,
 		State:        backupStateProto(rec.State),
 		BackupType:   btapb.Backup_BackupType(rec.BackupType),
+		// The real API reports Google-default encryption with no key version
+		// or status; the Go SDK dereferences this field, so it must be set.
+		EncryptionInfo: &btapb.EncryptionInfo{
+			EncryptionType: btapb.EncryptionInfo_GOOGLE_DEFAULT_ENCRYPTION,
+		},
 	}
 	if rec.BackupType == int(btapb.Backup_HOT) && rec.HotToStandardTime > 0 {
 		out.HotToStandardTime = timestampAt(rec.HotToStandardTime)
@@ -188,18 +193,23 @@ func (a *adminServer) CreateBackup(_ context.Context, req *btapb.CreateBackupReq
 		StartTime:   timestampAt(rec.StartTime),
 		EndTime:     timestampAt(rec.EndTime),
 	}
-	return a.backupLRO(name, "create", metadata, now)
+	return a.backupLRO(name, "create", backupProto(rec), metadata, now)
 }
 
-func (a *adminServer) backupLRO(target, kind string, metadata proto.Message, now int64) (*longrunning.Operation, error) {
-	any, err := anypb.New(metadata)
+func (a *adminServer) backupLRO(target, kind string, result, metadata proto.Message, now int64) (*longrunning.Operation, error) {
+	any, err := anypb.New(result)
+	if err != nil {
+		return nil, statusErrorf(codes.Internal, "marshal result: %v", err)
+	}
+	metadataAny, err := anypb.New(metadata)
 	if err != nil {
 		return nil, statusErrorf(codes.Internal, "marshal metadata: %v", err)
 	}
 	return &longrunning.Operation{
 		Name:     operationName(target, kind, now),
 		Done:     true,
-		Metadata: any,
+		Metadata: metadataAny,
+		Result:   &longrunning.Operation_Response{Response: any},
 	}, nil
 }
 
@@ -393,5 +403,5 @@ func (a *adminServer) CopyBackup(_ context.Context, req *btapb.CopyBackupRequest
 			EndTime:     timestampAt(src.EndTime),
 		},
 	}
-	return a.backupLRO(name, "copy", metadata, now)
+	return a.backupLRO(name, "copy", backupProto(rec), metadata, now)
 }

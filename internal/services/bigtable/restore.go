@@ -51,7 +51,7 @@ func (a *adminServer) RestoreTable(_ context.Context, req *btapb.RestoreTableReq
 			BackupInfo: &btapb.BackupInfo{Backup: sourceName},
 		},
 	}
-	return a.backupLRO(targetName, "restore", metadata, microsNow())
+	return a.backupLRO(targetName, "restore", adminTableProto(target), metadata, microsNow())
 }
 
 // buildRestoredTable builds the fresh restored table record.
