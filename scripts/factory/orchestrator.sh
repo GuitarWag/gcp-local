@@ -250,10 +250,19 @@ reap_idle_pty() {
   done
 }
 
+# A killed test run leaves its built binary (about 130 MB) behind.
+reap_test_binaries() {
+  local dirs
+  dirs=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'gcp-local-*-*' -mmin +180 2>/dev/null |
+    grep -E '/gcp-local-(bin|echofn)-[0-9]+$' | grep -vF -f <(ps -eo command= | grep -oE 'gcp-local-(bin|echofn)-[0-9]+' | sort -u; echo /nothing-runs/))
+  [ -z "$dirs" ] || [ -n "$DRY" ] || { log "delete $(echo "$dirs" | wc -l | tr -d ' ') old test binaries"; echo "$dirs" | xargs rm -rf; }
+}
+
 tick() {
   [ -n "$DRY" ] || "$CLAIM" reap
   reap_orphan_emulators
   reap_idle_pty
+  reap_test_binaries
   running_jobs >/dev/null
   watchdog
   reap_herdr_jobs
