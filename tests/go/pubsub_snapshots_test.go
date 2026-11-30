@@ -25,17 +25,28 @@ import (
 // path. It returns the payload strings; the receive context bounds the wait.
 func pullSync(t *testing.T, client *pubsub.Client, ctx context.Context, name string, max int) []string {
 	t.Helper()
+	msgs := pullSyncMsgs(t, client, ctx, name, max)
+	out := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, string(m.Data))
+	}
+	return out
+}
+
+// pullSyncMsgs pulls up to max messages and returns them whole.
+func pullSyncMsgs(t *testing.T, client *pubsub.Client, ctx context.Context, name string, max int) []*pubsub.Message {
+	t.Helper()
 	sub := client.Subscription(name)
 	sub.ReceiveSettings.Synchronous = true
 	sub.ReceiveSettings.NumGoroutines = 1
 	var mu sync.Mutex
-	var got []string
+	var got []*pubsub.Message
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	err := sub.Receive(cctx, func(_ context.Context, m *pubsub.Message) {
 		mu.Lock()
 		if len(got) < max {
-			got = append(got, string(m.Data))
+			got = append(got, m)
 		}
 		mu.Unlock()
 		m.Ack()
@@ -319,10 +330,17 @@ func TestPubSubSeekByTime(t *testing.T) {
 		t.Fatalf("create sub: %v", err)
 	}
 
-	publishSync(t, topic, ctx, "early-1", "early-2")
-	time.Sleep(1100 * time.Millisecond)
-	cutoff := time.Now()
-	publishSync(t, topic, ctx, "late-1", "late-2")
+	publishSync(t, topic, ctx, "early-1")
+	// Pull the first message and use its exact PublishTime as the cutoff.
+	// The seek drops entries with PublishTime <= cutoff, so that message goes
+	// deterministically; everything published afterwards is strictly later
+	// and stays.
+	early := pullSyncMsgs(t, client, ctx, "goseek-s", 1)
+	if len(early) != 1 || string(early[0].Data) != "early-1" {
+		t.Fatalf("pre-seek pull = %v, want [early-1]", early)
+	}
+	cutoff := early[0].PublishTime
+	publishSync(t, topic, ctx, "early-2", "late-1", "late-2")
 
 	// Keep the backlog unacked; seek drops entries at or before the cutoff.
 	if err := sub.SeekToTime(ctx, cutoff); err != nil {
@@ -330,8 +348,8 @@ func TestPubSubSeekByTime(t *testing.T) {
 	}
 	got := pullSync(t, client, ctx, "goseek-s", 10)
 	sort.Strings(got)
-	if len(got) != 2 || got[0] != "late-1" || got[1] != "late-2" {
-		t.Errorf("after seek = %v, want [late-1 late-2]", got)
+	if len(got) != 3 || got[0] != "early-2" || got[1] != "late-1" || got[2] != "late-2" {
+		t.Errorf("after seek = %v, want [early-2 late-1 late-2]", got)
 	}
 }
 

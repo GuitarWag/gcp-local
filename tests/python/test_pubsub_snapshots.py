@@ -417,8 +417,6 @@ def test_detach_subscription_preconditions(clients):
 
 
 def test_detach_drops_backlog_and_push_stops(clients):
-    import time
-
     publisher, subscriber = clients
     topic = publisher.topic_path(PROJECT, "snap-detach-backlog-topic")
     publisher.create_topic(request={"name": topic})
@@ -429,10 +427,22 @@ def test_detach_drops_backlog_and_push_stops(clients):
         publisher.publish(topic, f"backlog{i}".encode()).result(timeout=5)
 
     publisher.detach_subscription(request={"subscription": sub})
-    time.sleep(0.2)
 
-    got = _pull_all(subscriber, sub)
-    assert got == []
+    # Pull fails FAILED_PRECONDITION once the subscription is detached.
+    with pytest.raises(exceptions.FailedPrecondition):
+        _pull_all(subscriber, sub)
+
+    # The record survives: still readable, updatable and deletable.
+    got = subscriber.get_subscription(request={"subscription": sub})
+    assert got.detached
+    updated = subscriber.update_subscription(
+        request={
+            "subscription": {"name": sub, "ack_deadline_seconds": 15},
+            "update_mask": FieldMask(paths=["ack_deadline_seconds"]),
+        }
+    )
+    assert updated.ack_deadline_seconds == 15
+    subscriber.delete_subscription(request={"subscription": sub})
 
 
 def test_seek_never_restores_expunged_messages(clients):
