@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+const cloudbuildPageID = "cloudbuild"
+
+// buildsSeg is the builds path segment used in the routing comparisons.
+const buildsSeg = "builds"
+
 const cloudbuildPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('builds');
@@ -68,7 +73,7 @@ window.__page = function () {
 `
 
 func (s *Service) pageCloudBuild(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "cloudbuild.html", "Cloud Build", "cloudbuild", map[string]any{
+	s.render(w, "cloudbuild.html", "Cloud Build", cloudbuildPageID, map[string]any{
 		pageScriptKey: template.JS(cloudbuildPageJS),
 	})
 }
@@ -76,7 +81,7 @@ func (s *Service) pageCloudBuild(w http.ResponseWriter, _ *http.Request) {
 func (s *Service) apiCloudBuild(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/console/api/cloudbuild/")
 	switch {
-	case rest == "builds":
+	case rest == buildsSeg:
 		if r.Method != http.MethodGet {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -93,7 +98,7 @@ func (s *Service) apiCloudBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasSuffix(rest, "/cancel"):
 		parts := strings.Split(rest, "/")
-		if len(parts) == 3 && parts[0] == "builds" && parts[2] == "cancel" && parts[1] != "" {
+		if len(parts) == 3 && parts[0] == buildsSeg && parts[2] == "cancel" && parts[1] != "" {
 			if r.Method != http.MethodPost {
 				writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
