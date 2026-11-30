@@ -107,47 +107,11 @@ func intCmp(a, b int64) int {
 	return 0
 }
 
-type sortSpec struct {
-	field string
-	desc  bool
-}
-
-// parseOrderBy: name asc by default; known fields return their spec, any
-// other field is ignored (name ordering wins).
-func parseOrderBy(orderBy string) sortSpec {
-	expr := strings.ToLower(strings.TrimSpace(orderBy))
-	desc := false
-	if strings.HasSuffix(expr, " desc") {
-		desc = true
-		expr = strings.TrimSuffix(expr, " desc")
-	} else {
-		expr = strings.TrimSuffix(expr, " asc")
-	}
-	expr = strings.Join(strings.Fields(expr), " ")
-	if expr == "name" || expr == "source_table" || expr == "state" || expr == "size_bytes" {
-		return sortSpec{expr, desc}
-	}
-	return sortSpec{"name", false}
-}
-
-func sortRecords(records []*backupRecord, spec sortSpec) {
+// sortRecords: best-effort name ordering. OrderBy is not honoured; every
+// value is ignored and backups come back sorted by name.
+func sortRecords(records []*backupRecord) {
 	sort.Slice(records, func(i, j int) bool {
-		a, b := records[i], records[j]
-		var cmp int
-		switch spec.field {
-		case "source_table":
-			cmp = strings.Compare(a.SourceTable, b.SourceTable)
-		case "state":
-			cmp = strings.Compare(a.State, b.State)
-		case "size_bytes":
-			cmp = intCmp(a.SizeBytes, b.SizeBytes)
-		default:
-			cmp = strings.Compare(a.Name, b.Name)
-		}
-		if spec.desc {
-			return cmp > 0
-		}
-		return cmp < 0
+		return records[i].Name < records[j].Name
 	})
 }
 

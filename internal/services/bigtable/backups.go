@@ -261,7 +261,7 @@ func (a *adminServer) ListBackups(_ context.Context, req *btapb.ListBackupsReque
 			filtered = append(filtered, rec)
 		}
 	}
-	sortRecords(filtered, parseOrderBy(req.GetOrderBy()))
+	sortRecords(filtered)
 	page, nextToken, err := paginate(filtered, req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err
