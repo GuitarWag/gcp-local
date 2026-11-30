@@ -8,6 +8,69 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-11-30
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (173 Go, 48 Python, 51 TypeScript, 272 total), and AGENTS.md notes
+  the sqladmin v1beta4 surface on the cloudsql line. Closes #281.
+
+## [0.24.0] - 2026-11-30
+
+### Added
+
+- **Metadata console page.** The console now has a Metadata page at
+  `/console/metadata` showing the project id, numeric project id,
+  service account email, aliases and scopes, a JWKS card for the
+  published RS256 key, and access-token and ID-token actions. Closes #260.
+
+- **Cloud Build emulator.** `cloudbuild.googleapis.com` v1 builds CRUD and
+  build triggers over REST, on global and regional paths, with a timed
+  `QUEUED -> WORKING -> SUCCESS` lifecycle and longrunning operation views
+  over builds. Builds never run containers. Closes #67.
+
+## [0.23.1] - 2026-11-30
+
+### Fixed
+
+- **Factory fix teams use the open PR.** A fix team took the last PR that GitHub links to the issue, also when that PR was merged and only mentioned the issue. Team f38 started on the merged branch `feat/factory-speed`. The team now takes the last open PR, the same rule as the release script.
+
+## [0.23.0] - 2026-11-29
+
+### Added
+
+- **`gcp-local start --no-daemon --exit-with-parent`.** The emulator stops when the process that started it exits, also after `kill -9`. The Go, Python and TypeScript test harnesses use the flag, so a stopped test run no longer leaves emulators behind. Before this change, factory agents left about 12 emulators every 5 minutes.
+
+## [0.22.0] - 2026-11-29
+
+### Added
+
+- **Workflows API emulator.** The emulator now serves the Workflows
+  `v1` REST surface: workflow definitions CRUD per location, with every
+  mutating call returning an immediately-done Operation that
+  `operations.get` retrieves. Executions and the interpreter land in a
+  follow-up.
+
+- **Bigtable console page.** The web console now has a real Bigtable inspection page with tables, column families, and rows, replacing the stub card. Closes #70.
+
+## [0.21.0] - 2026-11-29
+
+### Added
+
+- **GCS HMAC keys.** The emulator now serves the GCS HMAC key surface:
+  create, list, get, update and delete under
+  `/storage/v1/projects/{project}/hmacKeys`, plus the project service
+  account endpoint. S3-interop tools and the real Go, Python and
+  TypeScript storage SDKs can create and rotate HMAC keys against
+  gcp-local. Closes #225.
+
+### Fixed
+
+- **Factory closes a stuck team.** When a team gets 3 idle nudges with no new commit, the orchestrator closes the team and drops its claim, so the build slot is free for a new team. Set the limit with `FACTORY_TEAM_NUDGES`.
+
+- **Factory survives a GitHub outage.** The orchestrator runs each tick in a subshell, and a failed label count counts as 0. A GitHub 504 on 2026-11-29 gave an empty count, the arithmetic failed, and the orchestrator stopped for 7 hours.
+
 ## [0.20.3] - 2026-11-29
 
 ### Fixed
@@ -944,7 +1007,13 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.20.3...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.1
+[0.24.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.0
+[0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1
+[0.23.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.0
+[0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
+[0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
 [0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
 [0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
 [0.20.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.1

@@ -46,7 +46,7 @@ dashboard.
   variables.
 - Persists state to BoltDB or keeps it in memory, your choice.
 - Boots in ~50 ms. Restarts cleanly. Resets state on demand.
-- Has 209 integration tests using the real SDK clients, including
+- Has 272 integration tests using the real SDK clients, including
   race-detector-clean concurrency tests.
 
 ---
@@ -145,7 +145,8 @@ exactly like the real services for the surface you actually use.
 
 Open `http://localhost:4443/dashboard` to see buckets, topics, secrets, and
 queues update live as your app writes to them. For a richer, per-service
-view — log tail, object preview, message peek, encrypt/decrypt forms — open
+view — log tail, object preview, message peek, encrypt/decrypt forms, and a
+Bigtable page that inspects tables, column families, and rows — open
 `http://localhost:4443/console`.
 
 To poke at the console with realistic data instead of a blank slate,
@@ -359,11 +360,13 @@ services:
 | Memorystore      | working           | miniredis on its own port. Disabled by default.    |
 | Cloud Run        | working (subset)  | REST CRUD + invoke. Either proxies to `backendUrl` or spawns the configured `command` on first invoke (PORT + K_SERVICE env, cached child handle, terminated on resource delete / shutdown). No container image support. |
 | Cloud Functions  | working (subset)  | Same shape as Cloud Run.                           |
+| Cloud Build      | working (subset)  | Builds CRUD + trigger stub over REST — global and regional paths — with fixture `QUEUED -> WORKING -> SUCCESS` lifecycle and no container execution. |
 | CloudSQL         | working (subset)  | REST instance admin + real Postgres or MySQL wire protocol. Engines: `sqlite` (default, Postgres-wire), `mysql` (MySQL-wire). Both backed by in-memory sqlite. Per-instance TCP listener, schema + CRUD + transactions. Also serves the sqladmin v1beta4 surface: databases CRUD, backupRuns (newest first, paginated), a static flags table filtered by databaseVersion, and operations.get that reports DONE immediately. pgembedded opt-in not yet implemented. |
 | Metadata server  | working           | `/computeMetadata/v1/...` shaped like GCE/Cloud Run's metadata service. `instance/service-accounts/default/{token,email,scopes,identity}`, `project/{project-id,numeric-project-id}`. Identity endpoint returns an RS256-signed JWT carrying the requested `audience`. |
 | IAM credentials  | working           | `iamcredentials.googleapis.com` `generateAccessToken` and `generateIdToken` for service-account impersonation. Shares signing key with metadata server. |
 | IAM policies     | working           | `:getIamPolicy` / `:setIamPolicy` / `:testIamPermissions` round-trip on Pub/Sub topics + subscriptions, Secret Manager secrets, KMS keyrings + keys, Cloud Tasks queues, Cloud Run services, Cloud Functions, and service accounts. GCS-shaped `GET/PUT /b/{bucket}/iam` for Cloud Storage buckets. No permission enforcement. |
 | IAM admin        | working (subset)  | `iam.googleapis.com` `projects.serviceAccounts` CRUD + `serviceAccounts.keys` create/list/delete with a fake base64 credentials JSON payload. |
+| Workflows        | working           | Workflow definitions CRUD per location via the real REST surface; every mutating call returns a done Operation, retrievable with `operations.get`. Executions land in #98. |
 | Bigtable         | working (subset)  | Data plane: `MutateRow`, `MutateRows`, `ReadRows` (chunk streaming, row keys/ranges, `RowsLimit`, reversed scans), `SampleRowKeys`, `CheckAndMutateRow`, and the row-filter tree (Chain, Interleave, Condition, regex/range/limit/label filters). Admin: `CreateTable`, `ListTables`, `GetTable`, `DeleteTable`, `ModifyColumnFamilies`, `DropRowRange`. `ReadModifyWriteRow` and query/change-stream RPCs return `UNIMPLEMENTED`. |
 | Spanner          | working (subset)  | Databases via DatabaseAdmin (`CREATE/ALTER/DROP TABLE`), sessions, `ExecuteSql` (SELECT + DML), `Read` (point keys + ranges), `Commit` (all 5 mutation types), transactions (buffered DML/mutations, apply-or-discard on commit/rollback), streaming. Partitioned queries, interleaved tables, and indexes are not supported. |
 | Service Usage    | working           | Static catalog of every emulated service, per-project enable/disable state, synchronous batchEnable operations. |
@@ -502,19 +505,19 @@ OTLP-gRPC collector. Any other value is rejected at start-up.
 # Go (173 tests, race-detector clean)
 cd tests/go && go test -race ./...
 
-# Python (29 tests)
+# Python (48 tests)
 cd tests/python
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 
-# TypeScript (25 tests)
+# TypeScript (51 tests)
 cd tests/typescript
 pnpm install
 pnpm test
 ```
 
-227 integration tests total. Tests use the real GCP client libraries — they
+272 integration tests total. Tests use the real GCP client libraries — they
 exercise the same wire surface your production code will hit.
 
 ## Divergences from the design spec

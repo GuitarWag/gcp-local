@@ -225,7 +225,10 @@ close_team() {
 spawn_team() {
   local role=$1 issue=$2 branch size wt pr id
   if [ "$role" = fix ]; then
-    pr=$(gh issue view "$issue" -R "$REPO" --json closedByPullRequestsReferences -q '.closedByPullRequestsReferences[-1].number // ""')
+    # A merged PR can also mention the issue with a closing keyword.
+    pr=$(for n in $(gh issue view "$issue" -R "$REPO" --json closedByPullRequestsReferences -q '.closedByPullRequestsReferences[].number'); do
+      [ "$(gh pr view "$n" -R "$REPO" --json state -q .state)" = OPEN ] && echo "$n"
+    done | tail -1)
     branch=$([ -n "$pr" ] && gh pr view "$pr" -R "$REPO" --json headRefName -q .headRefName)
     size=2
   else
