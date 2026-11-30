@@ -1434,3 +1434,245 @@ func TestConsoleMetadataDisabled(t *testing.T) {
 		t.Errorf("sidebar links /console/metadata:\n%s", sidebar)
 	}
 }
+
+// TestConsolePubSubCounts exercises GET /console/api/pubsub/counts across
+// the pull/ack lifecycle against the real REST surface, and cross-checks
+// the counts with the peek rows at every step.
+func TestConsolePubSubCounts(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v1/projects/local-project"
+	topicName := "projects/local-project/topics/console-counts-t"
+	subName := "projects/local-project/subscriptions/console-counts-s"
+
+	if r, b := doJSON(t, http.MethodPut, base+"/topics/console-counts-t", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("topic: %d %s", r.StatusCode, b)
+	}
+	if r, b := doJSON(t, http.MethodPut, base+"/subscriptions/console-counts-s", map[string]any{
+		"topic": topicName,
+	}); r.StatusCode != http.StatusOK {
+		t.Fatalf("sub: %d %s", r.StatusCode, b)
+	}
+
+	type countsEntry struct {
+		Subscription string `json:"subscription"`
+		Topic        string `json:"topic"`
+		Queued       int    `json:"queued"`
+		Inflight     int    `json:"inflight"`
+	}
+	countsFor := func() []countsEntry {
+		t.Helper()
+		resp, err := http.Get(em.URL("/console/api/pubsub/counts?topic=" + url.QueryEscape(topicName)))
+		if err != nil {
+			t.Fatalf("counts: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("counts status = %d body=%s", resp.StatusCode, body)
+		}
+		var out struct {
+			Counts []countsEntry `json:"counts"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode counts: %v body=%s", err, body)
+		}
+		return out.Counts
+	}
+	entryFor := func(counts []countsEntry, name string) countsEntry {
+		t.Helper()
+		for _, c := range counts {
+			if c.Subscription == name {
+				return c
+			}
+		}
+		t.Fatalf("no count entry for %s: %+v", name, counts)
+		return countsEntry{}
+	}
+
+	type peekRow struct {
+		MessageID string `json:"messageId"`
+		Inflight  bool   `json:"inflight"`
+	}
+	peekRows := func() []peekRow {
+		t.Helper()
+		resp, err := http.Get(em.URL("/console/api/pubsub/peek?subscription=" + url.QueryEscape(subName) + "&limit=20"))
+		if err != nil {
+			t.Fatalf("peek: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("peek status = %d body=%s", resp.StatusCode, body)
+		}
+		var out struct {
+			Messages []peekRow `json:"messages"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode peek: %v body=%s", err, body)
+		}
+		return out.Messages
+	}
+	inflightRows := func(rows []peekRow) int {
+		n := 0
+		for _, r := range rows {
+			if r.Inflight {
+				n++
+			}
+		}
+		return n
+	}
+	assertCountsAgree := func(counts []countsEntry, rows []peekRow) {
+		t.Helper()
+		e := entryFor(counts, subName)
+		if e.Queued != len(rows) || e.Inflight != inflightRows(rows) {
+			t.Errorf("counts %d/%d disagree with peek rows %d (inflight %d)",
+				e.Queued, e.Inflight, len(rows), inflightRows(rows))
+		}
+	}
+
+	// Fresh subscription: queued=0, inflight=0.
+	counts := countsFor()
+	if len(counts) != 1 {
+		t.Fatalf("counts = %+v, want 1 entry", counts)
+	}
+	e := entryFor(counts, subName)
+	if e.Topic != topicName {
+		t.Errorf("topic = %q, want %q", e.Topic, topicName)
+	}
+	if e.Queued != 0 || e.Inflight != 0 {
+		t.Errorf("fresh entry = queued %d inflight %d, want 0/0", e.Queued, e.Inflight)
+	}
+	assertCountsAgree(counts, peekRows())
+
+	// Publish one message.
+	msgData := base64.StdEncoding.EncodeToString([]byte("counts-msg"))
+	resp, b := doJSON(t, http.MethodPost, base+"/topics/console-counts-t:publish", map[string]any{
+		"messages": []map[string]any{{"data": msgData}},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("publish: %d %s", resp.StatusCode, b)
+	}
+	var pubResp struct {
+		MessageIDs []string `json:"messageIds"`
+	}
+	if err := json.Unmarshal(b, &pubResp); err != nil {
+		t.Fatalf("decode publish: %v body=%s", err, b)
+	}
+	if len(pubResp.MessageIDs) != 1 {
+		t.Fatalf("publish returned %d message IDs, want 1", len(pubResp.MessageIDs))
+	}
+
+	counts = countsFor()
+	e = entryFor(counts, subName)
+	if e.Queued != 1 || e.Inflight != 0 {
+		t.Errorf("after publish entry = queued %d inflight %d, want 1/0", e.Queued, e.Inflight)
+	}
+	assertCountsAgree(counts, peekRows())
+
+	// Pull through the REST surface: message becomes inflight.
+	pullRespRaw, pb := doJSON(t, http.MethodPost, base+"/subscriptions/console-counts-s:pull", map[string]any{
+		"maxMessages":       1,
+		"returnImmediately": true,
+	})
+	if pullRespRaw.StatusCode != http.StatusOK {
+		t.Fatalf("pull: %d %s", pullRespRaw.StatusCode, pb)
+	}
+	var pullResp struct {
+		ReceivedMessages []struct {
+			AckID string `json:"ackId"`
+		} `json:"receivedMessages"`
+	}
+	if err := json.Unmarshal(pb, &pullResp); err != nil {
+		t.Fatalf("decode pull: %v body=%s", err, pb)
+	}
+	if len(pullResp.ReceivedMessages) != 1 {
+		t.Fatalf("pull returned %d messages, want 1", len(pullResp.ReceivedMessages))
+	}
+	ackID := pullResp.ReceivedMessages[0].AckID
+	if ackID == "" {
+		t.Fatalf("pull returned empty ackId: %s", pb)
+	}
+
+	counts = countsFor()
+	e = entryFor(counts, subName)
+	if e.Queued != 1 || e.Inflight != 1 {
+		t.Errorf("after pull entry = queued %d inflight %d, want 1/1", e.Queued, e.Inflight)
+	}
+	assertCountsAgree(counts, peekRows())
+
+	// Ack right after pull.
+	ackResp, ab := doJSON(t, http.MethodPost, base+"/subscriptions/console-counts-s:acknowledge", map[string]any{
+		"ackIds": []string{ackID},
+	})
+	if ackResp.StatusCode != http.StatusOK {
+		t.Fatalf("ack: %d %s", ackResp.StatusCode, ab)
+	}
+
+	counts = countsFor()
+	e = entryFor(counts, subName)
+	if e.Queued != 0 || e.Inflight != 0 {
+		t.Errorf("after ack entry = queued %d inflight %d, want 0/0", e.Queued, e.Inflight)
+	}
+	assertCountsAgree(counts, peekRows())
+
+	// Missing topic param → 400 with a GCP-style error body.
+	respMissing, missingBody := doJSON(t, http.MethodGet, em.URL("/console/api/pubsub/counts"), nil)
+	if respMissing.StatusCode != http.StatusBadRequest {
+		t.Errorf("counts without topic status = %d, want 400 body=%s", respMissing.StatusCode, missingBody)
+	}
+	var missingErr struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(missingBody, &missingErr); err != nil {
+		t.Errorf("decode 400 body: %v body=%s", err, missingBody)
+	} else if missingErr.Error.Code != 400 || missingErr.Error.Message != "topic required" {
+		t.Errorf("400 body = %s, want code 400 message \"topic required\"", missingBody)
+	}
+
+	// Topic with no subscriptions → 200 with an empty counts list.
+	if r, b := doJSON(t, http.MethodPut, base+"/topics/console-counts-empty-t", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("empty topic: %d %s", r.StatusCode, b)
+	}
+	respEmpty, err := http.Get(em.URL("/console/api/pubsub/counts?topic=" + url.QueryEscape("projects/local-project/topics/console-counts-empty-t")))
+	if err != nil {
+		t.Fatalf("counts empty topic: %v", err)
+	}
+	defer respEmpty.Body.Close()
+	emptyBody, _ := io.ReadAll(respEmpty.Body)
+	if respEmpty.StatusCode != http.StatusOK {
+		t.Fatalf("counts empty topic status = %d body=%s", respEmpty.StatusCode, emptyBody)
+	}
+	var emptyOut struct {
+		Counts []countsEntry `json:"counts"`
+	}
+	if err := json.Unmarshal(emptyBody, &emptyOut); err != nil {
+		t.Fatalf("decode empty counts: %v body=%s", err, emptyBody)
+	}
+	if len(emptyOut.Counts) != 0 {
+		t.Errorf("counts for topic with no subscriptions = %+v, want []", emptyOut.Counts)
+	}
+
+	// The Pub/Sub page renders and embeds the counts-line JS.
+	page, err := http.Get(em.URL("/console/pubsub"))
+	if err != nil {
+		t.Fatalf("pubsub page: %v", err)
+	}
+	defer page.Body.Close()
+	pageBody, _ := io.ReadAll(page.Body)
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("pubsub page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("pubsub page content-type = %q", ct)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, "/console/api/pubsub/counts") {
+		t.Errorf("pubsub page JS lacks the counts endpoint call")
+	}
+	if !strings.Contains(pageText, "queued") || !strings.Contains(pageText, "inflight") {
+		t.Errorf("pubsub page JS lacks the counts-line rendering")
+	}
+}
