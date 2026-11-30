@@ -9,6 +9,8 @@ import (
 
 	"cloud.google.com/go/bigtable"
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
+	iampb "cloud.google.com/go/iam/apiv1/iampb"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -954,5 +956,233 @@ func TestBigtableRestore(t *testing.T) {
 	err = admin.RestoreTable(ctx, "no-such", "cluster1", "missing")
 	if status.Code(err) != codes.NotFound {
 		t.Errorf("restore from missing backup = %v, want NOT_FOUND", err)
+	}
+}
+
+// ---- table IAM (#302) ----
+
+func TestBigtableIAM(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mustTable(t, admin, "iam")
+	raw := rawAdminClient(t)
+	name := bigtableTableName("iam")
+
+	// fresh table → version 1, no bindings, non-empty etag
+	p, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (fresh): %v", err)
+	}
+	if p.GetVersion() != 1 {
+		t.Errorf("version = %d, want 1", p.GetVersion())
+	}
+	if len(p.GetBindings()) != 0 {
+		t.Errorf("fresh bindings = %v, want none", p.GetBindings())
+	}
+	if len(p.GetEtag()) == 0 {
+		t.Error("fresh etag is empty")
+	}
+
+	// set a policy with one binding → returned policy carries it
+	setResp, err := raw.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{
+		Resource: name,
+		Policy: &iampb.Policy{
+			Version: 1,
+			Bindings: []*iampb.Binding{
+				{Role: "roles/bigtable.viewer", Members: []string{"user:alice@example.com"}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetIamPolicy: %v", err)
+	}
+	if len(setResp.GetBindings()) != 1 || setResp.GetBindings()[0].GetRole() != "roles/bigtable.viewer" {
+		t.Fatalf("SetIamPolicy returned %+v", setResp)
+	}
+	if len(setResp.GetEtag()) == 0 {
+		t.Error("set etag is empty")
+	}
+
+	// follow-up get round-trips role, members and etag
+	got, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (after set): %v", err)
+	}
+	if len(got.GetBindings()) != 1 {
+		t.Fatalf("round-trip bindings = %v, want 1", got.GetBindings())
+	}
+	b := got.GetBindings()[0]
+	if b.GetRole() != "roles/bigtable.viewer" {
+		t.Errorf("role = %q, want roles/bigtable.viewer", b.GetRole())
+	}
+	if len(b.GetMembers()) != 1 || b.GetMembers()[0] != "user:alice@example.com" {
+		t.Errorf("members = %v, want [user:alice@example.com]", b.GetMembers())
+	}
+	if string(got.GetEtag()) != string(setResp.GetEtag()) {
+		t.Errorf("etag changed between set and get: %q vs %q", setResp.GetEtag(), got.GetEtag())
+	}
+
+	// a binding with a condition round-trips the expression
+	condExpr := `request.resource.name.startsWith("projects/")`
+	_, err = raw.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{
+		Resource: name,
+		Policy: &iampb.Policy{
+			Version: 1,
+			Bindings: []*iampb.Binding{
+				{
+					Role:      "roles/bigtable.reader",
+					Members:   []string{"user:bob@example.com"},
+					Condition: &expr.Expr{Expression: condExpr},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetIamPolicy (condition): %v", err)
+	}
+	got2, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (after condition set): %v", err)
+	}
+	if len(got2.GetBindings()) != 1 {
+		t.Fatalf("condition round-trip bindings = %v, want 1", got2.GetBindings())
+	}
+	c := got2.GetBindings()[0].GetCondition()
+	if c == nil {
+		t.Fatal("condition lost in round-trip")
+	}
+	if c.GetExpression() != condExpr {
+		t.Errorf("condition expression = %q, want %q", c.GetExpression(), condExpr)
+	}
+
+	// testIamPermissions echoes exactly the requested permissions
+	resp, err := raw.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{
+		Resource:    name,
+		Permissions: []string{"bigtable.tables.get", "bigtable.tables.list"},
+	})
+	if err != nil {
+		t.Fatalf("TestIamPermissions: %v", err)
+	}
+	if len(resp.GetPermissions()) != 2 ||
+		resp.GetPermissions()[0] != "bigtable.tables.get" ||
+		resp.GetPermissions()[1] != "bigtable.tables.list" {
+		t.Errorf("permissions = %v, want [bigtable.tables.get bigtable.tables.list]", resp.GetPermissions())
+	}
+
+	// missing table → NOT_FOUND on all three methods
+	missing := bigtableTableName("iam-missing")
+	if _, err = raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: missing}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetIamPolicy (missing table) = %v, want NOT_FOUND", err)
+	}
+	if _, err = raw.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: missing, Policy: &iampb.Policy{Version: 1}}); status.Code(err) != codes.NotFound {
+		t.Errorf("SetIamPolicy (missing table) = %v, want NOT_FOUND", err)
+	}
+	if _, err = raw.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: missing}); status.Code(err) != codes.NotFound {
+		t.Errorf("TestIamPermissions (missing table) = %v, want NOT_FOUND", err)
+	}
+
+	// missing backup → NOT_FOUND
+	missingBackup := "projects/testproj/instances/testinst/clusters/cluster1/backups/missing"
+	if _, err = raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: missingBackup}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetIamPolicy (missing backup) = %v, want NOT_FOUND", err)
+	}
+}
+
+func TestBigtableIAMBackup(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mustTable(t, admin, "iambak")
+	if err := admin.CreateBackup(ctx, "iambak", "cluster1", "iam-bak", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	raw := rawAdminClient(t)
+	name := "projects/testproj/instances/testinst/clusters/cluster1/backups/iam-bak"
+
+	// fresh backup → version 1, no bindings, etag non-empty
+	p, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (fresh backup): %v", err)
+	}
+	if p.GetVersion() != 1 {
+		t.Errorf("version = %d, want 1", p.GetVersion())
+	}
+	if len(p.GetBindings()) != 0 {
+		t.Errorf("fresh backup bindings = %v, want none", p.GetBindings())
+	}
+	if len(p.GetEtag()) == 0 {
+		t.Error("fresh backup etag is empty")
+	}
+
+	// set → get round-trips
+	if _, err = raw.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{
+		Resource: name,
+		Policy: &iampb.Policy{
+			Version: 1,
+			Bindings: []*iampb.Binding{
+				{Role: "roles/bigtable.admin", Members: []string{"user:carol@example.com"}},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SetIamPolicy (backup): %v", err)
+	}
+	got, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (backup): %v", err)
+	}
+	if len(got.GetBindings()) != 1 || got.GetBindings()[0].GetRole() != "roles/bigtable.admin" {
+		t.Fatalf("backup round-trip = %+v", got)
+	}
+
+	// testIamPermissions echoes exactly
+	resp, err := raw.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{
+		Resource:    name,
+		Permissions: []string{"bigtable.backups.get"},
+	})
+	if err != nil {
+		t.Fatalf("TestIamPermissions (backup): %v", err)
+	}
+	if len(resp.GetPermissions()) != 1 || resp.GetPermissions()[0] != "bigtable.backups.get" {
+		t.Errorf("permissions = %v, want [bigtable.backups.get]", resp.GetPermissions())
+	}
+}
+
+func TestBigtableIAMPolicyDeletedWithTable(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mustTable(t, admin, "iamdel")
+	raw := rawAdminClient(t)
+	name := bigtableTableName("iamdel")
+
+	if _, err := raw.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{
+		Resource: name,
+		Policy: &iampb.Policy{
+			Version: 1,
+			Bindings: []*iampb.Binding{
+				{Role: "roles/bigtable.viewer", Members: []string{"user:alice@example.com"}},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SetIamPolicy: %v", err)
+	}
+
+	if err := admin.DeleteTable(ctx, "iamdel"); err != nil {
+		t.Fatalf("DeleteTable: %v", err)
+	}
+	if err := admin.CreateTable(ctx, "iamdel"); err != nil {
+		t.Fatalf("CreateTable (recreate): %v", err)
+	}
+
+	p, err := raw.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("GetIamPolicy (after delete + recreate): %v", err)
+	}
+	if len(p.GetBindings()) != 0 {
+		t.Errorf("bindings after delete + recreate = %v, want none", p.GetBindings())
+	}
+	if p.GetVersion() != 1 {
+		t.Errorf("version after delete + recreate = %d, want 1", p.GetVersion())
 	}
 }

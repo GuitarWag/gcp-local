@@ -78,6 +78,7 @@ func (a *adminServer) DeleteTable(_ context.Context, req *btapb.DeleteTableReque
 	if err := a.svc.deleteTable(req.Name); err != nil {
 		return nil, err
 	}
+	a.svc.cleanupPolicy(req.Name)
 	return &emptypb.Empty{}, nil
 }
 

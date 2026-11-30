@@ -3,7 +3,8 @@
 Covers the admin RPCs the high-level SDK does not fully exercise:
 UpdateTable (deletion_protection, change_stream_config, row_key_schema),
 GenerateConsistencyToken + CheckConsistency, backups (create, get, list,
-update, delete, copy) and RestoreTable.
+update, delete, copy), RestoreTable and the IAM policy surface
+(get/set/test_iam_permissions on tables and backups).
 
 The emulator is deliberately minimal: restore replays the source table's
 rows when the source table still exists and creates an empty table otherwise,
@@ -30,7 +31,9 @@ from google.cloud.bigtable.client import Client
 from google.cloud.bigtable_admin_v2.types import Backup, RestoreSourceType
 from google.cloud.bigtable_admin_v2.types import table as gba_types
 from google.cloud.bigtable_admin_v2.types.types import Type
+from google.iam.v1 import policy_pb2
 from google.protobuf.duration_pb2 import Duration
+from google.type import expr_pb2
 from google.protobuf.field_mask_pb2 import FieldMask
 from google.protobuf.timestamp_pb2 import Timestamp
 
@@ -529,13 +532,7 @@ def test_restore_table_preserves_data(client):
     assert op.done()
 
     api = client.table_admin_client
-    op = api._restore_table(
-        request={
-            "parent": instance.name,
-            "table_id": "restored-src",
-            "backup": backup.name,
-        }
-    )
+    op = table.restore("restored-src", backup_name=backup.name)
     assert op.done()
 
     md = op.metadata
@@ -559,25 +556,15 @@ def test_restore_table_existing_target_rejected(client):
     backup.create(cluster_id=CLUSTER_1)
 
     with pytest.raises(FailedPrecondition):
-        client.table_admin_client._restore_table(
-            request={
-                "parent": instance.name,
-                "table_id": "restore-target",
-                "backup": backup.name,
-            }
-        )
+        table.restore("restore-target", backup_name=backup.name)
 
 
 def test_restore_table_missing_backup_rejected(client):
     instance, table = _make_table(client, "restore-missing")
 
     with pytest.raises(NotFound):
-        client.table_admin_client._restore_table(
-            request={
-                "parent": instance.name,
-                "table_id": "restored-missing",
-                "backup": _backup_name(instance, "nope-missing"),
-            }
+        table.restore(
+            "restored-missing", backup_name=_backup_name(instance, "nope-missing")
         )
 
 
@@ -595,13 +582,7 @@ def test_restore_table_after_source_deleted(client):
     api = client.table_admin_client
     api.delete_table(request={"name": _table_name(instance, "restore-deleted")})
 
-    op = api._restore_table(
-        request={
-            "parent": instance.name,
-            "table_id": "restored-deleted",
-            "backup": backup.name,
-        }
-    )
+    op = table.restore("restored-deleted", backup_name=backup.name)
     assert op.done()
 
     md = op.metadata
@@ -615,3 +596,164 @@ def test_restore_table_after_source_deleted(client):
     assert restored_meta.restore_info.backup_info.backup == backup.name
 
     assert instance.table("restored-deleted").read_row("row1") is None
+
+
+# ---- IAM policy ------------------------------------------------------------
+
+IAM_ROLE = "roles/bigtable.viewer"
+IAM_MEMBER = "user:iam-policy@example.com"
+
+
+def _set_one_binding(api, resource, role=IAM_ROLE, members=(IAM_MEMBER,)):
+    policy = policy_pb2.Policy(
+        bindings=[policy_pb2.Binding(role=role, members=list(members))]
+    )
+    return api.set_iam_policy(request={"resource": resource, "policy": policy})
+
+
+def test_iam_policy_fresh_table(client):
+    instance, table = _make_table(client, "iam-fresh-table")
+    api = client.table_admin_client
+    name = _table_name(instance, "iam-fresh-table")
+
+    policy = api.get_iam_policy(request={"resource": name})
+    assert policy.version == 1
+    assert len(policy.bindings) == 0
+    assert policy.etag
+
+
+def test_iam_policy_fresh_backup(client):
+    instance, table = _make_table(client, "iam-fresh-backup")
+    backup = _make_backup(instance, "iam-fresh-backup", "bk-fresh")
+    backup.create(cluster_id=CLUSTER_1)
+
+    api = client.table_admin_client
+    policy = api.get_iam_policy(request={"resource": backup.name})
+    assert policy.version == 1
+    assert len(policy.bindings) == 0
+    assert policy.etag
+
+
+def test_iam_policy_set_round_trip_table(client):
+    instance, table = _make_table(client, "iam-set-table")
+    api = client.table_admin_client
+    name = _table_name(instance, "iam-set-table")
+
+    returned = _set_one_binding(api, name)
+    assert len(returned.bindings) == 1
+    assert returned.bindings[0].role == IAM_ROLE
+    assert list(returned.bindings[0].members) == [IAM_MEMBER]
+
+    got = api.get_iam_policy(request={"resource": name})
+    assert len(got.bindings) == 1
+    assert got.bindings[0].role == IAM_ROLE
+    assert list(got.bindings[0].members) == [IAM_MEMBER]
+
+
+def test_iam_policy_set_round_trip_backup(client):
+    instance, table = _make_table(client, "iam-set-backup")
+    backup = _make_backup(instance, "iam-set-backup", "bk-set")
+    backup.create(cluster_id=CLUSTER_1)
+
+    api = client.table_admin_client
+    returned = _set_one_binding(api, backup.name)
+    assert len(returned.bindings) == 1
+    assert returned.bindings[0].role == IAM_ROLE
+    assert list(returned.bindings[0].members) == [IAM_MEMBER]
+
+    got = api.get_iam_policy(request={"resource": backup.name})
+    assert len(got.bindings) == 1
+    assert got.bindings[0].role == IAM_ROLE
+    assert list(got.bindings[0].members) == [IAM_MEMBER]
+
+
+def test_iam_policy_binding_condition_round_trip(client):
+    instance, table = _make_table(client, "iam-cond")
+    api = client.table_admin_client
+    name = _table_name(instance, "iam-cond")
+    expr = 'request.time < timestamp("2027-01-01T00:00:00Z")'
+
+    policy = policy_pb2.Policy(
+        bindings=[
+            policy_pb2.Binding(
+                role=IAM_ROLE,
+                members=[IAM_MEMBER],
+                condition=expr_pb2.Expr(expression=expr),
+            )
+        ]
+    )
+    api.set_iam_policy(request={"resource": name, "policy": policy})
+
+    got = api.get_iam_policy(request={"resource": name})
+    assert got.bindings[0].condition.expression == expr
+
+
+def test_iam_permissions_table(client):
+    instance, table = _make_table(client, "iam-perms")
+    api = client.table_admin_client
+    name = _table_name(instance, "iam-perms")
+    perms = ["bigtable.tables.readRows", "bigtable.tables.get"]
+
+    resp = api.test_iam_permissions(request={"resource": name, "permissions": perms})
+    assert list(resp.permissions) == perms
+
+
+def test_iam_permissions_backup(client):
+    instance, table = _make_table(client, "iam-perms-backup")
+    backup = _make_backup(instance, "iam-perms-backup", "bk-perms")
+    backup.create(cluster_id=CLUSTER_1)
+
+    api = client.table_admin_client
+    perms = ["bigtable.tables.readRows", "bigtable.tables.get"]
+
+    resp = api.test_iam_permissions(
+        request={"resource": backup.name, "permissions": perms}
+    )
+    assert list(resp.permissions) == perms
+
+
+def test_iam_policy_missing_table_not_found(client):
+    instance = client.instance(INSTANCE_ID)
+    api = client.table_admin_client
+    missing = _table_name(instance, "iam-missing")
+
+    with pytest.raises(NotFound):
+        api.get_iam_policy(request={"resource": missing})
+    with pytest.raises(NotFound):
+        api.set_iam_policy(request={"resource": missing, "policy": policy_pb2.Policy()})
+    with pytest.raises(NotFound):
+        api.test_iam_permissions(
+            request={"resource": missing, "permissions": ["bigtable.tables.get"]}
+        )
+
+
+def test_iam_policy_missing_backup_not_found(client):
+    instance = client.instance(INSTANCE_ID)
+    api = client.table_admin_client
+    missing = _backup_name(instance, "bk-missing")
+
+    with pytest.raises(NotFound):
+        api.get_iam_policy(request={"resource": missing})
+    with pytest.raises(NotFound):
+        api.set_iam_policy(request={"resource": missing, "policy": policy_pb2.Policy()})
+    with pytest.raises(NotFound):
+        api.test_iam_permissions(
+            request={"resource": missing, "permissions": ["bigtable.tables.get"]}
+        )
+
+
+def test_iam_policy_reset_after_backup_recreate(client):
+    instance, table = _make_table(client, "iam-del-src")
+    backup = _make_backup(instance, "iam-del-src", "bk-del")
+    backup.create(cluster_id=CLUSTER_1)
+    name = backup.name
+
+    api = client.table_admin_client
+    _set_one_binding(api, name)
+    api.delete_backup(request={"name": name})
+
+    backup2 = _make_backup(instance, "iam-del-src", "bk-del")
+    backup2.create(cluster_id=CLUSTER_1)
+
+    fresh = api.get_iam_policy(request={"resource": name})
+    assert len(fresh.bindings) == 0

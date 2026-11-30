@@ -589,3 +589,137 @@ describe("Deletion protection", () => {
     await expectError(admin.getTable({ name }), NOT_FOUND);
   });
 });
+
+// ---- IAM policy ------------------------------------------------------------
+
+function etagLength(etag: unknown): number {
+  if (!etag) return 0;
+  if (typeof etag === "string") return etag.length;
+  if (etag instanceof Uint8Array) return etag.length;
+  return String(etag).length;
+}
+
+const IAM_ROLE = "roles/bigtable.viewer";
+const IAM_MEMBER = "user:iam-policy@example.com";
+
+async function roundTripIamPolicy(resource: string): Promise<void> {
+  const [returned] = await admin.setIamPolicy({
+    resource,
+    policy: { bindings: [{ role: IAM_ROLE, members: [IAM_MEMBER] }] },
+  });
+  expect(returned.bindings?.[0]?.role).toBe(IAM_ROLE);
+  expect(returned.bindings?.[0]?.members ?? []).toEqual([IAM_MEMBER]);
+
+  const [got] = await admin.getIamPolicy({ resource });
+  expect(got.bindings?.[0]?.role).toBe(IAM_ROLE);
+  expect(got.bindings?.[0]?.members ?? []).toEqual([IAM_MEMBER]);
+}
+
+describe("IAM policy", () => {
+  it("returns version 1, no bindings and an etag for a fresh table and a fresh backup", async () => {
+    const name = await makeTable("iam-fresh-table");
+    const [tablePolicy] = await admin.getIamPolicy({ resource: name });
+    expect(tablePolicy.version).toBe(1);
+    expect(tablePolicy.bindings ?? []).toHaveLength(0);
+    expect(etagLength(tablePolicy.etag)).toBeGreaterThan(0);
+
+    await makeTable("iam-fresh-backup");
+    await createBackup("cluster-iam-fresh", "bk-fresh", tableName("iam-fresh-backup"));
+    const bname = backupName("cluster-iam-fresh", "bk-fresh");
+    const [backupPolicy] = await admin.getIamPolicy({ resource: bname });
+    expect(backupPolicy.version).toBe(1);
+    expect(backupPolicy.bindings ?? []).toHaveLength(0);
+    expect(etagLength(backupPolicy.etag)).toBeGreaterThan(0);
+  });
+
+  it("round-trips a binding on a table and a backup", async () => {
+    const name = await makeTable("iam-roundtrip");
+    await roundTripIamPolicy(name);
+
+    await makeTable("iam-roundtrip-backup");
+    await createBackup("cluster-iam-roundtrip", "bk-roundtrip", tableName("iam-roundtrip-backup"));
+    await roundTripIamPolicy(backupName("cluster-iam-roundtrip", "bk-roundtrip"));
+  });
+
+  it("round-trips a binding condition", async () => {
+    const name = await makeTable("iam-cond");
+    const expr = 'request.time < timestamp("2027-01-01T00:00:00Z")';
+
+    await admin.setIamPolicy({
+      resource: name,
+      policy: {
+        bindings: [{ role: IAM_ROLE, members: [IAM_MEMBER], condition: { expression: expr } }],
+      },
+    });
+
+    const [got] = await admin.getIamPolicy({ resource: name });
+    expect(got.bindings?.[0]?.condition?.expression).toBe(expr);
+  });
+
+  it("returns the requested permissions exactly on a table and a backup", async () => {
+    const perms = ["bigtable.tables.readRows", "bigtable.tables.get"];
+
+    const name = await makeTable("iam-perms");
+    const [resp1] = await admin.testIamPermissions({ resource: name, permissions: perms });
+    expect(resp1.permissions ?? []).toEqual(perms);
+
+    await makeTable("iam-perms-backup");
+    await createBackup("cluster-iam-perms", "bk-perms", tableName("iam-perms-backup"));
+    const [resp2] = await admin.testIamPermissions({
+      resource: backupName("cluster-iam-perms", "bk-perms"),
+      permissions: perms,
+    });
+    expect(resp2.permissions ?? []).toEqual(perms);
+  });
+
+  it("returns NOT_FOUND for a missing table and a missing backup", async () => {
+    await expectError(
+      admin.getIamPolicy({ resource: tableName("iam-missing") }),
+      NOT_FOUND,
+    );
+    await expectError(
+      admin.setIamPolicy({
+        resource: tableName("iam-missing"),
+        policy: { bindings: [{ role: IAM_ROLE, members: [IAM_MEMBER] }] },
+      }),
+      NOT_FOUND,
+    );
+    await expectError(
+      admin.testIamPermissions({
+        resource: tableName("iam-missing"),
+        permissions: ["bigtable.tables.get"],
+      }),
+      NOT_FOUND,
+    );
+
+    const missingBackup = backupName("cluster-iam-missing", "nope-missing");
+    await expectError(admin.getIamPolicy({ resource: missingBackup }), NOT_FOUND);
+    await expectError(
+      admin.setIamPolicy({
+        resource: missingBackup,
+        policy: { bindings: [{ role: IAM_ROLE, members: [IAM_MEMBER] }] },
+      }),
+      NOT_FOUND,
+    );
+    await expectError(
+      admin.testIamPermissions({ resource: missingBackup, permissions: ["bigtable.tables.get"] }),
+      NOT_FOUND,
+    );
+  });
+
+  it("resets the policy when a backup is deleted and recreated", async () => {
+    const name = await makeTable("iam-del-src");
+    await createBackup("cluster-iam-del", "bk-del", name);
+    const bname = backupName("cluster-iam-del", "bk-del");
+
+    await admin.setIamPolicy({
+      resource: bname,
+      policy: { bindings: [{ role: IAM_ROLE, members: [IAM_MEMBER] }] },
+    });
+    await admin.deleteBackup({ name: bname });
+
+    await createBackup("cluster-iam-del", "bk-del", name);
+    const [fresh] = await admin.getIamPolicy({ resource: bname });
+    expect(fresh.bindings ?? []).toHaveLength(0);
+  });
+});

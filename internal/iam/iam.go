@@ -31,7 +31,7 @@ const Namespace = "iam/policies"
 // is recomputed from the canonicalised binding set on every write so
 // concurrent edits collide with a deterministic value.
 type Policy struct {
-	Version  int       `json:"version"`
+	Version  int32     `json:"version"`
 	Bindings []Binding `json:"bindings"`
 	Etag     string    `json:"etag,omitempty"`
 }

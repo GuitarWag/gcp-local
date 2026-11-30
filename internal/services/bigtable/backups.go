@@ -352,6 +352,7 @@ func (a *adminServer) DeleteBackup(_ context.Context, req *btapb.DeleteBackupReq
 	if err := a.svc.deleteBackup(name); err != nil {
 		return nil, err
 	}
+	a.svc.cleanupPolicy(name)
 	return &emptypb.Empty{}, nil
 }
 
