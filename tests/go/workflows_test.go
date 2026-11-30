@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -897,4 +898,620 @@ func TestWorkflowsExecutionListPagination(t *testing.T) {
 	}
 
 	// The walk above already asserts the final page carries no nextPageToken.
+}
+
+// === Execution constructs coverage (coverage ratchet) ==================
+
+// runAndPoll creates the given execution and polls it to a terminal state.
+func runAndPoll(t *testing.T, em *testutil.Emulator, wfID, argument string) map[string]any {
+	t.Helper()
+	created := createExecution(t, em, wfID, argument)
+	execID := execIDFrom(t, created)
+	return waitTerminal(t, em, wfID, execID)
+}
+
+// assertFailedContains requires the record to be FAILED and the error
+// payload message to contain the want substring.
+func assertFailedContains(t *testing.T, rec map[string]any, want string) {
+	t.Helper()
+	if rec["state"] != "FAILED" {
+		t.Fatalf("state = %v, want FAILED: %v", rec["state"], rec)
+	}
+	payload := decodeErrorPayload(t, rec)
+	msg, _ := payload["message"].(string)
+	if !strings.Contains(msg, want) {
+		t.Errorf("payload message = %q, want substring %q", msg, want)
+	}
+}
+
+// resultJSON returns the raw JSON result carried by the record.
+func resultJSON(t *testing.T, rec map[string]any) string {
+	t.Helper()
+	result, _ := rec["result"].(string)
+	if result == "" {
+		t.Fatalf("record has no result: %v", rec)
+	}
+	return result
+}
+
+// resultString requires the result to be a JSON string and returns contents.
+func resultString(t *testing.T, rec map[string]any) string {
+	t.Helper()
+	result := resultJSON(t, rec)
+	var decoded any
+	if err := json.Unmarshal([]byte(result), &decoded); err != nil {
+		t.Fatalf("result %q is not valid JSON: %v", result, err)
+	}
+	s, ok := decoded.(string)
+	if !ok {
+		t.Fatalf("result = %v, want a string", decoded)
+	}
+	return s
+}
+
+func TestWorkflowsExecutionSwitch(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	t.Run("matched case with steps", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - n: 3\n" +
+			"    - pick:\n" +
+			"        switch:\n" +
+			"          - condition: \"${n} >= 3\"\n" +
+			"            steps:\n" +
+			"              - return: \"${n} is big\"\n" +
+			"          - condition: \"${n} < 3\"\n" +
+			"            return: \"${n} is small\"\n"
+		mustCreateWorkflow(t, client, "exec-sw-steps", source)
+		rec := runAndPoll(t, em, "exec-sw-steps", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if s := resultString(t, rec); s != "3 is big" {
+			t.Errorf("result = %q, want %q", s, "3 is big")
+		}
+	})
+
+	t.Run("matched case with return", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - flag: true\n" +
+			"    - pick:\n" +
+			"        switch:\n" +
+			"          - condition: \"${flag}\"\n" +
+			"            return: \"flag matched\"\n" +
+			"          - condition: \"${never}\"\n" +
+			"            return: \"never\"\n"
+		mustCreateWorkflow(t, client, "exec-sw-return", source)
+		rec := runAndPoll(t, em, "exec-sw-return", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if s := resultString(t, rec); s != "flag matched" {
+			t.Errorf("result = %q, want %q", s, "flag matched")
+		}
+	})
+
+	t.Run("no-match falls through", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - flag: false\n" +
+			"    - pick:\n" +
+			"        switch:\n" +
+			"          - condition: \"${flag}\"\n" +
+			"            return: \"never\"\n"
+		mustCreateWorkflow(t, client, "exec-sw-none", source)
+		rec := runAndPoll(t, em, "exec-sw-none", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if _, ok := rec["result"]; ok {
+			t.Errorf("no-match execution carries a result: %v", rec["result"])
+		}
+	})
+
+	t.Run("condition errors", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - pick:\n" +
+			"        switch:\n" +
+			"          - condition: \"${nope}\"\n" +
+			"            return: \"x\"\n"
+		mustCreateWorkflow(t, client, "exec-sw-err", source)
+		rec := runAndPoll(t, em, "exec-sw-err", "")
+		assertFailedContains(t, rec, "undefined variable: nope")
+	})
+}
+
+func TestWorkflowsExecutionFor(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	tilLiteral := "main:\n" +
+		"  steps:\n" +
+		"    - init:\n" +
+		"        assign:\n" +
+		"          - total: 0\n" +
+		"    - loop:\n" +
+		"        for:\n" +
+		"          value: i\n" +
+		"          in: [1, 2, 3]\n" +
+		"          steps:\n" +
+		"            - step:\n" +
+		"                assign:\n" +
+		"                  - total: \"${total + i}\"\n" +
+		"    - return: \"${total}\"\n"
+	mustCreateWorkflow(t, client, "exec-for-list", tilLiteral)
+	rec := runAndPoll(t, em, "exec-for-list", "")
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if r := resultJSON(t, rec); r != "6" {
+		t.Errorf("result = %q, want %q", r, "6")
+	}
+
+	trange := "main:\n" +
+		"  steps:\n" +
+		"    - init:\n" +
+		"        assign:\n" +
+		"          - total: 0\n" +
+		"    - loop:\n" +
+		"        for:\n" +
+		"          value: i\n" +
+		"          in: ${range(1, 5)}\n" +
+		"          steps:\n" +
+		"            - step:\n" +
+		"                assign:\n" +
+		"                  - total: \"${total + i}\"\n" +
+		"    - return: \"${total}\"\n"
+	mustCreateWorkflow(t, client, "exec-for-range", trange)
+	rec = runAndPoll(t, em, "exec-for-range", "")
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if r := resultJSON(t, rec); r != "10" {
+		t.Errorf("result = %q, want %q", r, "10")
+	}
+}
+
+func TestWorkflowsExecutionReturn(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	mustCreateWorkflow(t, client, "exec-return", "main:\n  steps:\n    - return: \"hello world\"\n")
+	rec := runAndPoll(t, em, "exec-return", "")
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if s := resultString(t, rec); s != "hello world" {
+		t.Errorf("result = %q, want %q", s, "hello world")
+	}
+}
+
+func TestWorkflowsExecutionHttpPostAndCall(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	type observed struct {
+		method, body, header, query string
+	}
+	seen := make(chan observed, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		seen <- observed{r.Method, string(b), r.Header.Get("X-Test"), r.URL.Query().Get("q")}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"word":"hello"}`)
+	}))
+	defer backend.Close()
+
+	source := "main:\n" +
+		"  params: [base, who]\n" +
+		"  steps:\n" +
+		"    - fetch:\n" +
+		"        call: http.post\n" +
+		"        result: resp\n" +
+		"        args:\n" +
+		"          url: \"${base}/submit\"\n" +
+		"          headers:\n" +
+		"            X-Test: from-header\n" +
+		"          query:\n" +
+		"            q: one\n" +
+		"          body:\n" +
+		"            greeting: \"hi ${who}\"\n" +
+		"    - return: \"${resp.code} ${resp.body.word}\"\n"
+	mustCreateWorkflow(t, client, "exec-post", source)
+	argument := fmt.Sprintf(`{"base":"%s","who":"world"}`, backend.URL)
+	rec := runAndPoll(t, em, "exec-post", argument)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if s := resultString(t, rec); s != "200 hello" {
+		t.Errorf("result = %q, want %q", s, "200 hello")
+	}
+	obs := <-seen
+	if obs.method != http.MethodPost {
+		t.Errorf("backend saw method %q, want POST", obs.method)
+	}
+	if obs.body != `{"greeting":"hi world"}` {
+		t.Errorf("backend body = %q, want %q", obs.body, `{"greeting":"hi world"}`)
+	}
+	if obs.header != "from-header" {
+		t.Errorf("backend header = %q, want %q", obs.header, "from-header")
+	}
+	if obs.query != "one" {
+		t.Errorf("backend query = %q, want %q", obs.query, "one")
+	}
+
+	t.Run("string body", func(t *testing.T) {
+		type observed2 struct{ body string }
+		seen2 := make(chan observed2, 1)
+		strBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			seen2 <- observed2{string(b)}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"word":"hello"}`)
+		}))
+		defer strBackend.Close()
+		strSource := "main:\n" +
+			"  params: [base]\n" +
+			"  steps:\n" +
+			"    - fetch:\n" +
+			"        call: http.post\n" +
+			"        result: resp\n" +
+			"        args:\n" +
+			"          url: \"${base}/submit\"\n" +
+			"          body: \"raw-wire\"\n" +
+			"    - return: \"${resp.body.word}\"\n"
+		mustCreateWorkflow(t, client, "exec-post-str", strSource)
+		rec := runAndPoll(t, em, "exec-post-str", fmt.Sprintf(`"%s"`, strBackend.URL))
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if s := resultString(t, rec); s != "hello" {
+			t.Errorf("result = %q, want %q", s, "hello")
+		}
+		if obs2 := <-seen2; obs2.body != "raw-wire" {
+			t.Errorf("backend body = %q, want %q", obs2.body, "raw-wire")
+		}
+	})
+
+	callBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			t.Errorf("backend saw %q, want PUT", r.Method)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"word":"hello"}`)
+	}))
+	defer callBackend.Close()
+	callSource := "main:\n" +
+		"  params: [base]\n" +
+		"  steps:\n" +
+		"    - fetch:\n" +
+		"        call: http.call\n" +
+		"        result: resp\n" +
+		"        args:\n" +
+		"          url: \"${base}/put\"\n" +
+		"          method: \"PUT\"\n" +
+		"    - return: \"${resp.body.word}\"\n"
+	mustCreateWorkflow(t, client, "exec-call", callSource)
+	rec = runAndPoll(t, em, "exec-call", fmt.Sprintf(`"%s"`, callBackend.URL))
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("http.call state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if s := resultString(t, rec); s != "hello" {
+		t.Errorf("http.call result = %q, want %q", s, "hello")
+	}
+}
+
+func TestWorkflowsExecutionInterpolation(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	source := "main:\n" +
+		"  steps:\n" +
+		"    - init:\n" +
+		"        assign:\n" +
+		"          - m:\n" +
+		"              a: b\n" +
+		"              list: [10, 20, 30]\n" +
+		"              name: x\n" +
+		"          - nested:\n" +
+		"              deep: inner-value\n" +
+		"    - return: \"${m.name}:${m.a}:${m.list[1]}:${nested.deep}\"\n"
+	mustCreateWorkflow(t, client, "exec-interp", source)
+	rec := runAndPoll(t, em, "exec-interp", "")
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	if s := resultString(t, rec); s != "x:b:20:inner-value" {
+		t.Errorf("result = %q, want %q", s, "x:b:20:inner-value")
+	}
+}
+
+func TestWorkflowsExecutionOperators(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	source := "main:\n" +
+		"  steps:\n" +
+		"    - init:\n" +
+		"        assign:\n" +
+		"          - a: 10\n" +
+		"          - b: 3\n" +
+		"          - flag: true\n" +
+		"          - list: [1, 2, 3]\n" +
+		"    - return: \"${a + b} ${a * b} ${a / b} ${a % b} ${a > b} ${a <= 10} ${a > 5 and b < 4} ${a <= 5 or b > 2} ${not flag} ${1 in list} ${9 in list} ${'x' in {x: 1}} ${'hello ' + 'world'}\"\n"
+	mustCreateWorkflow(t, client, "exec-ops", source)
+	rec := runAndPoll(t, em, "exec-ops", "")
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+	}
+	want := "13 30 3.3333333333333335 1 true true true true false true false true hello world"
+	if s := resultString(t, rec); s != want {
+		t.Errorf("result = %q, want %q", s, want)
+	}
+}
+
+func TestWorkflowsExecutionErrorPaths(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	t.Run("unparseable source is rejected at deploy", func(t *testing.T) {
+		_, err := client.CreateWorkflow(context.Background(), &workflowspb.CreateWorkflowRequest{
+			Parent:     workflowsParent,
+			WorkflowId: "ok-id",
+			Workflow: &workflowspb.Workflow{
+				SourceCode: &workflowspb.Workflow_SourceContents{SourceContents: "::: not yaml ::"},
+			},
+		})
+		if apiCode(err) != http.StatusBadRequest {
+			t.Errorf("create unparseable source = %v, want 400", err)
+		}
+	})
+
+	t.Run("run-time structure failure", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - x: 1\n" +
+			"  frob: 2\n"
+		mustCreateWorkflow(t, client, "exec-err-structure", source)
+		rec := runAndPoll(t, em, "exec-err-structure", "")
+		assertFailedContains(t, rec, "unsupported routine key: frob")
+	})
+
+	t.Run("undefined variable", func(t *testing.T) {
+		mustCreateWorkflow(t, client, "exec-err-undef", "main:\n  steps:\n    - return: \"${nope}\"\n")
+		rec := runAndPoll(t, em, "exec-err-undef", "")
+		assertFailedContains(t, rec, "undefined variable: nope")
+	})
+
+	t.Run("type error", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - s: hello\n" +
+			"    - return: \"${s + 1}\"\n"
+		mustCreateWorkflow(t, client, "exec-err-type", source)
+		rec := runAndPoll(t, em, "exec-err-type", "")
+		assertFailedContains(t, rec, "invalid operands")
+	})
+
+	t.Run("switch case without steps or return", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - flag: true\n" +
+			"    - pick:\n" +
+			"        switch:\n" +
+			"          - condition: \"${flag}\"\n" +
+			"            nope: foo\n"
+		mustCreateWorkflow(t, client, "exec-err-sw", source)
+		rec := runAndPoll(t, em, "exec-err-sw", "")
+		assertFailedContains(t, rec, "switch condition body must have steps or return")
+	})
+
+	t.Run("for over a non-list", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - loop:\n" +
+			"        for:\n" +
+			"          value: i\n" +
+			"          in: 42\n" +
+			"          steps:\n" +
+			"            - x:\n" +
+			"                assign:\n" +
+			"                  - total: 1\n"
+		mustCreateWorkflow(t, client, "exec-err-for", source)
+		rec := runAndPoll(t, em, "exec-err-for", "")
+		assertFailedContains(t, rec, "for in must be a list")
+	})
+}
+
+func TestWorkflowsExecutionDeleteCascade(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	ctx := context.Background()
+
+	unblock := make(chan struct{})
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-unblock
+	}))
+	defer func() { backend.Close() }()
+	defer close(unblock)
+
+	quickSource := "main:\n  steps:\n    - return: \"done\"\n"
+	mustCreateWorkflow(t, client, "exec-cascade-quick", quickSource)
+	quickExec := runAndPoll(t, em, "exec-cascade-quick", "")
+	quickID := execIDFrom(t, quickExec)
+	if quickExec["state"] != "SUCCEEDED" {
+		t.Fatalf("quick state = %v, want SUCCEEDED: %v", quickExec["state"], quickExec)
+	}
+
+	blockSource := fmt.Sprintf("main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: \"%s/slow\"\n", backend.URL)
+	mustCreateWorkflow(t, client, "exec-cascade-block", blockSource)
+	blockExec := createExecution(t, em, "exec-cascade-block", "")
+	blockID := execIDFrom(t, blockExec)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rec := getExecution(t, em, "exec-cascade-block", blockID, "FULL")
+		if rec["state"] == "ACTIVE" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("blocking execution never became ACTIVE: %v", rec)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	for _, wfID := range []string{"exec-cascade-quick", "exec-cascade-block"} {
+		del, err := client.DeleteWorkflow(ctx, &workflowspb.DeleteWorkflowRequest{Name: workflowsParent + "/workflows/" + wfID})
+		if err != nil {
+			t.Fatalf("delete %s: %v", wfID, err)
+		}
+		if err := del.Wait(ctx); err != nil {
+			t.Fatalf("delete %s wait: %v", wfID, err)
+		}
+	}
+
+	for _, pair := range []struct {
+		wfID, execID string
+	}{{"exec-cascade-quick", quickID}, {"exec-cascade-block", blockID}} {
+		resp, body := doJSON(t, http.MethodGet, execBase(em, pair.wfID)+"/"+pair.execID, nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("get %s/%s after delete: %d %s, want 404", pair.wfID, pair.execID, resp.StatusCode, body)
+		}
+	}
+}
+
+func TestWorkflowsExecutionFormats(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	t.Run("operator formats", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - return: \"${2.5} ${-5} ${(1 + 2) * 3} ${10 - 3} ${2e2} ${'a' < 'b'} ${'b' > 'a'} ${'a' == 'a'} ${'a' == 'b'} ${1 in 'hello'} ${[1, 2, 3]}\"\n"
+		mustCreateWorkflow(t, client, "exec-fmt-ops", source)
+		rec := runAndPoll(t, em, "exec-fmt-ops", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		want := "2.5 -5 9 7 200 true true true false false [1, 2, 3]"
+		if s := resultString(t, rec); s != want {
+			t.Errorf("result = %q, want %q", s, want)
+		}
+	})
+
+	t.Run("typed list literal", func(t *testing.T) {
+		mustCreateWorkflow(t, client, "exec-fmt-list", "main:\n  steps:\n    - return: \"${[10, 20, 30]}\"\n")
+		rec := runAndPoll(t, em, "exec-fmt-list", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if r := resultJSON(t, rec); r != "[10,20,30]" {
+			t.Errorf("result = %q, want %q", r, "[10,20,30]")
+		}
+	})
+
+	t.Run("sorted map values", func(t *testing.T) {
+		source := "main:\n" +
+			"  steps:\n" +
+			"    - init:\n" +
+			"        assign:\n" +
+			"          - m:\n" +
+			"              name: x\n" +
+			"              a: b\n" +
+			"              list: [10, 20, 30]\n" +
+			"    - return: \"{${m}}\"\n"
+		mustCreateWorkflow(t, client, "exec-fmt-map", source)
+		rec := runAndPoll(t, em, "exec-fmt-map", "")
+		if rec["state"] != "SUCCEEDED" {
+			t.Fatalf("state = %v, want SUCCEEDED: %v", rec["state"], rec)
+		}
+		if s := resultString(t, rec); s != "{{a: b, list: [10, 20, 30], name: x}}" {
+			t.Errorf("result = %q, want %q", s, "{{a: b, list: [10, 20, 30], name: x}}")
+		}
+	})
+}
+
+func TestWorkflowsExecutionExprErrors(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	cases := []struct {
+		id   string
+		src  string
+		want string
+	}{
+		{"divzero", "main:\n  steps:\n    - return: \"${1 / 0}\"\n", "division by zero"},
+		{"modzero", "main:\n  steps:\n    - return: \"${1 % 0}\"\n", "modulo by zero"},
+		{"modnonwhole", "main:\n  steps:\n    - return: \"${2.5 % 2}\"\n", "modulo operands must be whole numbers"},
+		{"compare", "main:\n  steps:\n    - return: \"${5 < 'x'}\"\n", "cannot compare number and string"},
+		{"unary-neg", "main:\n  steps:\n    - return: \"${-'x'}\"\n", "invalid operand for unary -: string"},
+		{"indexoob", "main:\n  steps:\n    - return: \"${[1, 2, 3][9]}\"\n", "list index out of bounds"},
+		{"scalar-access", "main:\n  steps:\n    - return: \"${'hello'.a}\"\n", "cannot access field a on string"},
+		{"unknownfn", "main:\n  steps:\n    - return: \"${foo(1)}\"\n", "unknown function: foo"},
+		{"rangeargs", "main:\n  steps:\n    - return: \"${range('a', 5)}\"\n", "range() arguments must be numbers"},
+		{"badparen", "main:\n  steps:\n    - return: \"${(1 + 2}\"\n", "missing )"},
+		{"missingmapfield", "main:\n  steps:\n    - init:\n        assign:\n          - m:\n              a: b\n    - return: \"${m.zzz}\"\n", "no such field: zzz"},
+		{"mapbadkey", "main:\n  steps:\n    - return: \"${{a: 1}[1]}\"\n", "map key must be a string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			mustCreateWorkflow(t, client, "exec-err-"+tc.id, tc.src)
+			rec := runAndPoll(t, em, "exec-err-"+tc.id, "")
+			assertFailedContains(t, rec, tc.want)
+		})
+	}
+}
+
+func TestWorkflowsExecutionConstructErrors(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	cases := []struct {
+		id   string
+		src  string
+		want string
+	}{
+		{"twokeys", "main:\n  steps:\n    - just-a-scalar\n", "step must be a one-key mapping"},
+		{"unsupported", "main:\n  steps:\n    - parallel: foo\n", "unsupported construct: parallel"},
+		{"forat", "main:\n  steps:\n    - loop:\n        for:\n          value: i\n          at: 1\n", "unsupported construct: for with at"},
+		{"forwhile", "main:\n  steps:\n    - loop:\n        for:\n          value: i\n          while: true\n", "unsupported construct: for with while"},
+		{"forvaluename", "main:\n  steps:\n    - loop:\n        for:\n          in: [1]\n          steps:\n            - x:\n                assign:\n                  - total: 1\n", "for requires a value name"},
+		{"forin", "main:\n  steps:\n    - loop:\n        for:\n          value: i\n          steps:\n            - x:\n                assign:\n                  - total: 1\n", "for requires an in expression"},
+		{"forbodynotmap", "main:\n  steps:\n    - loop:\n        for: 42\n", "for must be a mapping"},
+		{"forstepsnotlist", "main:\n  steps:\n    - loop:\n        for:\n          value: i\n          in: [1]\n          steps:\n            foo: bar\n", "steps must be a list"},
+		{"assignnotlist", "main:\n  steps:\n    - init:\n        assign: not-a-list\n", "assign must be a list"},
+		{"assignedupentry", "main:\n  steps:\n    - init:\n        assign:\n          - {x: 1, y: 2}\n", "assign entry must be a one-key mapping"},
+		{"assignundef", "main:\n  steps:\n    - init:\n        assign:\n          - x: \"${zzz}\"\n", "assign x: undefined variable: zzz"},
+		{"switchnotlist", "main:\n  steps:\n    - pick:\n        switch: {}\n", "switch must be a list"},
+		{"switchnonmap", "main:\n  steps:\n    - pick:\n        switch:\n          - not-a-map\n", "switch condition must be a mapping"},
+		{"switchnocond", "main:\n  steps:\n    - pick:\n        switch:\n          - return: one\n", "switch condition missing"},
+		{"callnotname", "main:\n  steps:\n    - fetch:\n        call: 42\n", "call must name a connector"},
+		{"callnoargs", "main:\n  steps:\n    - fetch:\n        call: http.get\n", "call http.get requires args"},
+		{"calltooneof", "main:\n  steps:\n    - fetch:\n        call: http.fake\n", "unsupported construct: call to http.fake"},
+		{"callargnotmap", "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          - one\n          - two\n", "call http.get args must be a mapping"},
+		{"callmissingurl", "main:\n  steps:\n    - fetch:\n        call: http.get\n        args: {}\n", "call http.get: missing url"},
+		{"callbadurltype", "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: 42\n", "call http.get: url must be a string"},
+		{"callmissingmethod", "main:\n  steps:\n    - fetch:\n        call: http.call\n        args:\n          url: \"http://127.0.0.1:1/x\"\n", "call http.call: missing method"},
+		{"callheaderinstring", "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: \"http://127.0.0.1:1/x\"\n          headers:\n            X-Bad: 42\n", "header X-Bad must be a string"},
+		{"callquerystring", "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: \"http://127.0.0.1:1/x\"\n          query:\n            q: 42\n", "query q must be a string"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			mustCreateWorkflow(t, client, "exec-c-"+tc.id, tc.src)
+			rec := runAndPoll(t, em, "exec-c-"+tc.id, "")
+			assertFailedContains(t, rec, tc.want)
+		})
+	}
 }
