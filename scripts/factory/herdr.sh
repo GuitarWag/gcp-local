@@ -151,7 +151,8 @@ resident_pane() {
   pane=$(cat "$f" 2>/dev/null)
   if [ -n "$pane" ] && pane_alive "$pane"; then
     if agent_in_pane "$pane"; then echo "$pane"; return; fi
-    log "resident $1 exited; close its tab"
+    # stderr: callers read the pane id from stdout.
+    log "resident $1 exited; close its tab" >&2
     [ -n "$DRY" ] || close_pane_tab "$pane"
   fi
   rm -f "$f"
@@ -174,6 +175,8 @@ EOF
   pane=$(open_agent_tab "$role" "$wt" "$RESIDENT_AGENT" "$promptf") || return 1
   echo "$pane" >"$HOME_F/run/resident-$role.pane"
   log "start resident $role with $RESIDENT_AGENT (pane $pane)"
+  # The agent is not running yet; send the pass next tick.
+  return 1
 }
 
 # Starts a pass when the resident is idle. Returns 1 when it is busy.
