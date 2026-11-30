@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | proposed | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | proposed | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | proposed | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
@@ -26,34 +27,35 @@
 
 ```mermaid
 graph TD
-  n0["Delete test binaries after the run and sweep old ones"]
-  n1["Stop an idle opencode-pty daemon that leaks pipes"]
-  n2["Count repeated time-limit stops as failed attempts"]
-  n3["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n4["Close a stuck team after repeated nudges"]
-  n5["Blocked issues for second PRs, resident pass check"]
-  n6["Longer time limit for review and accept, build queue limit"]
-  n7["CVE dependency remediation for CI dependency scanning"]
-  n8["Remove the FizzBee verify stage"]
-  n9["Nudge the boss of an idle factory team"]
-  n10["Console UI initiative role"]
-  n11["Visible factory agents: herdr runner with resident janitor …"]
-  n12["Holdout acceptance scenarios between review and merge"]
-  n13["CI guardrails: mechanical checks over written rules"]
-  n14["Autonomous agent factory: label state machine, no human gate"]
-  n15["Spanner emulator: SQLite per database, buffered read-write …"]
-  n16["Adopt adrlog CLI for architecture decision records"]
-  n10 --> n14
-  n11 --> n14
-  n12 --> n14
-  n13 --> n14
-  n14 --> n16
-  n15 --> n16
-  n2 --> n6
-  n3 -. supersedes .-> n13
-  n5 --> n14
-  n6 --> n14
-  n8 --> n14
-  n9 --> n11
-  style n13 stroke-dasharray: 4
+  n0["Close a resident that works on one pass too long"]
+  n1["Delete test binaries after the run and sweep old ones"]
+  n2["Stop an idle opencode-pty daemon that leaks pipes"]
+  n3["Count repeated time-limit stops as failed attempts"]
+  n4["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n5["Close a stuck team after repeated nudges"]
+  n6["Blocked issues for second PRs, resident pass check"]
+  n7["Longer time limit for review and accept, build queue limit"]
+  n8["CVE dependency remediation for CI dependency scanning"]
+  n9["Remove the FizzBee verify stage"]
+  n10["Nudge the boss of an idle factory team"]
+  n11["Console UI initiative role"]
+  n12["Visible factory agents: herdr runner with resident janitor …"]
+  n13["Holdout acceptance scenarios between review and merge"]
+  n14["CI guardrails: mechanical checks over written rules"]
+  n15["Autonomous agent factory: label state machine, no human gate"]
+  n16["Spanner emulator: SQLite per database, buffered read-write …"]
+  n17["Adopt adrlog CLI for architecture decision records"]
+  n10 --> n12
+  n11 --> n15
+  n12 --> n15
+  n13 --> n15
+  n14 --> n15
+  n15 --> n17
+  n16 --> n17
+  n3 --> n7
+  n4 -. supersedes .-> n14
+  n6 --> n15
+  n7 --> n15
+  n9 --> n15
+  style n14 stroke-dasharray: 4
 ```
