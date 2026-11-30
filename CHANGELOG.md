@@ -8,6 +8,21 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-11-30
+
+### Fixed
+
+- **Factory: stop a leaking opencode-pty daemon.** The orchestrator now
+  stops an idle `opencode-pty` daemon that holds more than
+  `FACTORY_PTY_PIPES` (default 1000) open pipes. The daemon leaks the pipes
+  of finished shells and used more than 1 GB after one day.
+
+- **Test harness: delete the built binaries.** The Go integration tests now
+  delete the gcp-local and echofn binaries that they build when the run ends.
+  The factory orchestrator also deletes the binaries of killed test runs
+  after 3 hours. Before this change each run left about 130 MB in the temp
+  folder, and the leftovers filled the disk.
+
 ## [0.26.2] - 2026-11-30
 
 ### Changed
@@ -1051,7 +1066,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.26.3...HEAD
+[0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
 [0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
 [0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
 [0.26.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.0
