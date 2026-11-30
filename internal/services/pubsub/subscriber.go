@@ -69,6 +69,7 @@ func (s *Service) DeleteSubscription(name string) error {
 	s.stopPusher(name)
 	s.mu.Lock()
 	delete(s.queues, name)
+	delete(s.history, name)
 	s.mu.Unlock()
 	return nil
 }
@@ -137,6 +138,11 @@ func (s *Service) Acknowledge(subName string, ackIDs []string) error {
 	kept := q[:0]
 	for _, m := range q {
 		if _, ok := set[m.AckID]; ok && m.Inflight {
+			// Keep the message for seek-to-time replay; only the ack
+			// state changes. Pull never sees history entries.
+			m.Inflight = false
+			m.Deadline = time.Time{}
+			s.history[subName] = append(s.history[subName], m)
 			continue
 		}
 		kept = append(kept, m)
@@ -330,6 +336,7 @@ func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, nam
 		s.stopPusher(name)
 		s.mu.Lock()
 		delete(s.queues, name)
+		delete(s.history, name)
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	default:

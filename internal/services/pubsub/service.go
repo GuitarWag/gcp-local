@@ -21,6 +21,11 @@ type Service struct {
 	mu     sync.Mutex
 	queues map[string][]storedMessage // subscription name -> messages
 
+	// history holds delivered-and-acked messages so seek-to-time can
+	// re-mark them unacknowledged when the target precedes their publish
+	// time. Snapshot seek ignores it (ADR 20261129-033614: in-memory).
+	history map[string][]storedMessage
+
 	// subSeq assigns each backlog entry a per-subscription sequence value
 	// when it enters the queue. CreateSnapshot captures the current value
 	// as the snapshot offset; seek compares it against entry Seq values.
@@ -52,6 +57,7 @@ func New(store state.Store, cfg *config.Config) (*Service, error) {
 		store:      store,
 		project:    cfg.Project,
 		queues:     map[string][]storedMessage{},
+		history:    map[string][]storedMessage{},
 		subSeq:     map[string]uint64{},
 		pushClient: &http.Client{Timeout: 5 * time.Second},
 		ctx:        ctx,

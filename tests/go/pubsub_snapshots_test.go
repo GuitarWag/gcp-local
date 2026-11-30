@@ -354,6 +354,95 @@ func TestPubSubSeekByTime(t *testing.T) {
 	}
 }
 
+// TestPubSubSeekToTimeReplaysAcked pins the replay rule: a seek to a time
+// before a message's publish time marks that message unacknowledged again,
+// even when a pull already acked it (accept scenario S7).
+func TestPubSubSeekToTimeReplaysAcked(t *testing.T) {
+	em := testutil.Start(t)
+	client := newPubSubClient(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	topic, err := client.CreateTopic(ctx, "goseekr-t")
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	sub, err := client.CreateSubscription(ctx, "goseekr-s", pubsub.SubscriptionConfig{
+		Topic: topic, AckDeadline: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+
+	publishSync(t, topic, ctx, "replay-1")
+	acked := pullSyncMsgs(t, client, ctx, "goseekr-s", 1)
+	if len(acked) != 1 || string(acked[0].Data) != "replay-1" {
+		t.Fatalf("first pull = %v, want [replay-1]", acked)
+	}
+
+	// Seek to one minute before the message was published. The acked
+	// message must rejoin the backlog.
+	before := acked[0].PublishTime.Add(-time.Minute)
+	if err := sub.SeekToTime(ctx, before); err != nil {
+		t.Fatalf("seek: %v", err)
+	}
+	got := pullSync(t, client, ctx, "goseekr-s", 10)
+	if len(got) != 1 || got[0] != "replay-1" {
+		t.Errorf("after seek = %v, want [replay-1]", got)
+	}
+}
+
+// TestPubSubSeekDoesNotRestoreSeekDropped pins the other side of the rule:
+// messages a seek dropped stay dropped even when a later seek rewinds
+// before their publish time.
+func TestPubSubSeekDoesNotRestoreSeekDropped(t *testing.T) {
+	em := testutil.Start(t)
+	client := newPubSubClient(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	topic, err := client.CreateTopic(ctx, "goseekd-t")
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	sub, err := client.CreateSubscription(ctx, "goseekd-s", pubsub.SubscriptionConfig{
+		Topic: topic, AckDeadline: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+
+	publishSync(t, topic, ctx, "drop-1")
+	first := pullSyncMsgs(t, client, ctx, "goseekd-s", 1)
+	if len(first) != 1 || string(first[0].Data) != "drop-1" {
+		t.Fatalf("first pull = %v, want [drop-1]", first)
+	}
+	// Publish after the pull returns: the receive helper acks everything
+	// delivered inside its window, so keep-1 must not be in flight yet.
+	publishSync(t, topic, ctx, "keep-1")
+
+	// Forward seek past both publish times: keep-1 (unacked) is dropped
+	// by the seek, drop-1 (acked) stays acked.
+	if err := sub.SeekToTime(ctx, first[0].PublishTime.Add(time.Minute)); err != nil {
+		t.Fatalf("forward seek: %v", err)
+	}
+	if got := pullSync(t, client, ctx, "goseekd-s", 10); len(got) != 0 {
+		t.Fatalf("after forward seek = %v, want no messages", got)
+	}
+
+	// Rewind before both publish times: only the acked message returns.
+	// keep-1 was dropped by a seek, so it never comes back.
+	if err := sub.SeekToTime(ctx, first[0].PublishTime.Add(-time.Minute)); err != nil {
+		t.Fatalf("rewind seek: %v", err)
+	}
+	got := pullSync(t, client, ctx, "goseekd-s", 10)
+	if len(got) != 1 || got[0] != "drop-1" {
+		t.Errorf("after rewind = %v, want [drop-1]", got)
+	}
+}
+
 func TestPubSubSeekBySnapshot(t *testing.T) {
 	em := testutil.Start(t)
 	client := newPubSubClient(t, em)

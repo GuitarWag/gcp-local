@@ -377,6 +377,7 @@ func (s *subscriberServer) Pull(_ context.Context, req *pb.PullRequest) (*pb.Pul
 				Data:        m.Message.Data,
 				Attributes:  m.Message.Attributes,
 				OrderingKey: m.Message.OrderingKey,
+				PublishTime: timestamppb.New(m.Message.PublishTime),
 			},
 		})
 	}
@@ -472,6 +473,7 @@ func (s *subscriberServer) StreamingPull(stream pb.Subscriber_StreamingPullServe
 						Data:        m.Message.Data,
 						Attributes:  m.Message.Attributes,
 						OrderingKey: m.Message.OrderingKey,
+						PublishTime: timestamppb.New(m.Message.PublishTime),
 					},
 				})
 			}

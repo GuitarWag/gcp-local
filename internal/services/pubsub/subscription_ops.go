@@ -1,6 +1,9 @@
 package pubsub
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 // updateSubscription applies the field mask paths to the stored record.
 // The topic path is immutable, and an empty or unknown mask is rejected;
@@ -63,8 +66,10 @@ func (s *Service) modifyPushConfig(name string, push *pushConfig) error {
 }
 
 // seek drops every backlog entry covered by the target and exposes the rest
-// as unacknowledged. Entries already delivered-and-acked (expunged) never
-// come back — the real service has the same guarantee.
+// as unacknowledged. Acked messages live in history; a time seek restores
+// those published after the target (the real service replays them). Entries
+// dropped by a seek are gone — a later seek never restores them. Snapshot
+// seek ignores history, so only messages the ack left in the queue move.
 func (s *Service) seek(subName string, at time.Time, snapshot string) error {
 	sub, err := s.getSubscription(subName)
 	if err != nil {
@@ -105,6 +110,31 @@ func (s *Service) seek(subName string, at time.Time, snapshot string) error {
 		kept = append(kept, m)
 	}
 	s.queues[subName] = kept
+	if snapshot != "" {
+		return nil
+	}
+	// Time seek: replay acked messages published after the target. They
+	// rejoin the queue with a clean ack state; the stale ack ID goes so
+	// only a fresh pull can deliver them again.
+	hist := s.history[subName]
+	restored := hist[:0]
+	for _, m := range hist {
+		if !m.Message.PublishTime.After(at) {
+			restored = append(restored, m)
+			continue
+		}
+		m.Inflight = false
+		m.Deadline = time.Time{}
+		m.AckID = ""
+		kept = append(kept, m)
+	}
+	s.history[subName] = restored
+	if len(kept) != len(q) {
+		// Restores append out of publish order; Seq order keeps delivery
+		// order stable for the next pull.
+		sort.Slice(kept, func(i, j int) bool { return kept[i].Seq < kept[j].Seq })
+	}
+	s.queues[subName] = kept
 	return nil
 }
 
@@ -126,6 +156,7 @@ func (s *Service) detachSubscription(name string) error {
 	s.stopPusher(name)
 	s.mu.Lock()
 	delete(s.queues, name)
+	delete(s.history, name)
 	s.mu.Unlock()
 	return nil
 }
