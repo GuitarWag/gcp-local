@@ -361,6 +361,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		if g.iamSA != nil {
 			copts.IAMAdmin = g.iamSA
 		}
+		if g.iamc != nil {
+			copts.IAMCredentials = g.iamc
+		}
 		if g.meta != nil {
 			copts.Metadata = g.meta
 		}
