@@ -13,6 +13,27 @@ import (
 
 // ---- Snapshots ----
 
+// createSnapshotAuto creates a snapshot, generating a snap-<n> name when
+// none is given and retrying past a collision with an explicit snap-<n>
+// name (the next number is free). An explicit duplicate name fails.
+func (s *Service) createSnapshotAuto(sub, name string, labels map[string]string) (snapshotResource, error) {
+	generated := name == ""
+	if generated {
+		name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
+	}
+	for {
+		snap, err := s.createSnapshot(name, sub, labels)
+		if err == nil {
+			return snap, nil
+		}
+		if errors.Is(err, ErrAlreadyExists) && generated {
+			name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
+			continue
+		}
+		return snapshotResource{}, err
+	}
+}
+
 // snapshotRecord persists the full snapshot state. snapshotResource tags
 // subscription, offset and createdAt as json:"-" so the wire body stays
 // narrow; this wrapper keeps them in the store instead.

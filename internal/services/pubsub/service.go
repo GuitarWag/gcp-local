@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
@@ -25,6 +26,10 @@ type Service struct {
 	// as the snapshot offset; seek compares it against entry Seq values.
 	// In memory only — lost on restart with the backlog (ADR 20261129-033614).
 	subSeq map[string]uint64
+
+	// snapSeq numbers generated snapshot names; a plain counter matches
+	// the snap-<n> form the tests can predict.
+	snapSeq atomic.Uint64
 
 	msgSeq uint64
 	ackSeq uint64

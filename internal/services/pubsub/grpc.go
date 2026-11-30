@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"sync/atomic"
 	"time"
 
 	pb "cloud.google.com/go/pubsub/apiv1/pubsubpb"
@@ -148,10 +146,6 @@ func (p *publisherServer) DetachSubscription(_ context.Context, req *pb.DetachSu
 type subscriberServer struct {
 	pb.UnimplementedSubscriberServer
 	svc *Service
-
-	// snapSeq numbers generated snapshot names; a plain counter matches
-	// the snap-<n> form the tests can predict.
-	snapSeq atomic.Uint64
 }
 
 func (s *subscriberServer) CreateSubscription(_ context.Context, sub *pb.Subscription) (*pb.Subscription, error) {
@@ -225,14 +219,11 @@ func (s *subscriberServer) ListSubscriptions(_ context.Context, req *pb.ListSubs
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	page, next, err := grpcPage(subs, req.GetPageSize(), req.GetPageToken())
+	list, next, err := pagedPB(subs, req.GetPageSize(), req.GetPageToken(), subscriptionPB)
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.ListSubscriptionsResponse{}
-	for _, sub := range page {
-		out.Subscriptions = append(out.Subscriptions, subscriptionPB(sub))
-	}
+	out := &pb.ListSubscriptionsResponse{Subscriptions: list}
 	if next != "" {
 		out.NextPageToken = next
 	}
@@ -277,25 +268,11 @@ func (s *subscriberServer) Seek(_ context.Context, req *pb.SeekRequest) (*pb.See
 }
 
 func (s *subscriberServer) CreateSnapshot(_ context.Context, req *pb.CreateSnapshotRequest) (*pb.Snapshot, error) {
-	sub := req.GetSubscription()
-	name := req.GetName()
-	if name == "" {
-		name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
-	}
-	for {
-		snap, err := s.svc.createSnapshot(name, sub, req.GetLabels())
-		if err == nil {
-			return snapshotPB(snap), nil
-		}
-		// A generated name can collide with an explicit snap-<n>; the
-		// next number is free, so retry. An explicit name is a real
-		// duplicate and fails.
-		if errors.Is(err, ErrAlreadyExists) && req.GetName() == "" {
-			name = fmt.Sprintf("projects/%s/snapshots/snap-%d", subProject(sub), s.snapSeq.Add(1))
-			continue
-		}
+	snap, err := s.svc.createSnapshotAuto(req.GetSubscription(), req.GetName(), req.GetLabels())
+	if err != nil {
 		return nil, snapStatus(err)
 	}
+	return snapshotPB(snap), nil
 }
 
 func (s *subscriberServer) GetSnapshot(_ context.Context, req *pb.GetSnapshotRequest) (*pb.Snapshot, error) {
@@ -311,14 +288,11 @@ func (s *subscriberServer) ListSnapshots(_ context.Context, req *pb.ListSnapshot
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	page, next, err := grpcPage(snaps, req.GetPageSize(), req.GetPageToken())
+	list, next, err := pagedPB(snaps, req.GetPageSize(), req.GetPageToken(), snapshotPB)
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.ListSnapshotsResponse{}
-	for _, snap := range page {
-		out.Snapshots = append(out.Snapshots, snapshotPB(snap))
-	}
+	out := &pb.ListSnapshotsResponse{Snapshots: list}
 	if next != "" {
 		out.NextPageToken = next
 	}

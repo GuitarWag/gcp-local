@@ -69,6 +69,20 @@ func grpcPage[T any](items []T, pageSize int32, token string) ([]T, string, erro
 	return page, next, nil
 }
 
+// pagedPB pages an already-sorted resource slice and maps each entry onto
+// its PB wire form; it is shared by the resource-list RPC handlers.
+func pagedPB[T any, R any](items []T, pageSize int32, token string, mapPB func(T) R) ([]R, string, error) {
+	page, next, err := grpcPage(items, pageSize, token)
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]R, 0, len(page))
+	for _, it := range page {
+		out = append(out, mapPB(it))
+	}
+	return out, next, nil
+}
+
 // durationString renders a proto duration as the google.duration form the
 // store keeps ("604800s").
 func durationString(d *durationpb.Duration) string {
