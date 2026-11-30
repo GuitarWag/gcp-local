@@ -178,6 +178,13 @@ func BinaryPath(t *testing.T) string {
 	return binPath
 }
 
+// RemoveBinary deletes the binary that BinaryPath built.
+func RemoveBinary() {
+	if cachedBinPath != "" {
+		_ = os.RemoveAll(filepath.Dir(cachedBinPath))
+	}
+}
+
 // repoRoot returns the gcp-local repo root assuming tests live at tests/go.
 func repoRoot(t *testing.T) string {
 	t.Helper()

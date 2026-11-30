@@ -34,6 +34,18 @@ window.__page = function () {
       });
     });
   }
+  function loadCounts() {
+    if (!state.topic) return Promise.resolve();
+    return gcp.getJSON('/console/api/pubsub/counts?topic=' + encodeURIComponent(state.topic)).then(function (data) {
+      var byName = {};
+      (data.counts || []).forEach(function (c) { byName[c.subscription] = c; });
+      var nodes = subsEl.querySelectorAll('.counts');
+      for (var i = 0; i < nodes.length; i++) {
+        var c = byName[nodes[i].getAttribute('data-for')];
+        nodes[i].textContent = c ? (c.queued + ' queued · ' + c.inflight + ' inflight') : '';
+      }
+    }).catch(function () { /* keep the last counts */ });
+  }
   function loadSubs() {
     var url = '/console/api/pubsub/subscriptions';
     if (state.topic) url += '?topic=' + encodeURIComponent(state.topic);
@@ -42,9 +54,17 @@ window.__page = function () {
       (data.subscriptions || []).forEach(function (sub) {
         var li = gcp.el('li', { 'data-name': sub.name, text: sub.name + (sub.pushEndpoint ? '  (push)' : '') });
         li.style.cursor = 'pointer';
+        li.style.display = 'block';
+        var counts = gcp.el('div', { 'class': 'counts', 'data-for': sub.name, text: '—' });
+        counts.style.marginTop = '2px';
+        counts.style.fontSize = '12px';
+        counts.style.color = 'var(--text-tertiary)';
+        counts.style.fontVariantNumeric = 'tabular-nums';
+        li.appendChild(counts);
         li.addEventListener('click', function () { state.sub = sub.name; setActive(subsEl, sub.name); loadPeek(); });
         subsEl.appendChild(li);
       });
+      if (state.topic) loadCounts();
     });
   }
   function loadPeek() {
@@ -75,7 +95,11 @@ window.__page = function () {
   });
 
   loadTopics();
-  gcp.poll(function () { if (state.sub) return loadPeek(); }, 2000);
+  gcp.poll(function () {
+    var p = state.topic ? loadCounts() : Promise.resolve();
+    if (state.sub) return Promise.all([p, loadPeek()]);
+    return p;
+  }, 2000);
 };
 `
 
@@ -125,6 +149,18 @@ func (s *Service) apiPubSub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+	case "counts":
+		topic := r.URL.Query().Get("topic")
+		if topic == "" {
+			writeErr(w, http.StatusBadRequest, "topic required")
+			return
+		}
+		counts, err := s.opts.PubSub.ConsoleSubscriptionCounts(topic)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"counts": counts})
 	case "publish":
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")

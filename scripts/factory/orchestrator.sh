@@ -29,6 +29,10 @@ STALL_MIN=${FACTORY_STALL_MIN:-20}
 JOB_MAX_MIN=${FACTORY_JOB_MAX_MIN:-90}
 # Review and accept run the full test suites, so they need more time.
 JOB_MAX_MIN_LONG=${FACTORY_JOB_MAX_MIN_LONG:-150}
+# Time-limit stops at one stage before one counts as a failed attempt.
+LIMIT_STOPS=${FACTORY_LIMIT_STOPS:-2}
+# opencode-pty 0.6.0 keeps the pipes of finished shells open.
+PTY_PIPES=${FACTORY_PTY_PIPES:-1000}
 # No new spec or plan jobs while this many issues wait in build or fix.
 BUILD_WIP=${FACTORY_BUILD_WIP:-8}
 TEAM_LEASE=${FACTORY_TEAM_LEASE:-240}
@@ -43,6 +47,7 @@ RUNNER=${FACTORY_RUNNER:-headless}
 # Resident roles stay open in a herdr tab, so the owner can chat with them.
 RESIDENT=${FACTORY_RESIDENT-$([ "$RUNNER" = herdr ] && echo "janitor scout")}
 RESIDENT_AGENT=${FACTORY_RESIDENT_AGENT:-opencode}
+RESIDENT_MAX_MIN=${FACTORY_RESIDENT_MAX_MIN:-90}
 # Private scenarios. Only the spec and accept prompts name the clone.
 HOLDOUT_REPO=${FACTORY_HOLDOUT_REPO:-GuitarWag/gcp-local-holdout}
 DRY=${FACTORY_DRY:-}
@@ -234,9 +239,31 @@ reap_orphan_emulators() {
   [ -z "$pids" ] || [ -n "$DRY" ] || { log "stop $(echo "$pids" | wc -l | tr -d ' ') orphan test emulators"; echo "$pids" | xargs kill 2>/dev/null; }
 }
 
+# opencode serve starts a new pty daemon when a shell needs one.
+reap_idle_pty() {
+  local pid pipes
+  for pid in $(pgrep -x opencode-pty); do
+    pgrep -P "$pid" >/dev/null && continue
+    pipes=$(lsof -p "$pid" 2>/dev/null | awk '$5 == "PIPE"' | wc -l | tr -d ' ')
+    [ "$pipes" -gt "$PTY_PIPES" ] || continue
+    log "stop idle opencode-pty $pid: $pipes open pipes"
+    [ -n "$DRY" ] || kill "$pid"
+  done
+}
+
+# A killed test run leaves its built binary (about 130 MB) behind.
+reap_test_binaries() {
+  local dirs
+  dirs=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'gcp-local-*-*' -mmin +180 2>/dev/null |
+    grep -E '/gcp-local-(bin|echofn)-[A-Za-z0-9]+$' | grep -vF -f <(ps -eo command= | grep -oE 'gcp-local-(bin|echofn)-[A-Za-z0-9]+' | sort -u; echo /nothing-runs/))
+  [ -z "$dirs" ] || [ -n "$DRY" ] || { log "delete $(echo "$dirs" | wc -l | tr -d ' ') old test binaries"; echo "$dirs" | xargs rm -rf; }
+}
+
 tick() {
   [ -n "$DRY" ] || "$CLAIM" reap
   reap_orphan_emulators
+  reap_idle_pty
+  reap_test_binaries
   running_jobs >/dev/null
   watchdog
   reap_herdr_jobs
