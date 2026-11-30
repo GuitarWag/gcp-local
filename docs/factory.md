@@ -132,7 +132,9 @@ agent whose output has not changed for `FACTORY_STALL_MIN` minutes
 (default 20), or that has run for `FACTORY_JOB_MAX_MIN` minutes (default
 90; review and accept get `FACTORY_JOB_MAX_MIN_LONG`, default 150). A herdr
 job that reaches the time limit while its screen still changes ends
-without a failed attempt. For headless jobs it watches the log file; for herdr jobs it watches
+without a failed attempt the first time. The second time-limit stop for
+the same issue and role (`FACTORY_LIMIT_STOPS`, default 2) counts as a
+failed attempt, so a job that always runs too long ends with a flag. For headless jobs it watches the log file; for herdr jobs it watches
 the pane's screen, without the bottom lines where agents animate a
 spinner. A herdr job whose tab you close counts as a failed attempt. The
 job wrapper then releases the claim and records a failed attempt, and the
@@ -158,6 +160,7 @@ dead worktrees, are the janitor's job.
 | herdr teams at the same time | 6 | `FACTORY_MAX_TEAMS` |
 | Minutes a whole team is idle before the orchestrator nudges the boss | 10 | `FACTORY_TEAM_IDLE` |
 | Nudges with no new commit before the orchestrator closes the team and drops its claim | 3 | `FACTORY_TEAM_NUDGES` |
+| Time-limit stops for one issue and role before a stop counts as a failed attempt | 2 | `FACTORY_LIMIT_STOPS` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
