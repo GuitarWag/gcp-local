@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -56,14 +57,14 @@ func (s *Service) finishExecution(name string, result any, err error) {
 	rec.Duration = formatDuration(now.Sub(rec.StartTime))
 	if err != nil {
 		rec.State = stateFailed
-		rec.Error = &ExecutionError{Payload: failErrorPayload(err.Error())}
+		rec.Error = &ExecutionError{Payload: failErrorPayload(err)}
 	} else {
 		rec.State = stateSucceeded
 		if result != nil {
 			data, merr := json.Marshal(result)
 			if merr != nil {
 				rec.State = stateFailed
-				rec.Error = &ExecutionError{Payload: failErrorPayload(merr.Error())}
+				rec.Error = &ExecutionError{Payload: failErrorPayload(merr)}
 			} else {
 				rec.Result = string(data)
 			}
@@ -118,12 +119,20 @@ func (s *Service) stopExecutions() {
 	}
 }
 
-// failErrorPayload renders the JSON string naming the cause.
-func failErrorPayload(cause string) string {
-	data, _ := json.Marshal(map[string]any{
+// failErrorPayload renders the JSON string naming the cause. A non-2xx
+// HTTP response from a call step fails the execution as an HttpError and
+// carries the status code; every other failure is a plain ExecutionError.
+func failErrorPayload(err error) string {
+	payload := map[string]any{
 		"tags":    []string{"ExecutionError"},
-		"message": cause,
-	})
+		"message": err.Error(),
+	}
+	var httpErr *httpStatusError
+	if errors.As(err, &httpErr) {
+		payload["tags"] = []string{"HttpError"}
+		payload["code"] = httpErr.status
+	}
+	data, _ := json.Marshal(payload)
 	return string(data)
 }
 
