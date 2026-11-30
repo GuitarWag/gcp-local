@@ -128,27 +128,6 @@ func (s *Service) rowSize(fullTable string) (int, error) {
 	return total, nil
 }
 
-// backupParent parses the cluster-segment parent of a full backup name:
-// "projects/<p>/instances/<i>/clusters/<cluster>". Empty when the name is
-// malformed.
-func backupParent(fullBackup string) string {
-	i := strings.LastIndex(fullBackup, "/backups/")
-	if i < 0 {
-		return ""
-	}
-	return fullBackup[:i]
-}
-
-// tableName parses the final segment of a full table name. Empty when the
-// name is malformed.
-func tableName(fullTable string) string {
-	i := strings.LastIndex(fullTable, "/tables/")
-	if i < 0 {
-		return ""
-	}
-	return fullTable[i+len("/tables/"):]
-}
-
 // instanceParent parses the instance-segment parent of a full resource name
 // (table or backup): "projects/<p>/instances/<instance>". Empty when the
 // name is malformed.

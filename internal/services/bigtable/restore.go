@@ -4,15 +4,15 @@ import (
 	"context"
 
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
-	"google.golang.org/genproto/googleapis/longrunning"
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 )
 
 // RestoreTable restores a backup into a fresh table. The source table's
-// column families and rows are copied when it still exists ("data preserved");
-// the restored table inherits no other configuration.
-func (a *adminServer) RestoreTable(_ context.Context, req *btapb.RestoreTableRequest) (*longrunning.Operation, error) {
+// column families and rows are copied; the restored table inherits no other
+// configuration.
+func (a *adminServer) RestoreTable(_ context.Context, req *btapb.RestoreTableRequest) (*longrunningpb.Operation, error) {
 	a.svc.mu.Lock()
 	defer a.svc.mu.Unlock()
 	parent := req.GetParent()
@@ -67,7 +67,10 @@ func (a *adminServer) buildRestoredTable(targetName string, src *backupRecord) (
 		},
 	}}
 	srcTable, err := a.svc.loadTable(src.SourceTable)
-	if err != nil || srcTable == nil {
+	if err != nil {
+		return nil, statusErrorf(codes.Internal, "restore source table: %v", err)
+	}
+	if srcTable == nil {
 		return t, nil
 	}
 	srcMeta := srcTable.meta
@@ -100,10 +103,14 @@ func copyFamilies(in map[string]*familyMeta, targetTable string) map[string]*fam
 			Order: fm.Order,
 		}
 		if fm.Gc != nil {
-			cp.Gc = proto.Clone(fm.Gc).(*btapb.GcRule)
+			if gc, ok := proto.Clone(fm.Gc).(*btapb.GcRule); ok {
+				cp.Gc = gc
+			}
 		}
 		if fm.Value != nil {
-			cp.Value = proto.Clone(fm.Value).(*btapb.Type)
+			if value, ok := proto.Clone(fm.Value).(*btapb.Type); ok {
+				cp.Value = value
+			}
 		}
 		out[id] = cp
 	}

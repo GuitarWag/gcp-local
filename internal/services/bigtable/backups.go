@@ -8,7 +8,7 @@ import (
 	"time"
 
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
-	"google.golang.org/genproto/googleapis/longrunning"
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -81,6 +81,15 @@ func backupStateProto(s string) btapb.Backup_State {
 	return btapb.Backup_STATE_UNSPECIFIED
 }
 
+// backupTypeProto maps the stored backup type int to the proto enum, keeping
+// only the values the record writer can produce.
+func backupTypeProto(v int) btapb.Backup_BackupType {
+	if v == int(btapb.Backup_HOT) {
+		return btapb.Backup_HOT
+	}
+	return btapb.Backup_STANDARD
+}
+
 func backupProto(rec *backupRecord) *btapb.Backup {
 	out := &btapb.Backup{
 		Name:         rec.Name,
@@ -91,7 +100,7 @@ func backupProto(rec *backupRecord) *btapb.Backup {
 		EndTime:      timestampAt(rec.EndTime),
 		SizeBytes:    rec.SizeBytes,
 		State:        backupStateProto(rec.State),
-		BackupType:   btapb.Backup_BackupType(rec.BackupType),
+		BackupType:   backupTypeProto(rec.BackupType),
 		// The real API reports Google-default encryption with no key version
 		// or status; the Go SDK dereferences this field, so it must be set.
 		EncryptionInfo: &btapb.EncryptionInfo{
@@ -132,7 +141,7 @@ func backupIDErr(id string) error {
 
 // CreateBackup creates the backup. No cluster resources exist in the
 // emulator, so the backup is keyed by the cluster parent segment.
-func (a *adminServer) CreateBackup(_ context.Context, req *btapb.CreateBackupRequest) (*longrunning.Operation, error) {
+func (a *adminServer) CreateBackup(_ context.Context, req *btapb.CreateBackupRequest) (*longrunningpb.Operation, error) {
 	a.svc.mu.Lock()
 	defer a.svc.mu.Unlock()
 	parent := req.GetParent()
@@ -196,8 +205,8 @@ func (a *adminServer) CreateBackup(_ context.Context, req *btapb.CreateBackupReq
 	return a.backupLRO(name, "create", backupProto(rec), metadata, now)
 }
 
-func (a *adminServer) backupLRO(target, kind string, result, metadata proto.Message, now int64) (*longrunning.Operation, error) {
-	any, err := anypb.New(result)
+func (a *adminServer) backupLRO(target, kind string, result, metadata proto.Message, now int64) (*longrunningpb.Operation, error) {
+	resultAny, err := anypb.New(result)
 	if err != nil {
 		return nil, statusErrorf(codes.Internal, "marshal result: %v", err)
 	}
@@ -205,11 +214,11 @@ func (a *adminServer) backupLRO(target, kind string, result, metadata proto.Mess
 	if err != nil {
 		return nil, statusErrorf(codes.Internal, "marshal metadata: %v", err)
 	}
-	return &longrunning.Operation{
+	return &longrunningpb.Operation{
 		Name:     operationName(target, kind, now),
 		Done:     true,
 		Metadata: metadataAny,
-		Result:   &longrunning.Operation_Response{Response: any},
+		Result:   &longrunningpb.Operation_Response{Response: resultAny},
 	}, nil
 }
 
@@ -344,7 +353,7 @@ func (a *adminServer) DeleteBackup(_ context.Context, req *btapb.DeleteBackupReq
 }
 
 // CopyBackup copies a READY, non-copied backup into a destination cluster.
-func (a *adminServer) CopyBackup(_ context.Context, req *btapb.CopyBackupRequest) (*longrunning.Operation, error) {
+func (a *adminServer) CopyBackup(_ context.Context, req *btapb.CopyBackupRequest) (*longrunningpb.Operation, error) {
 	a.svc.mu.Lock()
 	defer a.svc.mu.Unlock()
 	parent := req.GetParent()

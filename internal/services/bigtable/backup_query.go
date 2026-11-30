@@ -9,6 +9,9 @@ import (
 
 const defaultPageSize = 100
 
+// stateField names the backup "state" filter field on the query side.
+const stateField = "state"
+
 var (
 	termRe = regexp.MustCompile(`(?i)^([a-z_][a-z0-9_]*)\s*(>=|<=|!=|[=:<>])\s*(.*)$`)
 	andRe  = regexp.MustCompile(`(?i)\s*AND\s*`)
@@ -51,7 +54,7 @@ func matchTerm(rec *backupRecord, term string) (bool, error) {
 		return false, errInvalidArgument("empty value in filter term %q", term)
 	}
 	switch field {
-	case "name", "source_table", "state":
+	case "name", "source_table", stateField:
 		if op == "<" || op == "<=" || op == ">" || op == ">=" {
 			return false, errInvalidArgument("unsupported operator %q for field %q", op, field)
 		}
@@ -61,7 +64,7 @@ func matchTerm(rec *backupRecord, term string) (bool, error) {
 			s = rec.Name
 		case "source_table":
 			s = rec.SourceTable
-		case "state":
+		case stateField:
 			s = rec.State
 		}
 		switch op {

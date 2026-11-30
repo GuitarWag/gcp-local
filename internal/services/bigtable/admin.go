@@ -9,7 +9,7 @@ import (
 
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	btpb "cloud.google.com/go/bigtable/apiv2/bigtablepb"
-	longrunningpb "google.golang.org/genproto/googleapis/longrunning"
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -221,45 +221,15 @@ func (a *adminServer) UpdateTable(_ context.Context, req *btapb.UpdateTableReque
 	if err != nil {
 		return nil, err
 	}
-	mask := req.GetUpdateMask()
-	paths := mask.GetPaths()
+	paths := req.GetUpdateMask().GetPaths()
 	if len(paths) == 0 {
 		return nil, errInvalidArgument("update_mask is required")
 	}
-	for _, p := range paths {
-		switch p {
-		case "deletion_protection", "change_stream_config",
-			"change_stream_config.retention_period", "row_key_schema":
-		default:
-			return nil, statusErrorf(codes.Unimplemented, "unsupported update_mask path %q", p)
-		}
+	if err := validateUpdatePaths(paths); err != nil {
+		return nil, err
 	}
-	for _, p := range paths {
-		switch p {
-		case "deletion_protection":
-			t.meta.DeletionProtection = reqTable.GetDeletionProtection()
-		case "change_stream_config", "change_stream_config.retention_period":
-			// A nil config in the request is an explicit clear.
-			t.meta.ChangeStreamConfig = reqTable.GetChangeStreamConfig()
-		case "row_key_schema":
-			newSchema := reqTable.GetRowKeySchema()
-			if newSchema == nil {
-				if t.meta.RowKeySchema == nil {
-					break
-				}
-				if !req.GetIgnoreWarnings() {
-					return nil, errInvalidArgument(
-						"row_key_schema can only be removed with ignore_warnings=true")
-				}
-				t.meta.RowKeySchema = nil
-				break
-			}
-			if t.meta.RowKeySchema != nil {
-				return nil, statusErrorf(codes.Unimplemented,
-					"row_key_schema cannot be updated once set")
-			}
-			t.meta.RowKeySchema = newSchema
-		}
+	if err := applyUpdatePaths(t, reqTable, req.GetIgnoreWarnings(), paths); err != nil {
+		return nil, err
 	}
 	if err := a.svc.saveTable(t); err != nil {
 		return nil, statusErrorf(codes.Internal, "persist table: %v", err)
@@ -273,6 +243,63 @@ func (a *adminServer) UpdateTable(_ context.Context, req *btapb.UpdateTableReque
 		Done:   true,
 		Result: &longrunningpb.Operation_Response{Response: resp},
 	}, nil
+}
+
+// validateUpdatePaths rejects unsupported mask paths before any mutation.
+func validateUpdatePaths(paths []string) error {
+	for _, p := range paths {
+		switch p {
+		case "deletion_protection", "change_stream_config",
+			"change_stream_config.retention_period", "row_key_schema":
+		default:
+			return statusErrorf(codes.Unimplemented, "unsupported update_mask path %q", p)
+		}
+	}
+	return nil
+}
+
+// applyUpdatePaths applies each mask path to t, in request order.
+func applyUpdatePaths(t *table, reqTable *btapb.Table, ignoreWarnings bool, paths []string) error {
+	for _, p := range paths {
+		if err := applyUpdatePath(t, reqTable, ignoreWarnings, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyUpdatePath(t *table, reqTable *btapb.Table, ignoreWarnings bool, p string) error {
+	switch p {
+	case "deletion_protection":
+		t.meta.DeletionProtection = reqTable.GetDeletionProtection()
+	case "change_stream_config", "change_stream_config.retention_period":
+		// A nil config in the request is an explicit clear.
+		t.meta.ChangeStreamConfig = reqTable.GetChangeStreamConfig()
+	case "row_key_schema":
+		return applyRowKeySchemaUpdate(t, reqTable, ignoreWarnings)
+	}
+	return nil
+}
+
+func applyRowKeySchemaUpdate(t *table, reqTable *btapb.Table, ignoreWarnings bool) error {
+	newSchema := reqTable.GetRowKeySchema()
+	if newSchema == nil {
+		if t.meta.RowKeySchema == nil {
+			return nil
+		}
+		if !ignoreWarnings {
+			return errInvalidArgument(
+				"row_key_schema can only be removed with ignore_warnings=true")
+		}
+		t.meta.RowKeySchema = nil
+		return nil
+	}
+	if t.meta.RowKeySchema != nil {
+		return statusErrorf(codes.Unimplemented,
+			"row_key_schema cannot be updated once set")
+	}
+	t.meta.RowKeySchema = newSchema
+	return nil
 }
 
 // GenerateConsistencyToken returns an opaque non-empty token for the table.
