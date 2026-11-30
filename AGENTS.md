@@ -30,6 +30,7 @@ internal/
     bigquery/         SQLite-backed
     bigtable/         gRPC data path on state.Store
     spanner/          gRPC data path, SQLite per database
+    cloudbuild/       Builds CRUD + trigger stub over REST
     cloudsql/         REST instance management + sqladmin v1beta4 (databases, backupRuns, flags, operations)
     memorystore/      miniredis (own port)
     cloudrun/         Used for both Cloud Run and Functions
@@ -37,6 +38,7 @@ internal/
     iamcredentials/   generateAccessToken / generateIdToken
     iamadmin/         service accounts CRUD + keys
     serviceusage/     service enable state + batchEnable operations
+    workflows/        Workflow definitions CRUD with LRO operations
 tests/
   go/                 Integration tests, separate Go module
   python/             pytest + venv
