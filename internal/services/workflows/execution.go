@@ -16,21 +16,18 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
-// NamespaceExecutions is the state.Store namespace for execution records,
-// keyed by the full execution resource name. It is exported because the
+// NamespaceExecutions is the state.Store namespace for execution records.
+// The key is the full execution resource name; it is exported because the
 // gateway /admin/reset list needs it.
 const NamespaceExecutions = "workflows/executions"
 
-// maxArgumentBytes is the real workflowexecutions:v1 limit on the
-// argument field (32KB).
+// maxArgumentBytes is the real workflowexecutions:v1 limit (32KB).
 const maxArgumentBytes = 32 * 1024
 
-// executionHTTPTimeout bounds each HTTP call the interpreter makes, so
-// every run terminates.
+// executionHTTPTimeout bounds each interpreter HTTP call.
 const executionHTTPTimeout = 10 * time.Second
 
-// Page-size caps from the real workflowexecutions:v1 surface: 1000 for
-// BASIC, 100 for FULL, 100 by default.
+// Page-size caps from the real workflowexecutions:v1 surface.
 const (
 	maxPageSizeBasic = 1000
 	maxPageSizeFull  = 100
@@ -45,9 +42,9 @@ const (
 	stateCancelled = "CANCELLED"
 )
 
-// Execution is the wire record of one execution. SourceContents is copied
-// at create time and persisted with the record so the runner can evaluate
-// the pinned snapshot; it is never echoed on the REST surface.
+// Execution is the wire record of one execution. SourceContents is
+// copied at create time and persisted with the record so the runner can
+// evaluate the pinned snapshot; it is never echoed on the REST surface.
 type Execution struct {
 	Name               string            `json:"name"`
 	State              string            `json:"state"`
@@ -64,8 +61,7 @@ type Execution struct {
 	SourceContents     string            `json:"sourceContents,omitempty"`
 }
 
-// ExecutionError mirrors the real Error resource (payload + optional
-// context). Payload is a JSON string naming the cause.
+// ExecutionError mirrors the real Error resource.
 type ExecutionError struct {
 	Payload string `json:"payload"`
 	Context string `json:"context,omitempty"`
@@ -79,24 +75,15 @@ func executionName(project, loc, wfID, execID string) string {
 	return fmt.Sprintf("projects/%s/locations/%s/workflows/%s/executions/%s", project, loc, wfID, execID)
 }
 
-// executionListToken encodes the pagination cursor for one execution: its
-// startTime and name, base64'd so the token is opaque on the wire.
-func executionListToken(e Execution) string {
-	raw := e.StartTime.Format(time.RFC3339Nano) + "|" + e.Name
-	return base64.RawURLEncoding.EncodeToString([]byte(raw))
-}
-
-// wireRecord returns the record with the internal snapshot stripped, so
-// the response body stays at the real wire shape.
-func wireRecord(rec *Execution) Execution {
+// viewExecution returns the record for the requested view. FULL strips
+// the internal snapshot; BASIC returns only name, state, startTime, endTime,
+// duration and workflowRevisionId.
+func viewExecution(rec *Execution, view string) Execution {
 	out := *rec
 	out.SourceContents = ""
-	return out
-}
-
-// basicRecord returns the BASIC view: only name, state, startTime, endTime,
-// duration and workflowRevisionId.
-func basicRecord(rec *Execution) Execution {
+	if view != "BASIC" {
+		return out
+	}
 	return Execution{
 		Name:               rec.Name,
 		State:              rec.State,
@@ -107,15 +94,7 @@ func basicRecord(rec *Execution) Execution {
 	}
 }
 
-// viewExecution returns the record as shown for the requested view.
-func viewExecution(rec *Execution, view string) Execution {
-	if view == "BASIC" {
-		return basicRecord(rec)
-	}
-	return wireRecord(rec)
-}
-
-// readExecution loads one execution record. Missing records return
+// readExecution loads one execution record; a missing record returns
 // state.ErrNotFound.
 func (s *Service) readExecution(name string) (*Execution, error) {
 	data, err := s.store.Get(NamespaceExecutions, name)
@@ -138,9 +117,8 @@ func (s *Service) storeExecution(rec *Execution) error {
 	return s.store.Put(NamespaceExecutions, rec.Name, data)
 }
 
-// parseExecutionArgument validates the request's argument field and
-// returns the raw JSON string, the parsed value, and a bad-argument flag
-// with its message. An absent argument is valid and yields nil.
+// parseExecutionArgument returns the raw JSON string and the parsed value;
+// an absent argument is valid and yields nil.
 func parseExecutionArgument(raw any) (jsonStr string, parsed any, bad bool, msg string) {
 	switch v := raw.(type) {
 	case nil:
@@ -162,8 +140,7 @@ func parseExecutionArgument(raw any) (jsonStr string, parsed any, bad bool, msg 
 	}
 }
 
-// executionCollection routes POST (create) and GET (list) on
-// .../workflows/{w}/executions. Anything else is a 405.
+// executionCollection routes POST and GET on .../workflows/{w}/executions.
 func (s *Service) executionCollection(w http.ResponseWriter, r *http.Request, project, loc, wfID string) {
 	switch r.Method {
 	case http.MethodPost:
@@ -175,7 +152,7 @@ func (s *Service) executionCollection(w http.ResponseWriter, r *http.Request, pr
 	}
 }
 
-// handleExecutionItem routes GET on an execution item. Anything else is a 405.
+// handleExecutionItem routes GET on an execution item; others are a 405.
 func (s *Service) handleExecutionItem(w http.ResponseWriter, r *http.Request, project, loc, wfID, execID string) {
 	switch r.Method {
 	case http.MethodGet:
@@ -187,8 +164,7 @@ func (s *Service) handleExecutionItem(w http.ResponseWriter, r *http.Request, pr
 
 // handleCreateExecution implements POST .../executions.
 func (s *Service) handleCreateExecution(w http.ResponseWriter, r *http.Request, project, loc, wfID string) {
-	name := workflowName(project, loc, wfID)
-	wfData, err := s.store.Get(NamespaceWorkflows, name)
+	wfData, err := s.store.Get(NamespaceWorkflows, workflowName(project, loc, wfID))
 	if errors.Is(err, state.ErrNotFound) {
 		httpresp.Err(w, http.StatusNotFound, "workflow not found")
 		return
@@ -239,18 +215,14 @@ func (s *Service) handleCreateExecution(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	source := []byte(wf.SourceContents)
-	s.startRunner(rec.Name, source, parsedArg)
+	s.startRunner(rec.Name, []byte(wf.SourceContents), parsedArg)
 
-	// The state in the response is whatever the record holds at response
-	// time; a fast workflow may already be terminal.
+	// Re-read the record: a fast workflow may already be terminal.
 	stored, err := s.readExecution(rec.Name)
 	if err != nil {
-		// The record must exist; fall back to the record we just wrote.
-		httpresp.JSON(w, http.StatusOK, wireRecord(rec))
-		return
+		stored = rec
 	}
-	httpresp.JSON(w, http.StatusOK, wireRecord(stored))
+	httpresp.JSON(w, http.StatusOK, viewExecution(stored, "FULL"))
 }
 
 // handleGetExecution implements GET .../executions/{e}?view=BASIC|FULL.
@@ -272,9 +244,8 @@ func (s *Service) handleGetExecution(w http.ResponseWriter, r *http.Request, pro
 	httpresp.JSON(w, http.StatusOK, viewExecution(rec, view))
 }
 
-// handleListExecutions implements GET .../executions?pageSize&pageToken&view.
+// handleListExecutions implements GET .../executions?view&pageSize&pageToken.
 func (s *Service) handleListExecutions(w http.ResponseWriter, r *http.Request, project, loc, wfID string) {
-	prefix := fmt.Sprintf("projects/%s/locations/%s/workflows/%s/executions/", project, loc, wfID)
 	if _, err := s.store.Get(NamespaceWorkflows, workflowName(project, loc, wfID)); errors.Is(err, state.ErrNotFound) {
 		httpresp.Err(w, http.StatusNotFound, "workflow not found")
 		return
@@ -301,6 +272,7 @@ func (s *Service) handleListExecutions(w http.ResponseWriter, r *http.Request, p
 		pageSize = maxSize
 	}
 
+	prefix := fmt.Sprintf("projects/%s/locations/%s/workflows/%s/executions/", project, loc, wfID)
 	all, err := s.store.List(NamespaceExecutions, prefix)
 	if err != nil {
 		httpresp.Err(w, http.StatusInternalServerError, err.Error())
@@ -321,7 +293,8 @@ func (s *Service) handleListExecutions(w http.ResponseWriter, r *http.Request, p
 	})
 	if tok := r.URL.Query().Get("pageToken"); tok != "" {
 		for i, rec := range items {
-			if executionListToken(rec) == tok {
+			raw := rec.StartTime.Format(time.RFC3339Nano) + "|" + rec.Name
+			if base64.RawURLEncoding.EncodeToString([]byte(raw)) == tok {
 				items = items[i+1:]
 				break
 			}
@@ -330,7 +303,8 @@ func (s *Service) handleListExecutions(w http.ResponseWriter, r *http.Request, p
 	nextPageToken := ""
 	if len(items) > pageSize {
 		items = items[:pageSize]
-		nextPageToken = executionListToken(items[len(items)-1])
+		last := items[len(items)-1]
+		nextPageToken = base64.RawURLEncoding.EncodeToString([]byte(last.StartTime.Format(time.RFC3339Nano) + "|" + last.Name))
 	}
 	out := make([]Execution, 0, len(items))
 	for i := range items {
@@ -343,10 +317,8 @@ func (s *Service) handleListExecutions(w http.ResponseWriter, r *http.Request, p
 	httpresp.JSON(w, http.StatusOK, resp)
 }
 
-// handleCancelExecution implements POST .../executions/{e}:cancel.
-// The request body is ignored. An ACTIVE execution is marked CANCELLED with
-// the error set; a terminal execution is returned unchanged (200, not an
-// error); an unknown execution is a 404.
+// handleCancelExecution implements POST .../executions/{e}:cancel. Active
+// is marked CANCELLED; terminal is returned unchanged; unknown is 404.
 func (s *Service) handleCancelExecution(w http.ResponseWriter, r *http.Request, project, loc, wfID, execID string) {
 	if r.Method != http.MethodPost {
 		httpresp.Err(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -365,141 +337,12 @@ func (s *Service) handleCancelExecution(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if rec.State == stateActive {
-		now := time.Now().UTC()
-		rec.State = stateCancelled
-		rec.EndTime = &now
-		rec.Duration = formatDuration(now.Sub(rec.StartTime))
-		rec.Error = &ExecutionError{Payload: cancelErrorPayload()}
-		rec.Result = ""
-		if err := s.storeExecution(rec); err != nil {
+		if err := s.cancelRecord(rec, time.Now().UTC()); err != nil {
 			httpresp.Err(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
-	httpresp.JSON(w, http.StatusOK, wireRecord(rec))
-}
-
-// startRunner runs the pinned source snapshot in the background. The
-// goroutine writes the terminal record through finishExecution, which is
-// the single writer rule: ACTIVE is checked, then the terminal state is
-// written under the service mutex.
-func (s *Service) startRunner(name string, source []byte, argument any) {
-	go func() {
-		result, err := runSafely(source, argument, s.client)
-		s.finishExecution(name, result, err)
-	}()
-}
-
-// runSafely recovers a panic from the interpreter so one bad workflow
-// cannot crash the emulator process.
-func runSafely(source []byte, argument any, client *http.Client) (result any, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			result = nil
-			err = fmt.Errorf("execution panicked: %v", r)
-		}
-	}()
-	return Run(source, argument, client)
-}
-
-// finishExecution writes the terminal record under the service mutex. The
-// first terminal write wins: a record that is already terminal is left
-// alone — the cancel handler and the delete cascade each hold the same
-// mutex, so nothing can sneak in between the check and the write.
-func (s *Service) finishExecution(name string, result any, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rec, readErr := s.readExecution(name)
-	if readErr != nil {
-		return
-	}
-	if rec.State != stateActive {
-		return
-	}
-	now := time.Now().UTC()
-	rec.EndTime = &now
-	rec.Duration = formatDuration(now.Sub(rec.StartTime))
-	if err != nil {
-		rec.State = stateFailed
-		rec.Error = &ExecutionError{Payload: failErrorPayload(err.Error())}
-	} else {
-		rec.State = stateSucceeded
-		if result != nil {
-			data, merr := json.Marshal(result)
-			if merr != nil {
-				rec.State = stateFailed
-				rec.Error = &ExecutionError{Payload: failErrorPayload(merr.Error())}
-			} else {
-				rec.Result = string(data)
-			}
-		}
-	}
-	_ = s.storeExecution(rec)
-}
-
-// deleteWorkflowExecutions runs the bare-DELETE cascade: ACTIVE executions
-// of the workflow are marked CANCELLED, then all execution records of the
-// workflow are deleted. Returns no response; the caller proceeds to the
-// CRUD delete.
-func (s *Service) deleteWorkflowExecutions(project, loc, wfID string) {
-	prefix := fmt.Sprintf("projects/%s/locations/%s/workflows/%s/executions/", project, loc, wfID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all, err := s.store.List(NamespaceExecutions, prefix)
-	if err != nil {
-		return
-	}
-	now := time.Now().UTC()
-	for key, data := range all {
-		var rec Execution
-		if json.Unmarshal(data, &rec) != nil {
-			continue
-		}
-		if rec.State == stateActive {
-			rec.State = stateCancelled
-			rec.EndTime = &now
-			rec.Duration = formatDuration(now.Sub(rec.StartTime))
-			rec.Error = &ExecutionError{Payload: cancelErrorPayload()}
-			rec.Result = ""
-			nd, err := json.Marshal(rec)
-			if err == nil {
-				_ = s.store.Put(NamespaceExecutions, key, nd)
-			}
-		}
-		_ = s.store.Delete(NamespaceExecutions, key)
-	}
-}
-
-// stopExecutions marks every ACTIVE execution CANCELLED. This is the
-// shutdown-time effect; the runner goroutine itself cannot be interrupted
-// (Run has no context), but its terminal write no-ops once the record is
-// not ACTIVE.
-func (s *Service) stopExecutions() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all, err := s.store.List(NamespaceExecutions, "")
-	if err != nil {
-		return
-	}
-	now := time.Now().UTC()
-	for key, data := range all {
-		var rec Execution
-		if json.Unmarshal(data, &rec) != nil {
-			continue
-		}
-		if rec.State != stateActive {
-			continue
-		}
-		rec.State = stateCancelled
-		rec.EndTime = &now
-		rec.Duration = formatDuration(now.Sub(rec.StartTime))
-		rec.Error = &ExecutionError{Payload: cancelErrorPayload()}
-		rec.Result = ""
-		nd, err := json.Marshal(rec)
-		if err == nil {
-			_ = s.store.Put(NamespaceExecutions, key, nd)
-		}
-	}
+	httpresp.JSON(w, http.StatusOK, viewExecution(rec, "FULL"))
 }
 
 // formatDuration renders a google-duration string ("0.512s", "1.5s").
@@ -510,22 +353,4 @@ func formatDuration(d time.Duration) string {
 	s := fmt.Sprintf("%.3f", d.Seconds())
 	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
 	return s + "s"
-}
-
-// failErrorPayload renders the JSON string naming the cause.
-func failErrorPayload(cause string) string {
-	data, _ := json.Marshal(map[string]any{
-		"tags":    []string{"ExecutionError"},
-		"message": cause,
-	})
-	return string(data)
-}
-
-// cancelErrorPayload renders the JSON string for a CANCELLED record.
-func cancelErrorPayload() string {
-	data, _ := json.Marshal(map[string]any{
-		"tags":    []string{"Cancelled"},
-		"message": "execution cancelled",
-	})
-	return string(data)
 }
