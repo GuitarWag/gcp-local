@@ -11,6 +11,7 @@ require (
 	cloud.google.com/go/kms v1.26.0
 	cloud.google.com/go/longrunning v1.3.0
 	cloud.google.com/go/pubsub v1.50.1
+	cloud.google.com/go/secretmanager v1.24.0
 	cloud.google.com/go/serviceusage v1.15.0
 	cloud.google.com/go/spanner v1.96.1
 	cloud.google.com/go/storage v1.56.0
@@ -30,7 +31,6 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.0 // indirect
 	cloud.google.com/go/monitoring v1.30.0 // indirect
 	cloud.google.com/go/pubsub/v2 v2.0.0 // indirect
-	cloud.google.com/go/secretmanager v1.24.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/GoogleCloudPlatform/grpc-gcp-go/grpcgcp v1.6.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.34.0 // indirect
