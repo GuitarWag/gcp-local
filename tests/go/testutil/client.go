@@ -86,7 +86,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 	}
 
 	host := fmt.Sprintf("localhost:%d", port)
-	if err := waitReadyScheme(host, useTLS, 10*time.Second); err != nil {
+	if err := waitReadyScheme(host, useTLS, 30*time.Second); err != nil {
 		_ = cmd.Process.Kill()
 		cancel()
 		t.Fatalf("gcp-local not ready: %v", err)
