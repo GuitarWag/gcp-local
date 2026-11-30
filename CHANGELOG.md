@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-30
+
+### Added
+
+- **IAM Credentials console page.** The console gains an IAM Credentials page with two action forms: Issue Access Token and Issue ID Token. The access-token form returns the token and expiry time from the same sign path as the generateAccessToken REST endpoint. The ID-token form returns the token and its decoded claims, matching the generateIdToken REST endpoint. Both forms use the emulator's RS256-signed metadata service and static tokens. Closes #293.
+
+### Fixed
+
+- **Cloud Build test coverage restored.** The tests lost in the old
+  branch are back: cancel flows, create validation, regional and legacy
+  isolation, list sorting and pagination, trigger duplicate and error
+  handling, regional trigger isolation, restart persistence, and raw
+  error and operation wire shapes. Closes #270.
+
 ## [0.24.1] - 2026-11-30
 
 ### Changed
@@ -1007,7 +1021,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.25.0
 [0.24.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.1
 [0.24.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.0
 [0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1
