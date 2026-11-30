@@ -21,6 +21,7 @@ var (
 	probeBuildOnce sync.Once
 	probeBuildPath string
 	probeBuildErr  error
+	exprProbeDir   string
 )
 
 func coverDir() string { return os.Getenv("GCP_LOCAL_COVERDIR") }
@@ -55,6 +56,7 @@ func probePath(t *testing.T) string {
 			probeBuildErr = err
 			return
 		}
+		exprProbeDir = tmpDir
 		probeBuildPath = filepath.Join(tmpDir, "exprprobe")
 		args := []string{"build", "-o", probeBuildPath}
 		if coverDir() != "" {
