@@ -84,8 +84,9 @@ func TestScenarioShopOrderFlow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Clients: each helper sets its *_EMULATOR_HOST via t.Setenv, the way the
-	// existing tests do. Storage, Pub/Sub, Firestore, Secret Manager, KMS.
+	// Clients: Storage, Pub/Sub and Firestore helpers set their *_EMULATOR_HOST
+	// via t.Setenv, the way the existing tests do. Secret Manager and KMS helpers
+	// use option.WithEndpoint with the emulator host directly.
 	storageClient := newClient(t, em)
 	pubsubClient := newPubSubClient(t, em)
 	firestoreClient := newFirestore(t, em)
@@ -116,7 +117,7 @@ func TestScenarioShopOrderFlow(t *testing.T) {
 		t.Fatalf("access secret version: %v", err)
 	}
 	if access.Payload == nil || string(access.Payload.Data) != fakePaymentAPIKey {
-		t.Errorf("secret payload = %q, want %q", access.Payload.Data, fakePaymentAPIKey)
+		t.Errorf("secret payload = %v, want %q", access.Payload, fakePaymentAPIKey)
 	}
 
 	// 3. Storage: create the receipts bucket and upload a small PDF for the order.
