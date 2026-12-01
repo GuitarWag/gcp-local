@@ -28,7 +28,7 @@
   <tbody>
     {{range .Summary}}
     <tr>
-      <td><a href="{{.Href}}">{{.Label}}</a></td>
+      <td>{{if .Enabled}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
       <td>
         {{if eq .Status "ready"}}<span class="pill ok">Ready</span>
         {{else if eq .Status "starting"}}<span class="pill starting">Starting</span>

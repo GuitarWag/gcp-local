@@ -1,7 +1,7 @@
 ---
 id: 20261126-173401-gemini-emulator-config-driven-fixture-engine
 title: "Gemini emulator: config-driven fixture engine, no inference"
-status: proposed
+status: accepted
 date: 2026-11-26
 branch: feat/gemini-api
 worktree: feat-gemini-api-f203e8eed9a687de

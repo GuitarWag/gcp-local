@@ -1,7 +1,7 @@
 ---
 id: 20261130-160801-close-a-resident-that-works-on
 title: Close a resident that works on one pass too long
-status: proposed
+status: accepted
 date: 2026-11-30
 branch: fix/factory-resident-watchdog
 worktree: gcp-local
