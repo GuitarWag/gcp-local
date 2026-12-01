@@ -37,8 +37,9 @@ ones. You never delete work that has a valid claim.
 
 ## File as issues (never fix code yourself)
 
-6. Files over 500 lines in `internal/` or `cmd/`, out-of-date docs (test
-   counts in `README.md`, service status in `AGENTS.md` or `README.md`),
+6. Files over 500 lines in `internal/` or `cmd/`, out-of-date docs (service
+   status in `AGENTS.md` or `README.md`; the release cut refreshes the
+   test counts in `README.md`, so do not file them),
    and ADRs with status `proposed` whose implementation is merged.
    Search open issues first so that you never file a duplicate.
    - Docs and ADR status changes: make one PR on a branch

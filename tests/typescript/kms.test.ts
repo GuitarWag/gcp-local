@@ -1,3 +1,4 @@
+import { constants, createPublicKey, publicEncrypt, verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
 
@@ -157,5 +158,100 @@ describe("kms (SDK)", () => {
     });
     expect(bad.status).toBe(400);
     expect(bad.body.error.message).toContain("base64");
+  });
+});
+
+describe("kms SDK (crypto key versions)", () => {
+  const ring = `projects/${PROJECT}/locations/us-central1/keyRings/ts-sdk-versions`;
+
+  it("creates versions for EC and RSA keys and lists them", async () => {
+    const client = newKmsClient();
+    await client.createKeyRing({ parent: SDK_PARENT, keyRingId: "ts-sdk-versions" });
+    await client.createCryptoKey({
+      parent: ring,
+      cryptoKeyId: "ts-sdk-ec",
+      cryptoKey: { purpose: "ASYMMETRIC_SIGN" },
+    });
+    const [version] = await client.createCryptoKeyVersion({
+      parent: `${ring}/cryptoKeys/ts-sdk-ec`,
+      cryptoKeyVersion: { algorithm: "EC_SIGN_P256_SHA256" },
+    });
+    expect(version.state).toBe("ENABLED");
+    expect(version.algorithm).toBe("EC_SIGN_P256_SHA256");
+
+    await client.createCryptoKey({
+      parent: ring,
+      cryptoKeyId: "ts-sdk-rsa",
+      cryptoKey: { purpose: "ASYMMETRIC_DECRYPT" },
+    });
+    await client.createCryptoKeyVersion({
+      parent: `${ring}/cryptoKeys/ts-sdk-rsa`,
+      cryptoKeyVersion: { algorithm: "RSA_DECRYPT_OAEP_4096_SHA256" },
+    });
+
+    const [versions] = await client.listCryptoKeyVersions({
+      parent: `${ring}/cryptoKeys/ts-sdk-ec`,
+    });
+    expect(versions.length).toBeGreaterThanOrEqual(1);
+    expect(versions.map((v) => v.algorithm)).toContain("EC_SIGN_P256_SHA256");
+  }, 30000);
+
+  it("signs with an EC version and verifies against the public key", async () => {
+    const client = newKmsClient();
+    const name = `${ring}/cryptoKeys/ts-sdk-ec/cryptoKeyVersions/1`;
+    const [sign] = await client.asymmetricSign({
+      name,
+      data: Buffer.from("ts sdk signature payload").toString("base64"),
+    });
+    expect(sign.signature).toBeTruthy();
+
+    const [pk] = await client.getPublicKey({ name });
+    expect(pk.pem).toContain("BEGIN PUBLIC KEY");
+
+    const ok = verify(
+      "sha256",
+      Buffer.from("ts sdk signature payload"),
+      createPublicKey(pk.pem!),
+      Buffer.from(sign.signature as Uint8Array),
+    );
+    expect(ok).toBe(true);
+  });
+
+  it("decrypts OAEP ciphertext encrypted with the public key", async () => {
+    const client = newKmsClient();
+    const name = `${ring}/cryptoKeys/ts-sdk-rsa/cryptoKeyVersions/1`;
+    const [pk] = await client.getPublicKey({ name });
+    const ciphertext = publicEncrypt(
+      { key: pk.pem!, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+      Buffer.from("ts sdk decrypt payload"),
+    );
+    const [dec] = await client.asymmetricDecrypt({
+      name,
+      ciphertext: ciphertext.toString("base64"),
+    });
+    expect(Buffer.from(dec.plaintext as Uint8Array).toString()).toBe("ts sdk decrypt payload");
+  });
+
+  it("disables and destroys a version with visible state changes", async () => {
+    const client = newKmsClient();
+    const [key] = await client.createCryptoKey({
+      parent: ring,
+      cryptoKeyId: "ts-sdk-state",
+      cryptoKey: { purpose: "MAC" },
+    });
+    const [version] = await client.createCryptoKeyVersion({
+      parent: key.name!,
+      cryptoKeyVersion: { algorithm: "HMAC_SHA256" },
+    });
+    const name = version.name!;
+
+    const [disabled] = await client.updateCryptoKeyVersion({
+      cryptoKeyVersion: { name, state: "DISABLED" },
+      updateMask: { paths: ["state"] },
+    });
+    expect(disabled.state).toBe("DISABLED");
+
+    const [destroyed] = await client.destroyCryptoKeyVersion({ name });
+    expect(destroyed.state).toBe("DESTROY_SCHEDULED");
   });
 });

@@ -8,6 +8,77 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-01
+
+### Changed
+
+- **Firestore lint exclusion.** revive no longer flags findings that name the wire-RPC spelling `ListCollectionIds` under `internal/services/firestore/`. The generated Firestore pb interface fixes that spelling, so interface satisfaction and the naming rule conflict. The exclusion matches only findings that name the generated spelling, so other var-naming violations in the package stay reported. Closes #370.
+
+## [0.39.0] - 2026-12-01
+
+### Added
+
+- **Workflows executions.** The emulator now runs workflow executions:
+  it evaluates the workflow source (assign, switch, for, call:
+  http.get/post/call, return) against the argument and serves
+  create/get/list/cancel on workflowexecutions.googleapis.com/v1.
+  Executions run to SUCCEEDED/FAILED/CANCELLED with error payloads,
+  BASIC/FULL views, and a delete cascade that cancels and removes a
+  workflow's records when the workflow is deleted.
+
+- **Northwind Analytics scenario test.** A nightly analytics pipeline for
+  the fictional company "Northwind Analytics": a Cloud Scheduler job
+  triggers a small local handler, which queues one Cloud Tasks task per CSV
+  file in a Cloud Storage bucket. Each task loads its CSV rows into a
+  BigQuery table and the test checks the aggregate query result and the
+  Cloud Logging entries, all driven by real Python SDK clients in the
+  Python suite. Closes #402.
+
+- **Factory pause.** Create `~/.factory/PAUSE` to stop new factory work while running jobs finish. Delete the file to resume. The orchestrator keeps running, so no restart is needed.
+
+### Changed
+
+- **Policy ratchet exceptions.** `scripts/ci/policy.sh` now reads `scripts/ci/policy-exceptions.txt` from the PR. Every line in the file is validated at the start of the run: empty lines are ignored, a missing file is zero entries, and each malformed, unknown or duplicated entry fails the run with one `policy: FAIL` line. A clean entry exempts a review-adjudicated ratchet growth, and the script reports `policy: exception: <name> <before> -> <now> (<reference>)` instead of a failure. Ratchets only; hard policy failures never qualify. Closes #472.
+
+- **Factory: no new jobs when free memory is low.** The orchestrator starts no new job or team while free memory is under `FACTORY_MIN_FREE_MEM` percent (default 20).
+
+- **Factory: the release cut refreshes the README test counts.** The janitor no longer opens a PR for each change in the counts.
+
+## [0.38.1] - 2026-12-01
+
+### Added
+
+The Python and TypeScript SDK-backed tests for kms crypto key versions landed.
+Python uses google-cloud-kms and TypeScript uses @google-cloud/kms 6.3.0. The
+tests cover create/list/get/patch state/destroy/restore plus asymmetricSign,
+asymmetricDecrypt, getPublicKey, macSign and macVerify. Closes #289.
+
+### Changed
+
+- Refresh README test counts: 257 Go, 109 Python, 94 TypeScript, 460 total. Closes #519.
+
+## [0.38.0] - 2026-12-01
+
+### Added
+
+- **HelpHive support-bot scenario test.** One test drives the HelpHive
+  end-to-end flow against the emulator. The ticket is stored in Firestore
+  with the real Go SDK. A Gemini fixture model (gemini-2.0-flash) is
+  driven through the real genai SDK: generateContent returns the fixed
+  reply after one injected 429 and a retry, streamGenerateContent returns
+  chunked replies, and countTokens returns the fixture token count. One
+  structured log entry is then written and read back through the official
+  high-level logging client. The emulator now serves the logging v2 gRPC
+  surface (`WriteLogEntries`, `ListLogEntries`), so real
+  `cloud.google.com/go/logging` clients work for log write and read-back.
+  Closes #404.
+
+- **Console storage metadata.** The storage console page now shows per-object content type, size, updated time and MD5 next to the body and the text/hex mode, and per-bucket location and created time. The preview endpoint returns the same metadata. Closes #433.
+
+### Changed
+
+- **Test-count refresh script.** scripts/test-counts.sh measures the Go, Python and TypeScript suites (Go via `go test -list '.*' ./...`, Python via pytest collect-only, TypeScript via vitest list), excludes acceptance fixtures (zz_holdout_* / test_zz_holdout_*), and rewrites the five test-count lines in README.md atomically. It exits without touching the README when a tool is missing, a measurement fails or returns empty output, or a README anchor is missing or unmatched. This PR lands the refreshed README in the same PR, so main shows the real counts at merge time. Closes #453.
+
 ## [0.37.0] - 2026-12-01
 
 ### Added
@@ -1284,7 +1355,11 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.1...HEAD
+[0.39.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.1
+[0.39.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.0
+[0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
+[0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
 [0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
 [0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
 [0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0

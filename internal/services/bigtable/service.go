@@ -15,8 +15,8 @@ import (
 
 // Service implements the Bigtable data plane (google.bigtable.v2.Bigtable)
 // and table admin (google.bigtable.admin.v2.BigtableTableAdmin) over the
-// shared state.Store. ReadModifyWriteRow and the query/change-stream RPCs
-// stay deliberately unimplemented.
+// shared state.Store. The query/change-stream RPCs stay deliberately
+// unimplemented.
 type Service struct {
 	project string
 	store   state.Store

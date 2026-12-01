@@ -113,6 +113,13 @@ linters:
           - revive
           - staticcheck
         text: "var-naming|SA1019"
+      # Firestore's generated pb interface fixes the wire-RPC spelling
+      # ListCollectionIds. Exclude only findings that name that spelling, so
+      # fresh var-naming violations in this package stay reported.
+      - path: internal/services/firestore/
+        linters:
+          - revive
+        text: "ListCollectionIds"
       # Storage write paths return object bytes verbatim by spec (GCS proxies
       # arbitrary content). MD5 is used for GCS ETag/hash, not crypto.
       - path: internal/services/storage/

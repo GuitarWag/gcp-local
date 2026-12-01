@@ -4,7 +4,11 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | proposed | 2026-12-01 | factory |
 | [spanner: in-memory backup snapshot storage](20261201-114935-spanner-in-memory-backup-snapshot-storage.md) | accepted | 2026-12-01 | spanner |
+| [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | proposed | 2026-12-01 | factory |
+| [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | proposed | 2026-12-01 | factory |
+| [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
 | [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | accepted | 2026-12-01 |  |
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | accepted | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | accepted | 2026-11-30 |  |
@@ -31,40 +35,45 @@
 
 ```mermaid
 graph TD
-  n0["spanner: in-memory backup snapshot storage"]
-  n1["Logging gRPC surface reuses the SDK loggingpb package"]
-  n2["Close a resident that works on one pass too long"]
-  n3["Delete test binaries after the run and sweep old ones"]
-  n4["Stop an idle opencode-pty daemon that leaks pipes"]
-  n5["Count repeated time-limit stops as failed attempts"]
-  n6["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n7["bigtable: cluster-less backup storage"]
-  n8["Close a stuck team after repeated nudges"]
-  n9["Blocked issues for second PRs, resident pass check"]
-  n10["Longer time limit for review and accept, build queue limit"]
-  n11["CVE dependency remediation for CI dependency scanning"]
-  n12["Remove the FizzBee verify stage"]
-  n13["Nudge the boss of an idle factory team"]
-  n14["Console UI initiative role"]
-  n15["Visible factory agents: herdr runner with resident janitor …"]
-  n16["Holdout acceptance scenarios between review and merge"]
-  n17["CI guardrails: mechanical checks over written rules"]
-  n18["Autonomous agent factory: label state machine, no human gate"]
-  n19["Gemini emulator: config-driven fixture engine, no inference"]
-  n20["Spanner emulator: SQLite per database, buffered read-write …"]
-  n21["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n20
-  n10 --> n18
-  n12 --> n18
-  n13 --> n15
-  n14 --> n18
-  n15 --> n18
-  n16 --> n18
-  n17 --> n18
-  n18 --> n21
-  n20 --> n21
-  n5 --> n10
-  n6 -. supersedes .-> n17
-  n9 --> n18
-  style n17 stroke-dasharray: 4
+  n0["Pause the factory with a PAUSE file"]
+  n1["spanner: in-memory backup snapshot storage"]
+  n2["Start no new jobs when free memory is low"]
+  n3["Refresh the README test counts in the release cut"]
+  n4["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n5["Logging gRPC surface reuses the SDK loggingpb package"]
+  n6["Close a resident that works on one pass too long"]
+  n7["Delete test binaries after the run and sweep old ones"]
+  n8["Stop an idle opencode-pty daemon that leaks pipes"]
+  n9["Count repeated time-limit stops as failed attempts"]
+  n10["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n11["bigtable: cluster-less backup storage"]
+  n12["Close a stuck team after repeated nudges"]
+  n13["Blocked issues for second PRs, resident pass check"]
+  n14["Longer time limit for review and accept, build queue limit"]
+  n15["CVE dependency remediation for CI dependency scanning"]
+  n16["Remove the FizzBee verify stage"]
+  n17["Nudge the boss of an idle factory team"]
+  n18["Console UI initiative role"]
+  n19["Visible factory agents: herdr runner with resident janitor …"]
+  n20["Holdout acceptance scenarios between review and merge"]
+  n21["CI guardrails: mechanical checks over written rules"]
+  n22["Autonomous agent factory: label state machine, no human gate"]
+  n23["Gemini emulator: config-driven fixture engine, no inference"]
+  n24["Spanner emulator: SQLite per database, buffered read-write …"]
+  n25["Adopt adrlog CLI for architecture decision records"]
+  n1 --> n24
+  n10 -. supersedes .-> n21
+  n13 --> n22
+  n14 --> n22
+  n16 --> n22
+  n17 --> n19
+  n18 --> n22
+  n19 --> n22
+  n20 --> n22
+  n21 --> n22
+  n22 --> n25
+  n24 --> n25
+  n4 --> n21
+  n9 --> n14
+  style n21 stroke-dasharray: 4
 ```

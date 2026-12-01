@@ -43,7 +43,7 @@ Other processes:
 | Process | Interval | Job |
 |---|---|---|
 | `orchestrator.sh` | every 5 minutes | Reaps expired claims, orphan test emulators, test binaries older than 3 hours and an idle `opencode-pty` daemon with a pipe leak, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, closes a team that gets 3 nudges with no new commit, runs the release script. |
-| `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md` and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
+| `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md`, refreshes the README test counts and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
 | janitor agent | every hour | Removes dead worktrees, branches and herdr tabs. Fixes labels. Resets flagged issues once, closes them on the second flag. Files issues for code and docs drift. |
 | scout agent | every 24 hours | Files at most 3 new feature issues, only when fewer than 5 issues wait in spec and plan. |
 | console agent | every hour | Files 1 console UI issue (label `console`), only when fewer than 2 console issues are open. The owner sets priorities in the open issue with the labels `initiative` and `console`. |
@@ -163,6 +163,7 @@ dead worktrees, are the janitor's job.
 | Time-limit stops for one issue and role before a stop counts as a failed attempt | 2 | `FACTORY_LIMIT_STOPS` |
 | Minutes a resident (janitor, scout) can work on one pass before the orchestrator closes it and starts a new one | 90 | `FACTORY_RESIDENT_MAX_MIN` |
 | Open pipes of an idle `opencode-pty` daemon before the orchestrator stops it | 1000 | `FACTORY_PTY_PIPES` |
+| Free memory percentage under which no new job or team starts | 20 | `FACTORY_MIN_FREE_MEM` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
@@ -202,6 +203,17 @@ Stop every loop and agent at its next step:
 ```sh
 touch ~/.factory/STOP     # remove the file to allow a new start
 ```
+
+Pause the factory, for example to use the machine for other work:
+
+```sh
+touch ~/.factory/PAUSE    # remove the file to resume
+```
+
+While the file exists, each tick starts no job, team, resident pass or
+release cut. The sweeps, the watchdog and the merge of green PRs continue.
+Running jobs finish or reach their time limit, so memory comes back within
+about 90 minutes. To get it back at once, close the job tabs in herdr.
 
 Logs are in `~/.factory/logs/`. Job worktrees are in `~/.factory/wt/`.
 
