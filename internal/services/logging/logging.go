@@ -2,7 +2,9 @@ package logging
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -36,6 +38,74 @@ type logEntry struct {
 	InsertID    string         `json:"insertId,omitempty"`
 }
 
+// rawLogEntry decodes an entry body with an untyped severity so a raw
+// integer value can be normalized to the stored form.
+type rawLogEntry struct {
+	LogName     string         `json:"logName"`
+	Resource    map[string]any `json:"resource,omitempty"`
+	Timestamp   time.Time      `json:"timestamp"`
+	Severity    any            `json:"severity"`
+	TextPayload string         `json:"textPayload,omitempty"`
+	JSONPayload map[string]any `json:"jsonPayload,omitempty"`
+	Labels      map[string]any `json:"labels,omitempty"`
+	InsertID    string         `json:"insertId,omitempty"`
+}
+
+// severityByRank maps a proto LogSeverity value to its enum name. Built
+// from severityRank so the two stay in sync.
+var severityByRank = func() map[int]string {
+	m := make(map[int]string, len(severityRank))
+	for name, rank := range severityRank {
+		m[rank] = name
+	}
+	return m
+}()
+
+// normalizeSeverity maps the decoded severity value to the stored form:
+// the enum name for a known value, or the decimal string for an unknown
+// number. Any other JSON type is an error.
+func normalizeSeverity(v any) (string, error) {
+	switch s := v.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return s, nil
+	case float64:
+		if s != math.Trunc(s) {
+			return "", errors.New("severity must be an integer")
+		}
+		n := int(s)
+		if name, ok := severityByRank[n]; ok {
+			return name, nil
+		}
+		return strconv.Itoa(n), nil
+	default:
+		return "", errors.New("severity must be a string or an integer")
+	}
+}
+
+// UnmarshalJSON decodes severity as a string or a number and normalizes
+// it to the stored form. Wrong JSON types fail the decode.
+func (e *logEntry) UnmarshalJSON(data []byte) error {
+	var raw rawLogEntry
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	name, err := normalizeSeverity(raw.Severity)
+	if err != nil {
+		return err
+	}
+	e.LogName = raw.LogName
+	e.Resource = raw.Resource
+	e.Timestamp = raw.Timestamp
+	e.Severity = name
+	e.TextPayload = raw.TextPayload
+	e.JSONPayload = raw.JSONPayload
+	e.Labels = raw.Labels
+	e.InsertID = raw.InsertID
+	return nil
+}
+
 type writeRequest struct {
 	LogName  string         `json:"logName"`
 	Resource map[string]any `json:"resource"`
@@ -50,7 +120,60 @@ type listRequest struct {
 }
 
 type listResponse struct {
-	Entries []logEntry `json:"entries"`
+	Entries []wireEntry `json:"entries"`
+}
+
+// wireEntry is the response form of a log entry: the enum name by
+// default, the integer value when the request asks for int enum
+// encoding, and the number for a stored unknown numeric string in both
+// modes.
+type wireEntry struct {
+	LogName     string         `json:"logName"`
+	Resource    map[string]any `json:"resource,omitempty"`
+	Timestamp   time.Time      `json:"timestamp"`
+	Severity    any            `json:"severity,omitempty"`
+	TextPayload string         `json:"textPayload,omitempty"`
+	JSONPayload map[string]any `json:"jsonPayload,omitempty"`
+	Labels      map[string]any `json:"labels,omitempty"`
+	InsertID    string         `json:"insertId,omitempty"`
+}
+
+// severityWire returns the wire form of a stored severity. DEFAULT and an
+// empty severity are omitted (proto3 omits 0).
+func severityWire(stored string, intEncoding bool) any {
+	if stored == "" {
+		return nil
+	}
+	if rank, ok := severityRank[stored]; ok {
+		if rank == 0 {
+			return nil
+		}
+		if intEncoding {
+			return rank
+		}
+		return stored
+	}
+	if n, err := strconv.Atoi(stored); err == nil {
+		// Unknown numeric string: emitted as a number in both modes.
+		if n == 0 {
+			return nil
+		}
+		return n
+	}
+	return stored
+}
+
+func (e logEntry) wire(intEncoding bool) wireEntry {
+	return wireEntry{
+		LogName:     e.LogName,
+		Resource:    e.Resource,
+		Timestamp:   e.Timestamp,
+		Severity:    severityWire(e.Severity, intEncoding),
+		TextPayload: e.TextPayload,
+		JSONPayload: e.JSONPayload,
+		Labels:      e.Labels,
+		InsertID:    e.InsertID,
+	}
 }
 
 type Service struct {
@@ -111,13 +234,14 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	var req listRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	intEncoding := strings.Contains(r.URL.Query().Get("$alt"), "enum-encoding=int")
 	pred, err := parseFilter(req.Filter)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid filter: "+err.Error())
 		return
 	}
 	all, _ := s.store.List(nsEntries, "")
-	out := listResponse{Entries: []logEntry{}}
+	out := listResponse{Entries: []wireEntry{}}
 	for _, v := range all {
 		var e logEntry
 		if json.Unmarshal(v, &e) != nil {
@@ -129,7 +253,7 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 		if !pred(e) {
 			continue
 		}
-		out.Entries = append(out.Entries, e)
+		out.Entries = append(out.Entries, e.wire(intEncoding))
 	}
 	if req.PageSize > 0 && len(out.Entries) > req.PageSize {
 		out.Entries = out.Entries[:req.PageSize]
