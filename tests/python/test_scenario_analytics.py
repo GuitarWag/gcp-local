@@ -177,7 +177,9 @@ class _App:
             total = rows[0]["SUM(qty)"]
             if count is None or total is None:
                 return None
-            return {"COUNT(*)": int(count), "SUM(qty)": int(total)}
+            if not isinstance(count, int) or not isinstance(total, int):
+                return None
+            return {"COUNT(*)": count, "SUM(qty)": total}
         except Exception:
             return None
 

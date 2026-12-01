@@ -159,13 +159,16 @@ func (s *Service) executeQuery(query string) (*queryResponse, int, error) {
 	}
 	colTypes, _ := rows.ColumnTypes()
 	fieldType := s.fieldTypeIndex()
+	selTypes := selectColumnTypes(q, fieldType)
 	schema := queryResponseSchema{}
 	for i, c := range cols {
 		t := bqTypeString
 		if bt, ok := fieldType[c]; ok {
 			t = bt
-		} else if i < len(colTypes) {
+		} else if i < len(colTypes) && colTypes[i].DatabaseTypeName() != "" {
 			t = sqliteToBQType(colTypes[i].DatabaseTypeName())
+		} else if bt, ok := selTypes[normalizeSelectKey(c)]; ok {
+			t = bt
 		}
 		schema.Fields = append(schema.Fields, schemaField{Name: c, Type: t})
 	}
