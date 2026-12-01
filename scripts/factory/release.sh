@@ -74,6 +74,14 @@ PR #$pr has failed checks. Run \`gh pr checks $pr\` and fix them." >/dev/null
   done
 }
 
+# Every merge changes the counts, so refresh them once per release.
+refresh_test_counts() {
+  { [ -d tests/python/.venv ] ||
+    { python3 -m venv tests/python/.venv && tests/python/.venv/bin/pip install -q -r tests/python/requirements.txt; }; } &&
+    { [ -d tests/typescript/node_modules ] || (cd tests/typescript && pnpm install -s --frozen-lockfile); } &&
+    bash scripts/test-counts.sh
+} >&2
+
 cut() {
   if [ -n "$(gh pr list -R "$REPO" --state open --label release --json number -q '.[].number')" ]; then
     log "a release PR is already open"
@@ -90,6 +98,7 @@ cut() {
     cd "$wt" || exit 1
     ver=$(python3 -I scripts/factory/changelog.py .) || exit 1
     log "cut v$ver"
+    refresh_test_counts || log "README test counts not refreshed"
     [ -n "$DRY" ] && { git diff --stat; exit 0; }
     git switch -q -C "release/v$ver" &&
       git add -A &&
