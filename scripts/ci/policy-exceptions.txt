@@ -1,0 +1,1 @@
+golangci-lint exclusion rules | PR #373 review round 2
