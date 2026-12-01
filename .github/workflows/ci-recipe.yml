@@ -1,0 +1,46 @@
+name: ci-recipe
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  recipe:
+    name: README CI recipe
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            tests/ci-recipe/go.sum
+
+      - name: Install gcp-local
+        run: go install ./cmd/gcp-local
+
+      - name: Start emulator
+        run: |
+          gcp-local start --no-daemon &
+          curl --retry 20 --retry-delay 1 --retry-connrefused \
+            http://localhost:4443/healthz
+
+      - name: Run integration tests
+        env:
+          STORAGE_EMULATOR_HOST: http://localhost:4443
+          PUBSUB_EMULATOR_HOST: localhost:4443
+          FIRESTORE_EMULATOR_HOST: localhost:4443
+          GOOGLE_CLOUD_PROJECT: ci-project
+        run: go test ./...
+        working-directory: tests/ci-recipe
