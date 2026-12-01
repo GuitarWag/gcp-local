@@ -27,6 +27,65 @@ type logEntry struct {
 	InsertID    string         `json:"insertId,omitempty"`
 }
 
+// severityByRank maps the numeric LogSeverity values used by the official
+// REST client (enum-encoding=int) back to the string names this emulator
+// stores and serves.
+var severityByRank = map[int]string{
+	0:   "DEFAULT",
+	100: "DEBUG",
+	200: "INFO",
+	300: "NOTICE",
+	400: "WARNING",
+	500: "ERROR",
+	600: "CRITICAL",
+	700: "ALERT",
+	800: "EMERGENCY",
+}
+
+func normalizeSeverity(v any) string {
+	switch s := v.(type) {
+	case string:
+		return s
+	case float64:
+		if name, ok := severityByRank[int(s)]; ok {
+			return name
+		}
+		return fmt.Sprintf("%d", int(s))
+	}
+	return ""
+}
+
+// UnmarshalJSON keeps the stored entry shape (string severity) the same
+// whether the caller writes the string form (as hand-rolled REST callers do)
+// or the enum-int form (as the official REST client sends).
+func (e *logEntry) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		LogName     string         `json:"logName"`
+		Resource    map[string]any `json:"resource,omitempty"`
+		Timestamp   time.Time      `json:"timestamp"`
+		Severity    any            `json:"severity,omitempty"`
+		TextPayload string         `json:"textPayload,omitempty"`
+		JSONPayload map[string]any `json:"jsonPayload,omitempty"`
+		Labels      map[string]any `json:"labels,omitempty"`
+		InsertID    string         `json:"insertId,omitempty"`
+	}
+	var w wire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	*e = logEntry{
+		LogName:     w.LogName,
+		Resource:    w.Resource,
+		Timestamp:   w.Timestamp,
+		Severity:    normalizeSeverity(w.Severity),
+		TextPayload: w.TextPayload,
+		JSONPayload: w.JSONPayload,
+		Labels:      w.Labels,
+		InsertID:    w.InsertID,
+	}
+	return nil
+}
+
 type writeRequest struct {
 	LogName  string         `json:"logName"`
 	Resource map[string]any `json:"resource"`
