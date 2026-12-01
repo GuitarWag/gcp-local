@@ -17,6 +17,9 @@ importers:
       '@google-cloud/iam-credentials':
         specifier: ^5.1.0
         version: 5.1.0
+      '@google-cloud/kms':
+        specifier: ^6.3.0
+        version: 6.3.0
       '@google-cloud/pubsub':
         specifier: ^4.6.0
         version: 4.11.0
@@ -62,6 +65,9 @@ packages:
 
   '@google-cloud/iam-credentials@5.1.0':
     resolution: {integrity: sha512-uvnL5qGkJNhdIJgFe13j4yBq/egT6Gbj/X/3KWg55BBA+3hjBuIhonQ0G7rP3aCU1UPi1ISJPpwlt3u8utATnQ==}
+    engines: {node: '>=22'}
+  '@google-cloud/kms@6.3.0':
+    resolution: {integrity: sha512-hL0J9fZ5TqGLxGH3KE1GuAEEm9Z8+jPFoqR0R46lpS3A/NmoS0p0M4BMBaE7Zev+l5xMmZfveJkNKo4lV/KLEw==}
     engines: {node: '>=22'}
 
   '@google-cloud/monitoring@6.2.0':
@@ -1341,6 +1347,11 @@ snapshots:
       - supports-color
 
   '@google-cloud/iam-credentials@5.1.0':
+    dependencies:
+      google-gax: 6.17.0
+    transitivePeerDependencies:
+      - supports-color
+  '@google-cloud/kms@6.3.0':
     dependencies:
       google-gax: 6.17.0
     transitivePeerDependencies:

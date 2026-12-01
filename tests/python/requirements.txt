@@ -12,3 +12,4 @@ mysql-connector-python>=8.0
 google-genai>=1.0
 google-cloud-secret-manager>=2.20
 google-cloud-iam>=2.20
+google-cloud-kms>=2.20

@@ -9,6 +9,7 @@ type algorithmInfo struct {
 	digestField string // Digest field matching hash ("sha256", ...)
 	rsaBits     int    // RSA modulus size (0 for non-RSA)
 	ecCurve     elliptic.Curve
+	hmacHash    string // hash function name for HMAC algorithms
 	oaepHash    string // OAEP hash for RSA_DECRYPT_OAEP_* ("" for non-RSA)
 }
 
@@ -29,4 +30,10 @@ var algorithms = map[string]algorithmInfo{
 	"RSA_DECRYPT_OAEP_2048_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 2048, oaepHash: digestSHA1},
 	"RSA_DECRYPT_OAEP_3072_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 3072, oaepHash: digestSHA1},
 	"RSA_DECRYPT_OAEP_4096_SHA1":   {purpose: purposeDecrypt, protection: protectionSoftware, hash: hashSHA1, digestField: digestSHA256, rsaBits: 4096, oaepHash: digestSHA1},
+	// MAC
+	"HMAC_SHA256": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA256},
+	"HMAC_SHA384": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA384},
+	"HMAC_SHA512": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA512},
+	"HMAC_SHA224": {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA224},
+	"HMAC_SHA1":   {purpose: purposeMAC, protection: protectionSoftware, hmacHash: digestSHA1},
 }
