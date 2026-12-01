@@ -170,7 +170,7 @@ describe("Tasklytics SaaS scenario", () => {
       expect(data.plan).toBe(PLAN);
       expect(data.created).toBe(created);
 
-      // The welcome-email task is dispatched to the the email receiver.
+      // The welcome-email task is dispatched to the email receiver.
       // Real Cloud Tasks removes a task from the queue once it is delivered
       // (matching the emulator), so the queued task is no longer observable
       // via tasks.get by the time the invoke returns and the queue listing
