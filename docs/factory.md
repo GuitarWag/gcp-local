@@ -204,6 +204,17 @@ Stop every loop and agent at its next step:
 touch ~/.factory/STOP     # remove the file to allow a new start
 ```
 
+Pause the factory, for example to use the machine for other work:
+
+```sh
+touch ~/.factory/PAUSE    # remove the file to resume
+```
+
+While the file exists, each tick starts no job, team, resident pass or
+release cut. The sweeps, the watchdog and the merge of green PRs continue.
+Running jobs finish or reach their time limit, so memory comes back within
+about 90 minutes. To get it back at once, close the job tabs in herdr.
+
 Logs are in `~/.factory/logs/`. Job worktrees are in `~/.factory/wt/`.
 
 ## Agent choice
