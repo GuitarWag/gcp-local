@@ -26,6 +26,9 @@ importers:
       '@google-cloud/storage':
         specifier: ^7.7.0
         version: 7.22.0
+      '@google-cloud/workflows':
+        specifier: ^6.2.0
+        version: 6.2.0
       googleapis:
         specifier: ^144.0.0
         version: 144.0.0
@@ -126,6 +129,10 @@ packages:
   '@google-cloud/storage@7.22.0':
     resolution: {integrity: sha512-W98gTQOAntEeEQ7/pZxSQXxfUO5CiQcXJRsxBpUa6UU25n8YN/VtogPBi0H+MAmUrn/6bY/sBhFansoWEsr2/g==}
     engines: {node: '>=18'}
+
+  '@google-cloud/workflows@6.2.0':
+    resolution: {integrity: sha512-171BfA/wiEB+FWRsSqrCbEKGZH4uiKC/28iPhNgvmnlmQomktKses62XodD/gxXX3dnvrTmQ1m+Bt8YxcGyM4A==}
+    engines: {node: '>=22'}
 
   '@grpc/grpc-js@1.14.7':
     resolution: {integrity: sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ==}
@@ -1441,6 +1448,12 @@ snapshots:
       teeny-request: 9.0.0
     transitivePeerDependencies:
       - encoding
+      - supports-color
+
+  '@google-cloud/workflows@6.2.0':
+    dependencies:
+      google-gax: 6.17.0
+    transitivePeerDependencies:
       - supports-color
 
   '@grpc/grpc-js@1.14.7':
