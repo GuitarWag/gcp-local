@@ -2,7 +2,6 @@ package logging
 
 import (
 	"context"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -49,11 +48,7 @@ func (s *grpcServer) ListLogEntries(_ context.Context, req *pb.ListLogEntriesReq
 	}
 
 	// The default and "timestamp desc" both return newest-first.
-	if orderBy == "timestamp asc" {
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Timestamp.Before(entries[j].Timestamp) })
-	} else {
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Timestamp.After(entries[j].Timestamp) })
-	}
+	sortEntries(entries, orderBy == "timestamp asc")
 
 	offset := 0
 	if tok := req.GetPageToken(); tok != "" {

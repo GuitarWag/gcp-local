@@ -160,10 +160,27 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid filter: "+err.Error())
 		return
 	}
+	sortEntries(entries, false)
 	if req.PageSize > 0 && len(entries) > req.PageSize {
 		entries = entries[:req.PageSize]
 	}
 	writeJSON(w, http.StatusOK, listResponse{Entries: entries})
+}
+
+// sortEntries orders entries by timestamp (newest first unless asc) with
+// the insertId as a tiebreak for equal timestamps. The tiebreak keeps the
+// page order deterministic for entries that share a timestamp.
+func sortEntries(entries []logEntry, asc bool) {
+	sort.Slice(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if !a.Timestamp.Equal(b.Timestamp) {
+			if asc {
+				return a.Timestamp.Before(b.Timestamp)
+			}
+			return a.Timestamp.After(b.Timestamp)
+		}
+		return a.InsertID < b.InsertID
+	})
 }
 
 // collectEntries applies the filter and resource-name predicates to the
