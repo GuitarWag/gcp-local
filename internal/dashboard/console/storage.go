@@ -29,7 +29,7 @@ window.__page = function () {
     return gcp.getJSON('/console/api/storage/buckets').then(function (data) {
       bucketsEl.innerHTML = '';
       (data.buckets || []).forEach(function (b) {
-        var meta = [b.location, b.created].filter(function (v) { return v; }).join(' · ');
+        var meta = [b.class, b.location, b.created].filter(function (v) { return v; }).join(' · ');
         var li = gcp.el('li', { 'data-name': b.name }, [
           gcp.el('span', { text: b.name }),
           meta ? gcp.el('small', { text: meta }) : null,
