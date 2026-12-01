@@ -250,7 +250,7 @@ func (s *Service) deleteAlertPolicy(w http.ResponseWriter, project, id string) {
 		writeErr(w, http.StatusInternalServerError, statusInternal, "error deleting alert policy")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // parseAlertPolicyUpdateMask validates a comma-separated mask against

@@ -3,6 +3,7 @@
 import re
 
 import pytest
+import requests
 from google.auth.credentials import AnonymousCredentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -47,7 +48,7 @@ def test_metric_descriptors_create_and_list(monitoring):
     assert descriptor["name"] in names
 
 
-def test_alert_policies_create_patch_delete(monitoring):
+def test_alert_policies_create_patch_delete(monitoring, emulator_url):
     project = f"projects/{PROJECT}"
     policy = monitoring.projects().alertPolicies().create(
         name=project,
@@ -97,6 +98,29 @@ def test_alert_policies_create_patch_delete(monitoring):
     with pytest.raises(HttpError) as exc:
         monitoring.projects().alertPolicies().get(name=name).execute()
     assert exc.value.resp.status == 404
+
+    policy2 = monitoring.projects().alertPolicies().create(
+        name=project,
+        body={
+            "displayName": "py alert policy 2",
+            "combiner": "OR",
+            "enabled": True,
+            "conditions": [
+                {
+                    "displayName": "py condition",
+                    "conditionThreshold": {
+                        "filter": 'metric.type="custom.googleapis.com/py/test"',
+                        "comparison": "COMPARISON_GT",
+                        "threshold": 1.0,
+                    },
+                }
+            ],
+        },
+    ).execute()
+    id2 = policy2["name"].rsplit("/", 1)[-1]
+    resp = requests.delete(f"{emulator_url}/v3/projects/{PROJECT}/alertPolicies/{id2}")
+    assert resp.status_code == 204
+    assert resp.text == ""
 
 
 def test_alerts_list_empty_shape(monitoring):
