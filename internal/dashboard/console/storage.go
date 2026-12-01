@@ -29,7 +29,11 @@ window.__page = function () {
     return gcp.getJSON('/console/api/storage/buckets').then(function (data) {
       bucketsEl.innerHTML = '';
       (data.buckets || []).forEach(function (b) {
-        var li = gcp.el('li', { 'data-name': b.name, text: b.name + '  (' + (b.class || '-') + ')' });
+        var meta = [b.location, b.created].filter(function (v) { return v; }).join(' · ');
+        var li = gcp.el('li', { 'data-name': b.name }, [
+          gcp.el('span', { text: b.name }),
+          meta ? gcp.el('small', { text: meta }) : null,
+        ]);
         li.style.cursor = 'pointer';
         li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; setActive(bucketsEl, b.name); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
         bucketsEl.appendChild(li);
@@ -41,7 +45,11 @@ window.__page = function () {
     return gcp.getJSON('/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket)).then(function (data) {
       objectsEl.innerHTML = '';
       (data.objects || []).forEach(function (o) {
-        var li = gcp.el('li', { 'data-name': o.name, text: o.name + '  (' + (o.size || '0') + 'B)' });
+        var meta = [o.size, o.contentType, o.updated, o.md5].filter(function (v) { return v; }).join(' · ');
+        var li = gcp.el('li', { 'data-name': o.name }, [
+          gcp.el('span', { text: o.name }),
+          meta ? gcp.el('small', { text: meta }) : null,
+        ]);
         li.style.cursor = 'pointer';
         li.addEventListener('click', function () { state.object = o.name; setActive(objectsEl, o.name); loadPreview(); });
         objectsEl.appendChild(li);
@@ -54,6 +62,10 @@ window.__page = function () {
     return gcp.getJSON('/console/api/storage/preview?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object) + '&maxBytes=8192').then(function (data) {
       previewMeta.innerHTML = '';
       previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: 'mode' }), data.isText ? 'text' : 'hex']));
+      [['type', data.contentType], ['size', data.size], ['updated', data.updated], ['md5', data.md5]].forEach(function (kv) {
+        if (!kv[1]) return;
+        previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: kv[0] }), kv[1]]));
+      });
       previewBody.textContent = data.body || '';
     }).catch(function (e) { previewBody.textContent = 'error: ' + e.message; });
   }
@@ -115,12 +127,12 @@ func (s *Service) apiStorage(w http.ResponseWriter, r *http.Request) {
 				maxBytes = n
 			}
 		}
-		body, isText, err := s.opts.Storage.ConsoleObjectPreview(bucket, object, maxBytes)
+		rec, err := s.opts.Storage.ConsoleObjectPreview(bucket, object, maxBytes)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"body": body, "isText": isText})
+		writeJSON(w, http.StatusOK, rec)
 	case "upload":
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
