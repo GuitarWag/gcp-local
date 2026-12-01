@@ -2,6 +2,7 @@ package gcplocaltest
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"strings"
 	"testing"
@@ -1228,5 +1229,148 @@ func TestBigtableIAMPolicyDeletedWithTable(t *testing.T) {
 	}
 	if p.GetVersion() != 1 {
 		t.Errorf("version after delete + recreate = %d, want 1", p.GetVersion())
+	}
+}
+
+func TestBigtableReadModifyWrite(t *testing.T) {
+	data, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	// PingAndWarm succeeds; the connection-priming RPC must not fail.
+	if err := data.PingAndWarm(ctx); err != nil {
+		t.Fatalf("PingAndWarm: %v", err)
+	}
+
+	mustTable(t, admin, "rmw")
+	tbl := data.Open("rmw")
+
+	// Increment on an unset cell: 0 -> 5, then 5 -> 8.
+	m := bigtable.NewReadModifyWrite()
+	m.Increment("cf", "counter", 5)
+	written, err := tbl.ApplyReadModifyWrite(ctx, "rmw-inc", m)
+	if err != nil {
+		t.Fatalf("Increment 0->5: %v", err)
+	}
+	// The response carries exactly the newly written cell per touched column.
+	if len(written["cf"]) != 1 {
+		t.Fatalf("0->5 response: cells = %d, want 1", len(written["cf"]))
+	}
+	if got := binary.BigEndian.Uint64(written["cf"][0].Value); got != 5 {
+		t.Errorf("0->5 response: counter = %d, want 5", got)
+	}
+	row, err := tbl.ReadRow(ctx, "rmw-inc")
+	if err != nil {
+		t.Fatalf("ReadRow 0->5: %v", err)
+	}
+	if len(row["cf"]) != 1 {
+		t.Fatalf("after 0->5: cells = %d, want 1", len(row["cf"]))
+	}
+	if got := binary.BigEndian.Uint64(row["cf"][0].Value); got != 5 {
+		t.Errorf("after 0->5: counter = %d, want 5", got)
+	}
+
+	m = bigtable.NewReadModifyWrite()
+	m.Increment("cf", "counter", 3)
+	written, err = tbl.ApplyReadModifyWrite(ctx, "rmw-inc", m)
+	if err != nil {
+		t.Fatalf("Increment 5->8: %v", err)
+	}
+	if len(written["cf"]) != 1 {
+		t.Fatalf("5->8 response: cells = %d, want 1", len(written["cf"]))
+	}
+	if got := binary.BigEndian.Uint64(written["cf"][0].Value); got != 8 {
+		t.Errorf("5->8 response: counter = %d, want 8", got)
+	}
+	// The row may keep the earlier cell (timestamps differ across the
+	// millisecond boundary); the newest cell always carries the new bytes.
+	row, err = tbl.ReadRow(ctx, "rmw-inc")
+	if err != nil {
+		t.Fatalf("ReadRow 5->8: %v", err)
+	}
+	if len(row["cf"]) == 0 {
+		t.Fatal("after 5->8: row has no cells")
+	}
+	if got := binary.BigEndian.Uint64(row["cf"][0].Value); got != 8 {
+		t.Errorf("after 5->8: counter = %d, want 8", got)
+	}
+
+	// Append on an unset cell: "" -> "abc", then "abc" -> "abcdef".
+	m = bigtable.NewReadModifyWrite()
+	m.AppendValue("cf", "payload", []byte("abc"))
+	written, err = tbl.ApplyReadModifyWrite(ctx, "rmw-append", m)
+	if err != nil {
+		t.Fatalf("Append 0->abc: %v", err)
+	}
+	if len(written["cf"]) != 1 {
+		t.Fatalf("abc response: cells = %d, want 1", len(written["cf"]))
+	}
+	if got := string(written["cf"][0].Value); got != "abc" {
+		t.Errorf("abc response: payload = %q, want abc", got)
+	}
+	row, err = tbl.ReadRow(ctx, "rmw-append")
+	if err != nil {
+		t.Fatalf("ReadRow abc: %v", err)
+	}
+	if len(row["cf"]) != 1 {
+		t.Fatalf("after abc: cells = %d, want 1", len(row["cf"]))
+	}
+	if got := string(row["cf"][0].Value); got != "abc" {
+		t.Errorf("after abc: payload = %q, want abc", got)
+	}
+
+	m = bigtable.NewReadModifyWrite()
+	m.AppendValue("cf", "payload", []byte("def"))
+	written, err = tbl.ApplyReadModifyWrite(ctx, "rmw-append", m)
+	if err != nil {
+		t.Fatalf("Append abc->abcdef: %v", err)
+	}
+	if len(written["cf"]) != 1 {
+		t.Fatalf("abcdef response: cells = %d, want 1", len(written["cf"]))
+	}
+	if got := string(written["cf"][0].Value); got != "abcdef" {
+		t.Errorf("abcdef response: payload = %q, want abcdef", got)
+	}
+	row, err = tbl.ReadRow(ctx, "rmw-append")
+	if err != nil {
+		t.Fatalf("ReadRow abcdef: %v", err)
+	}
+	if len(row["cf"]) == 0 {
+		t.Fatal("after abcdef: row has no cells")
+	}
+	if got := string(row["cf"][0].Value); got != "abcdef" {
+		t.Errorf("after abcdef: payload = %q, want abcdef", got)
+	}
+
+	// ReadModifyWriteRow against an unknown table → NotFound.
+	m = bigtable.NewReadModifyWrite()
+	m.Increment("cf", "counter", 1)
+	_, err = data.Open("rmw-missing").ApplyReadModifyWrite(ctx, "row", m)
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("unknown table = %v, want NotFound", err)
+	}
+
+	// Increment on a non-8-byte cell → InvalidArgument, nothing written.
+	m = bigtable.NewReadModifyWrite()
+	m.AppendValue("cf", "bad", []byte("abc"))
+	_, err = tbl.ApplyReadModifyWrite(ctx, "rmw-bad", m)
+	if err != nil {
+		t.Fatalf("setup (append abc): %v", err)
+	}
+	m = bigtable.NewReadModifyWrite()
+	m.Increment("cf", "bad", 1)
+	_, err = tbl.ApplyReadModifyWrite(ctx, "rmw-bad", m)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("increment on non-8-byte cell = %v, want InvalidArgument", err)
+	}
+	row, err = tbl.ReadRow(ctx, "rmw-bad")
+	if err != nil {
+		t.Fatalf("ReadRow after failed increment: %v", err)
+	}
+	if len(row["cf"]) != 1 {
+		t.Fatalf("after failed increment: cells = %d, want 1 (unchanged)", len(row["cf"]))
+	}
+	if got := string(row["cf"][0].Value); got != "abc" {
+		t.Errorf("after failed increment: bad = %q, want abc (unchanged)", got)
 	}
 }
