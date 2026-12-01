@@ -70,7 +70,7 @@ func (a *adminServer) RestoreDatabase(ctx context.Context, req *adminpb.RestoreD
 		},
 	}
 
-	op, err := a.svc.recordOperation(target, metadata, response, "")
+	op, err := a.svc.recordOperation(target, metadata, response)
 	if err != nil {
 		return nil, err
 	}

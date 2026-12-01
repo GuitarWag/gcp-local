@@ -22,6 +22,13 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// pathProjects / pathInstances are the literal segments of GCP resource paths
+// like projects/<project>/instances/<instance>/databases/<db>.
+const (
+	pathProjects  = "projects"
+	pathInstances = "instances"
+)
+
 // adminServer implements adminpb.DatabaseAdminServer.
 type adminServer struct {
 	adminpb.UnimplementedDatabaseAdminServer
@@ -51,7 +58,7 @@ func (a *adminServer) CreateDatabase(_ context.Context, req *adminpb.CreateDatab
 	rec := newDatabaseRecord(dbPath, nowUTC(), false)
 	a.svc.recordDatabase(rec)
 	db := rec.toProto()
-	op, err := a.svc.recordOperation(dbPath, &adminpb.CreateDatabaseMetadata{}, db, "")
+	op, err := a.svc.recordOperation(dbPath, &adminpb.CreateDatabaseMetadata{}, db)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +83,7 @@ func (a *adminServer) UpdateDatabase(_ context.Context, req *adminpb.UpdateDatab
 	rec.enableDropProtection = req.GetDatabase().GetEnableDropProtection()
 	a.svc.recordDatabase(rec)
 	db := rec.toProto()
-	op, err := a.svc.recordOperation(dbName, &adminpb.UpdateDatabaseMetadata{}, db, "")
+	op, err := a.svc.recordOperation(dbName, &adminpb.UpdateDatabaseMetadata{}, db)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +100,7 @@ func (a *adminServer) UpdateDatabaseDdl(_ context.Context, req *adminpb.UpdateDa
 			return nil, err
 		}
 	}
-	op, err := a.svc.recordOperation(dbPath, &emptypb.Empty{}, &emptypb.Empty{}, "")
+	op, err := a.svc.recordOperation(dbPath, &emptypb.Empty{}, &emptypb.Empty{})
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +177,7 @@ func (a *adminServer) ListBackupOperations(ctx context.Context, req *adminpb.Lis
 // isInstanceParent reports whether s is projects/<project>/instances/<instance>.
 func isInstanceParent(s string) bool {
 	parts := strings.Split(s, "/")
-	if len(parts) != 4 || parts[0] != "projects" || parts[2] != "instances" {
+	if len(parts) != 4 || parts[0] != pathProjects || parts[2] != pathInstances {
 		return false
 	}
 	return strings.TrimSpace(parts[1]) != "" && strings.TrimSpace(parts[3]) != ""
@@ -179,7 +186,7 @@ func isInstanceParent(s string) bool {
 // isDatabaseParent reports whether s is projects/<project>/instances/<instance>/databases/<database>.
 func isDatabaseParent(s string) bool {
 	parts := strings.Split(s, "/")
-	if len(parts) != 6 || parts[0] != "projects" || parts[2] != "instances" || parts[4] != "databases" {
+	if len(parts) != 6 || parts[0] != pathProjects || parts[2] != pathInstances || parts[4] != "databases" {
 		return false
 	}
 	return strings.TrimSpace(parts[1]) != "" && strings.TrimSpace(parts[3]) != "" && strings.TrimSpace(parts[5]) != ""
@@ -254,13 +261,6 @@ func (s *Service) execAdminDDL(database, stmt string) error {
 	_ = rs
 	s.engine.recordDDL(database, stmt)
 	return nil
-}
-
-func (s *Service) nextSeq() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.seq++
-	return int(s.seq) //nolint:gosec // G115: monotonic counter, never near MaxInt
 }
 
 func nowUTC() time.Time { return time.Now().UTC() }

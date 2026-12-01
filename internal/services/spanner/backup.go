@@ -35,7 +35,7 @@ var (
 func requireInstanceParent(parent string) (string, error) {
 	p := strings.TrimSuffix(parent, "/")
 	parts := strings.Split(p, "/")
-	if len(parts) != 4 || parts[0] != "projects" || parts[2] != "instances" || parts[1] == "" || parts[3] == "" {
+	if len(parts) != 4 || parts[0] != pathProjects || parts[2] != pathInstances || parts[1] == "" || parts[3] == "" {
 		return "", errInvalidArgument("invalid parent %q: expected projects/<project>/instances/<instance>", parent)
 	}
 	return p, nil
@@ -124,7 +124,7 @@ func (a *adminServer) CreateBackup(ctx context.Context, req *adminpb.CreateBacku
 	rec := newBackupRecord(name, dbPath, now, expireTime, versionTime, int64(len(snapshot)), &maxExpire, snapshot)
 	a.svc.recordBackup(rec)
 	resp := backupProtoOf(rec)
-	op, err := a.svc.recordOperation(name, &adminpb.CreateBackupMetadata{}, resp, "")
+	op, err := a.svc.recordOperation(name, &adminpb.CreateBackupMetadata{}, resp)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func (a *adminServer) CopyBackup(ctx context.Context, req *adminpb.CopyBackupReq
 	maxExpire := createTime.Add(maxBackupLifetime)
 	rec := newBackupRecord(destName, src.database, createTime, expireTime, createTime, int64(len(snapshot)), &maxExpire, snapshot)
 	a.svc.recordBackup(rec)
-	op, err := a.svc.recordOperation(destName, &adminpb.CopyBackupMetadata{}, backupProtoOf(rec), "")
+	op, err := a.svc.recordOperation(destName, &adminpb.CopyBackupMetadata{}, backupProtoOf(rec))
 	if err != nil {
 		return nil, err
 	}

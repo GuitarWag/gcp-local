@@ -9,7 +9,6 @@ import (
 
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	"google.golang.org/protobuf/types/known/anypb"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // databaseRecord is one stored Spanner database. Restore info is a small set
@@ -60,43 +59,22 @@ func newBackupRecord(name, database string, createTime, expireTime, versionTime 
 	}
 }
 
-// backupScheduleRecord is one stored backup schedule.
-type backupScheduleRecord struct {
-	name              string
-	spec              *adminpb.BackupScheduleSpec
-	retentionDuration *durationpb.Duration
-	encryptionConfig  *adminpb.CreateBackupEncryptionConfig
-	updateTime        time.Time
-}
-
-func newBackupScheduleRecord(name string, spec *adminpb.BackupScheduleSpec, retentionDuration *durationpb.Duration, encryptionConfig *adminpb.CreateBackupEncryptionConfig, updateTime time.Time) *backupScheduleRecord {
-	return &backupScheduleRecord{
-		name:              name,
-		spec:              spec,
-		retentionDuration: retentionDuration,
-		encryptionConfig:  encryptionConfig,
-		updateTime:        updateTime,
-	}
-}
-
 // operationRecord is one completed long-running operation. Records are never
 // created with done=false: the emulator finishes every operation synchronously.
 type operationRecord struct {
-	name      string
-	seq       uint64 // insertion order, assigned by recordOperation
-	done      bool
-	metadata  *anypb.Any // marshalled Any
-	response  *anypb.Any // marshalled Any
-	errorText string
+	name     string
+	seq      uint64 // insertion order, assigned by recordOperation
+	done     bool
+	metadata *anypb.Any // marshalled Any
+	response *anypb.Any // marshalled Any
 }
 
-func newOperationRecord(name string, seq uint64, done bool, metadata, response *anypb.Any, errorText string) *operationRecord {
+func newOperationRecord(name string, seq uint64, done bool, metadata, response *anypb.Any) *operationRecord {
 	return &operationRecord{
-		name:      name,
-		seq:       seq,
-		done:      done,
-		metadata:  metadata,
-		response:  response,
-		errorText: errorText,
+		name:     name,
+		seq:      seq,
+		done:     done,
+		metadata: metadata,
+		response: response,
 	}
 }

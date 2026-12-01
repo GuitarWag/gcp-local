@@ -38,7 +38,6 @@ type Service struct {
 	txns       map[string]*txnRecord
 	databases  map[string]*databaseRecord
 	backups    map[string]*backupRecord
-	schedules  map[string]*backupScheduleRecord
 	operations map[string]*operationRecord
 	seq        uint64
 }
@@ -59,7 +58,6 @@ func New(_ any, cfg *config.Config) (*Service, error) {
 		txns:       make(map[string]*txnRecord),
 		databases:  make(map[string]*databaseRecord),
 		backups:    make(map[string]*backupRecord),
-		schedules:  make(map[string]*backupScheduleRecord),
 		operations: make(map[string]*operationRecord),
 	}, nil
 }

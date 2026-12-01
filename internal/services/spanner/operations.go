@@ -13,8 +13,6 @@ import (
 
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
-	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 )
@@ -53,7 +51,7 @@ func marshalAny(v any) (*anypb.Any, error) {
 // recordOperation stores one completed operation under <resource>/operations/<id>.
 // metadata and response are marshalled eagerly so the registry can return
 // them as-is for list operations. No running operations exist in this emulator.
-func (s *Service) recordOperation(resource string, metadata, response any, errorText string) (*operationRecord, error) {
+func (s *Service) recordOperation(resource string, metadata, response any) (*operationRecord, error) {
 	if strings.TrimSpace(resource) == "" {
 		return nil, errInvalidArgument("operation resource is required")
 	}
@@ -69,7 +67,7 @@ func (s *Service) recordOperation(resource string, metadata, response any, error
 	defer s.mu.Unlock()
 	s.seq++
 	opName := fmt.Sprintf("%s/operations/op-%d", resource, s.seq)
-	rec := newOperationRecord(opName, s.seq, true, metadataAny, responseAny, errorText)
+	rec := newOperationRecord(opName, s.seq, true, metadataAny, responseAny)
 	s.operations[opName] = rec
 	return rec, nil
 }
@@ -175,11 +173,7 @@ func (r *operationRecord) toProto() *longrunningpb.Operation {
 		Metadata: r.metadata,
 		Done:     r.done,
 	}
-	if r.errorText != "" {
-		op.Result = &longrunningpb.Operation_Error{
-			Error: &rpcstatus.Status{Code: int32(codes.Internal), Message: r.errorText},
-		}
-	} else if r.response != nil {
+	if r.response != nil {
 		op.Result = &longrunningpb.Operation_Response{Response: r.response}
 	}
 	return op
