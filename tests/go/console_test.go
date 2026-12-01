@@ -2451,3 +2451,79 @@ func TestConsoleOverviewDisabledRows(t *testing.T) {
 		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
 	}
 }
+
+// TestConsoleMonitoringLastValue seeds a time series over the real REST
+// surface and checks the console series API carries the last value, and
+// the page renders the Last Value column.
+func TestConsoleMonitoringLastValue(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v3/projects/local-project/timeSeries"
+
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"timeSeries": []map[string]any{
+			{
+				"metric":     map[string]any{"type": "custom.googleapis.com/console-last-value"},
+				"resource":   map[string]any{"type": "global"},
+				"metricKind": "GAUGE",
+				"valueType":  "INT64",
+				"points": []map[string]any{
+					{"interval": map[string]any{"endTime": "2026-01-01T00:00:00Z"}, "value": map[string]any{"int64Value": 42}},
+				},
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/monitoring/series"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("series: %d %s", resp.StatusCode, body)
+	}
+	var series struct {
+		Series []map[string]any `json:"series"`
+	}
+	if err := json.Unmarshal(body, &series); err != nil {
+		t.Fatalf("decode series: %v body=%s", err, body)
+	}
+	var row map[string]any
+	for _, s := range series.Series {
+		if s["metricType"] == "custom.googleapis.com/console-last-value" {
+			row = s
+			break
+		}
+	}
+	if row == nil {
+		t.Fatalf("seeded series missing from console API: %s", body)
+	}
+	if s, _ := row["metricType"].(string); s != "custom.googleapis.com/console-last-value" {
+		t.Errorf("metricType = %v, want seeded metric", row["metricType"])
+	}
+	if s, _ := row["lastEndTime"].(string); s != "2026-01-01T00:00:00Z" {
+		t.Errorf("lastEndTime = %v, want 2026-01-01T00:00:00Z", row["lastEndTime"])
+	}
+	lv, ok := row["lastValue"].(map[string]any)
+	if !ok {
+		t.Fatalf("lastValue missing or not an object: %s", body)
+	}
+	if got, _ := lv["int64Value"].(float64); got != 42 {
+		t.Errorf("lastValue.int64Value = %v, want 42", lv["int64Value"])
+	}
+
+	page, err := http.Get(em.URL("/console/monitoring"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, "<th>Last Value</th>") {
+		t.Errorf("page body missing the Last Value column header")
+	}
+	if !strings.Contains(pageText, "renderLastValue") {
+		t.Errorf("page body missing the lastValue rendering script")
+	}
+}
