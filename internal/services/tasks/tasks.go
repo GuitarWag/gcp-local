@@ -42,6 +42,59 @@ type httpRequest struct {
 	Body       string            `json:"body,omitempty"` // base64
 }
 
+// httpMethodNumbers maps the proto3 enum numbers of the REST SDKs to HTTP verbs.
+// The real API accepts both the name string and the number.
+var httpMethodNumbers = map[int64]string{
+	1: "POST",
+	2: "GET",
+	3: "HEAD",
+	4: "PUT",
+	5: "DELETE",
+	6: "PATCH",
+	7: "OPTIONS",
+}
+
+// decodeHTTPMethod accepts a JSON httpMethod field as either the name string
+// or the proto3 enum number. An unknown number or a non-string non-number
+// type is a caller error.
+func decodeHTTPMethod(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 {
+		return "", true
+	}
+	var name string
+	if err := json.Unmarshal(raw, &name); err == nil {
+		return name, true
+	}
+	var num int64
+	if err := json.Unmarshal(raw, &num); err == nil {
+		name, ok := httpMethodNumbers[num]
+		return name, ok
+	}
+	return "", false
+}
+
+func (r *httpRequest) UnmarshalJSON(data []byte) error {
+	type plain struct {
+		URL        string            `json:"url"`
+		HTTPMethod json.RawMessage   `json:"httpMethod"`
+		Headers    map[string]string `json:"headers,omitempty"`
+		Body       string            `json:"body,omitempty"`
+	}
+	var aux plain
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	method, ok := decodeHTTPMethod(aux.HTTPMethod)
+	if !ok {
+		return fmt.Errorf("httpMethod not valid")
+	}
+	r.URL = aux.URL
+	r.HTTPMethod = method
+	r.Headers = aux.Headers
+	r.Body = aux.Body
+	return nil
+}
+
 // Retry policy for HTTP task dispatch. Mirrors real Cloud Tasks retry
 // behaviour at a coarse level (no jitter, no per-queue overrides for v1).
 const (

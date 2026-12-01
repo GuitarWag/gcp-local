@@ -42,6 +42,59 @@ type httpTarget struct {
 	Body       string            `json:"body,omitempty"` // base64
 }
 
+// httpMethodNumbers maps the proto3 enum numbers of the REST SDKs to HTTP verbs.
+// The real API accepts both the name string and the number.
+var httpMethodNumbers = map[int64]string{
+	1: "POST",
+	2: "GET",
+	3: "HEAD",
+	4: "PUT",
+	5: "DELETE",
+	6: "PATCH",
+	7: "OPTIONS",
+}
+
+// decodeHTTPMethod accepts a JSON httpMethod field as either the name string
+// or the proto3 enum number. An unknown number or a non-string non-number
+// type is a caller error.
+func decodeHTTPMethod(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 {
+		return "", true
+	}
+	var name string
+	if err := json.Unmarshal(raw, &name); err == nil {
+		return name, true
+	}
+	var num int64
+	if err := json.Unmarshal(raw, &num); err == nil {
+		name, ok := httpMethodNumbers[num]
+		return name, ok
+	}
+	return "", false
+}
+
+func (t *httpTarget) UnmarshalJSON(data []byte) error {
+	type plain struct {
+		URI        string            `json:"uri"`
+		HTTPMethod json.RawMessage   `json:"httpMethod"`
+		Headers    map[string]string `json:"headers,omitempty"`
+		Body       string            `json:"body,omitempty"`
+	}
+	var aux plain
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	method, ok := decodeHTTPMethod(aux.HTTPMethod)
+	if !ok {
+		return fmt.Errorf("httpMethod not valid")
+	}
+	t.URI = aux.URI
+	t.HTTPMethod = method
+	t.Headers = aux.Headers
+	t.Body = aux.Body
+	return nil
+}
+
 type runner struct {
 	job    jobResource
 	cancel context.CancelFunc
