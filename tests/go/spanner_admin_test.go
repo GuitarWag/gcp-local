@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/spanner"
 	"cloud.google.com/go/spanner/admin/database/apiv1"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
@@ -614,5 +615,122 @@ func TestSpannerDatabaseAdminPinnedCreateTime(t *testing.T) {
 	if !got.GetCreateTime().AsTime().Equal(db.GetCreateTime().AsTime()) {
 		t.Errorf("GetDatabase create_time = %v, want the recorded %v",
 			got.GetCreateTime().AsTime(), db.GetCreateTime().AsTime())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// ListDatabaseOperations / ListBackupOperations: recorded LROs, done=true
+// ---------------------------------------------------------------------------
+
+func TestSpannerDatabaseAdminListOperations(t *testing.T) {
+	em := testutil.Start(t)
+	admin := newDatabaseAdminClient(t, em)
+	dbName := seedDatabase(t, em, admin, "ops-db")
+	seedSongs(t, newSpannerClientFor(t, em, dbName))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// CreateDatabase already recorded an operation; RestoreDatabase adds
+	// another database-level operation.
+	backupName := adminInstance + "/backups/ops-backup"
+	op, err := admin.CreateBackup(ctx, &adminpb.CreateBackupRequest{
+		Parent:   adminInstance,
+		BackupId: "ops-backup",
+		Backup: &adminpb.Backup{
+			Database:   dbName,
+			ExpireTime: timestamppb.New(time.Now().UTC().Add(24 * time.Hour)),
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if _, err := op.Wait(ctx); err != nil {
+		t.Fatalf("CreateBackup wait: %v", err)
+	}
+	restoreOp, err := admin.RestoreDatabase(ctx, &adminpb.RestoreDatabaseRequest{
+		Parent:     adminInstance,
+		DatabaseId: "ops-restored",
+		Source:     &adminpb.RestoreDatabaseRequest_Backup{Backup: backupName},
+	})
+	if err != nil {
+		t.Fatalf("RestoreDatabase: %v", err)
+	}
+	if _, err := restoreOp.Wait(ctx); err != nil {
+		t.Fatalf("RestoreDatabase wait: %v", err)
+	}
+
+	// ListDatabaseOperations returns the database-level operations.
+	it := admin.ListDatabaseOperations(ctx, &adminpb.ListDatabaseOperationsRequest{
+		Parent: adminInstance,
+	})
+	var ops []*longrunningpb.Operation
+	for {
+		op, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("ListDatabaseOperations: %v", err)
+		}
+		ops = append(ops, op)
+	}
+	if len(ops) != 2 {
+		t.Fatalf("ListDatabaseOperations returned %d operations, want 2: %v", len(ops), ops)
+	}
+	for _, op := range ops {
+		if !op.GetDone() {
+			t.Errorf("operation %s is not done", op.GetName())
+		}
+	}
+
+	// filter done:true returns them.
+	it = admin.ListDatabaseOperations(ctx, &adminpb.ListDatabaseOperationsRequest{
+		Parent: adminInstance,
+		Filter: "done:true",
+	})
+	count := 0
+	for {
+		_, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("ListDatabaseOperations(done:true): %v", err)
+		}
+		count++
+	}
+	if count != len(ops) {
+		t.Errorf("done:true filter returned %d operations, want %d", count, len(ops))
+	}
+
+	// bad metadata.@type filter → INVALID_ARGUMENT.
+	it = admin.ListDatabaseOperations(ctx, &adminpb.ListDatabaseOperationsRequest{
+		Parent: adminInstance,
+		Filter: "metadata.@type=",
+	})
+	if _, err := it.Next(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("bad metadata filter code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
+	}
+
+	// ListBackupOperations (also wired) returns the backup operation, done.
+	it = admin.ListBackupOperations(ctx, &adminpb.ListBackupOperationsRequest{
+		Parent: adminInstance,
+	})
+	var backupOps []*longrunningpb.Operation
+	for {
+		op, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("ListBackupOperations: %v", err)
+		}
+		backupOps = append(backupOps, op)
+	}
+	if len(backupOps) != 1 {
+		t.Fatalf("ListBackupOperations returned %d operations, want 1: %v", len(backupOps), backupOps)
+	}
+	if !backupOps[0].GetDone() {
+		t.Errorf("backup operation %s is not done", backupOps[0].GetName())
 	}
 }
