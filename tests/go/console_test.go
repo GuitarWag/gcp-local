@@ -42,6 +42,8 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/monitoring",
 		"/console/bigquery",
 		"/console/cloudsql",
+		"/console/serviceusage",
+		"/console/cloudbuild",
 		"/console/cloudrun",
 		"/console/functions",
 		"/console/bigtable",
@@ -49,6 +51,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/iamadmin",
 		"/console/iamcredentials",
 		"/console/metadata",
+		"/console/workflows",
 	} {
 		path := path
 		t.Run(path, func(t *testing.T) {
@@ -1770,5 +1773,681 @@ func TestConsolePubSubCounts(t *testing.T) {
 	}
 	if !strings.Contains(pageText, "queued") || !strings.Contains(pageText, "inflight") {
 		t.Errorf("pubsub page JS lacks the counts-line rendering")
+	}
+}
+
+// TestConsoleWorkflowsAPI seeds a workflow through the REST surface,
+// then verifies the console page and the list/detail/delete API plus the
+// error surfaces.
+func TestConsoleWorkflowsAPI(t *testing.T) {
+	em := testutil.Start(t)
+	fullName := "projects/local-project/locations/us-central1/workflows/console-wf"
+	source := "main:\n  steps:\n    - init:\n        assign:\n          - x: 1\n"
+
+	// Seed via REST.
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/locations/us-central1/workflows?workflowId=console-wf"), map[string]any{
+		"sourceContents": source,
+		"description":    "console test",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	// List: seeded entry present with state ACTIVE and a revisionId.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflows"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+	var list struct {
+		Workflows []struct {
+			Name       string `json:"name"`
+			State      string `json:"state"`
+			RevisionID string `json:"revisionId"`
+		} `json:"workflows"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatalf("decode list: %v body=%s", err, body)
+	}
+	var seeded bool
+	for _, wf := range list.Workflows {
+		if wf.Name != fullName {
+			continue
+		}
+		if wf.State != "ACTIVE" {
+			t.Errorf("state = %q, want ACTIVE", wf.State)
+		}
+		if wf.RevisionID == "" {
+			t.Errorf("revisionId empty for %s", fullName)
+		}
+		seeded = true
+	}
+	if !seeded {
+		t.Fatalf("seeded workflow %s missing from list: %s", fullName, body)
+	}
+
+	// Detail: name, state, revisionId and sourceContents round-trip.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(fullName)), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("detail: %d %s", resp.StatusCode, body)
+	}
+	var detail struct {
+		Name           string `json:"name"`
+		State          string `json:"state"`
+		RevisionID     string `json:"revisionId"`
+		SourceContents string `json:"sourceContents"`
+	}
+	if err := json.Unmarshal(body, &detail); err != nil {
+		t.Fatalf("decode detail: %v body=%s", err, body)
+	}
+	if detail.Name != fullName {
+		t.Errorf("name = %q, want %q", detail.Name, fullName)
+	}
+	if detail.State != "ACTIVE" {
+		t.Errorf("state = %q, want ACTIVE", detail.State)
+	}
+	if detail.RevisionID == "" {
+		t.Errorf("revisionId empty")
+	}
+	if detail.SourceContents != source {
+		t.Errorf("sourceContents = %q, want %q", detail.SourceContents, source)
+	}
+
+	// Delete: 200, then the list comes back empty.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(fullName)), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflows"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list after delete: %d %s", resp.StatusCode, body)
+	}
+	var afterDelete struct {
+		Workflows []struct {
+			Name string `json:"name"`
+		} `json:"workflows"`
+	}
+	if err := json.Unmarshal(body, &afterDelete); err != nil {
+		t.Fatalf("decode list after delete: %v body=%s", err, body)
+	}
+	if len(afterDelete.Workflows) != 0 {
+		t.Errorf("workflows after delete = %s, want empty", body)
+	}
+
+	// Errors: unknown name -> 404 GCP-style body; DELETE -> 404;
+	// missing name query -> 400.
+	unknown := "projects/local-project/locations/us-central1/workflows/never-existed"
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("detail unknown status = %d, want 404 body=%s", resp.StatusCode, body)
+	}
+	var notFound struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Errorf("decode 404 body: %v body=%s", err, body)
+	} else {
+		if notFound.Error.Code != http.StatusNotFound {
+			t.Errorf("404 code = %d, want 404", notFound.Error.Code)
+		}
+		if notFound.Error.Message == "" {
+			t.Errorf("404 message empty")
+		}
+	}
+
+	resp, _ = doJSON(t, http.MethodDelete, em.URL("/console/api/workflows/workflow?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("delete unknown status = %d, want 404", resp.StatusCode)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/workflow"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("missing name status = %d, want 400 body=%s", resp.StatusCode, body)
+	}
+
+	// Page: 200, text/html, and the list + detail column chrome.
+	page, err := http.Get(em.URL("/console/workflows"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, `id="workflows"`) {
+		t.Errorf("page body missing workflows list column")
+	}
+	if !strings.Contains(pageText, `id="source"`) {
+		t.Errorf("page body missing source detail column")
+	}
+}
+
+// seedConsoleBuild posts a build to the real REST surface and returns its id.
+func seedConsoleBuild(t *testing.T, em *testutil.Emulator) string {
+	t.Helper()
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/builds"), map[string]any{
+		"steps": []map[string]any{
+			{"name": "golang:1.22", "args": []string{"go", "test"}},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed build: %d %s", resp.StatusCode, body)
+	}
+	var op struct {
+		Metadata struct {
+			Build struct {
+				ID string `json:"id"`
+			} `json:"build"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(body, &op); err != nil {
+		t.Fatalf("decode seed build: %v body=%s", err, body)
+	}
+	if op.Metadata.Build.ID == "" {
+		t.Fatalf("seed build id empty: %s", body)
+	}
+	return op.Metadata.Build.ID
+}
+
+// consoleBuildRows fetches the build rows from the console builds API.
+func consoleBuildRows(t *testing.T, em *testutil.Emulator) []map[string]any {
+	t.Helper()
+	resp, err := http.Get(em.URL("/console/api/cloudbuild/builds"))
+	if err != nil {
+		t.Fatalf("list builds: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list builds status = %d body=%s", resp.StatusCode, body)
+	}
+	var out struct {
+		Builds []map[string]any `json:"builds"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode builds: %v body=%s", err, body)
+	}
+	return out.Builds
+}
+
+// consoleBuildRow polls until the named build reaches wantStatus.
+func consoleBuildRow(t *testing.T, em *testutil.Emulator, id, wantStatus string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		for _, b := range consoleBuildRows(t, em) {
+			if b["id"] == id && b["status"] == wantStatus {
+				return b
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("build %s never reached %s", id, wantStatus)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestConsoleCloudBuild verifies the Cloud Build console page and the two
+// console endpoints: the live builds table and the cancel action.
+func TestConsoleCloudBuild(t *testing.T) {
+	em := testutil.Start(t)
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/cloudbuild"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("page content-type = %q", ct)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Cloud Build") {
+			t.Errorf("page body missing title: %s", body)
+		}
+		if !strings.Contains(string(body), "/console/api/cloudbuild/builds") {
+			t.Errorf("page body missing the builds endpoint call: %s", body)
+		}
+	})
+
+	t.Run("empty-list", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudbuild/builds"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("list status = %d body=%s", resp.StatusCode, body)
+		}
+		var out struct {
+			Builds []map[string]any `json:"builds"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode builds: %v body=%s", err, body)
+		}
+		if len(out.Builds) != 0 {
+			t.Errorf("builds on fresh emulator = %d, want 0", len(out.Builds))
+		}
+	})
+
+	t.Run("lifecycle", func(t *testing.T) {
+		id := seedConsoleBuild(t, em)
+
+		queued := consoleBuildRow(t, em, id, "QUEUED")
+		if !hex64.MatchString(id) {
+			t.Errorf("id %q: want 64 lowercase hex chars", id)
+		}
+		if s, _ := queued["createTime"].(string); s == "" {
+			t.Errorf("QUEUED row missing createTime: %s", queued)
+		}
+		if s, _ := queued["timeout"].(string); s == "" {
+			t.Errorf("QUEUED row missing timeout: %s", queued)
+		}
+
+		working := consoleBuildRow(t, em, id, "WORKING")
+		if s, _ := working["startTime"].(string); s == "" {
+			t.Errorf("WORKING row missing startTime: %s", working)
+		}
+
+		success := consoleBuildRow(t, em, id, "SUCCESS")
+		if s, _ := success["finishTime"].(string); s == "" {
+			t.Errorf("SUCCESS row missing finishTime: %s", success)
+		}
+	})
+
+	t.Run("cancel", func(t *testing.T) {
+		id := seedConsoleBuild(t, em)
+
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+id+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("cancel status = %d body=%s", resp.StatusCode, body)
+		}
+		var row struct {
+			Status     string `json:"status"`
+			FinishTime string `json:"finishTime"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode cancel row: %v body=%s", err, body)
+		}
+		if row.Status != "CANCELLED" {
+			t.Errorf("cancel status = %q, want CANCELLED: %s", row.Status, body)
+		}
+		if row.FinishTime == "" {
+			t.Errorf("cancel row missing finishTime: %s", body)
+		}
+
+		// A second cancel returns 400 with the GCP-style service error body.
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+id+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("second cancel status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 400 body: %v body=%s", err, body)
+		}
+		wantMsg := "build projects/local-project/locations/global/builds/" + id + " is already finished and cannot be cancelled"
+		if errBody.Error.Code != 400 || errBody.Error.Message != wantMsg {
+			t.Errorf("400 body = %s, want code 400 message %q", body, wantMsg)
+		}
+
+		// The list still shows the build as CANCELLED.
+		final := consoleBuildRow(t, em, id, "CANCELLED")
+		if s, _ := final["finishTime"].(string); s == "" {
+			t.Errorf("CANCELLED row missing finishTime: %s", final)
+		}
+	})
+
+	t.Run("unknown-id", func(t *testing.T) {
+		unknown := strings.Repeat("a", 64)
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/cloudbuild/builds/"+unknown+"/cancel"), map[string]any{})
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("unknown id status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 404 body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != 404 || errBody.Error.Message != "build "+unknown+" not found" {
+			t.Errorf("404 body = %s, want code 404 message %q", body, "build "+unknown+" not found")
+		}
+	})
+}
+
+// TestConsoleServiceUsageAPI verifies the Service Usage page and the
+// three console endpoints it drives. The list and the REST surface share
+// one store namespace, so a console round trip and a REST read agree on
+// the stored state. 19 rows are expected on a fresh emulator.
+func TestConsoleServiceUsageAPI(t *testing.T) {
+	em := testutil.Start(t)
+
+	const (
+		bqName  = "bigquery.googleapis.com"
+		unknown = "nope.googleapis.com"
+	)
+
+	strVal := func(row map[string]any, key string) string {
+		if row == nil {
+			return ""
+		}
+		if v, ok := row[key].(string); ok {
+			return v
+		}
+		return ""
+	}
+	// findRow decodes the three-row list shape and returns the row for
+	// name, failing the test when it is missing.
+	findRow := func(name string) map[string]any {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		if len(out.Services) != 19 {
+			t.Fatalf("services rows = %d, want 19: %s", len(out.Services), body)
+		}
+		for _, row := range out.Services {
+			if row["name"] == name {
+				return row
+			}
+		}
+		t.Fatalf("service %s missing from list: %s", name, body)
+		return nil
+	}
+	// listState reads the same row set. Used to assert the console keeps
+	// the stored state through enable/disable round trips.
+	listEnabledCount := func() int {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		enabled := 0
+		for _, row := range out.Services {
+			if row["state"] == "ENABLED" {
+				enabled++
+			}
+		}
+		return enabled
+	}
+	// restState reads the REST projection for the service, proving the
+	// console write lands on the same store records the REST surface serves.
+	restState := func() string {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/v1/projects/local-project/services/"+bqName), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("REST get: %d %s", resp.StatusCode, body)
+		}
+		var res struct {
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Fatalf("decode REST body: %v body=%s", err, body)
+		}
+		return res.State
+	}
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/serviceusage"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("page content-type = %q", ct)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Service Usage") {
+			t.Errorf("page body missing title: %s", body)
+		}
+		if !strings.Contains(string(body), "/console/api/serviceusage/services") {
+			t.Errorf("page body missing the services endpoint call: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
+			t.Errorf("page body missing the sidebar entry: %s", body)
+		}
+	})
+
+	t.Run("overview", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console"))
+		if err != nil {
+			t.Fatalf("get overview: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Service Usage") {
+			t.Errorf("overview body missing the Service Usage label: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
+			t.Errorf("overview body missing the sidebar entry: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage">Service Usage</a>`) {
+			t.Errorf("overview body missing the overview row: %s", body)
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		if len(out.Services) != 19 {
+			t.Errorf("services rows = %d, want 19: %s", len(out.Services), body)
+		}
+		for _, row := range out.Services {
+			if strVal(row, "name") == "" || strVal(row, "title") == "" || strVal(row, "state") == "" {
+				t.Errorf("row missing name/title/state: %s", row)
+			}
+			if row["state"] != "ENABLED" {
+				t.Errorf("state = %q for %s, want ENABLED on a fresh emulator", row["state"], row["name"])
+			}
+		}
+		if bq := findRow(bqName); strVal(bq, "title") != "BigQuery API" {
+			t.Errorf("bigquery title = %q, want %q", strVal(bq, "title"), "BigQuery API")
+		}
+	})
+
+	t.Run("enable-enabled", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/enable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enable: %d %s", resp.StatusCode, body)
+		}
+		var row struct {
+			Name  string `json:"name"`
+			Title string `json:"title"`
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode enable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "ENABLED" || row.Title == "" {
+			t.Errorf("enable row = %s, want name %s state ENABLED", body, bqName)
+		}
+		if got := listEnabledCount(); got != 19 {
+			t.Errorf("enabled services after enable = %d, want 19", got)
+		}
+	})
+
+	t.Run("disable-enable", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("disable: %d %s", resp.StatusCode, body)
+		}
+		var row struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode disable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "DISABLED" {
+			t.Errorf("disable row = %s, want name %s state DISABLED", body, bqName)
+		}
+		if got := strVal(findRow(bqName), "state"); got != "DISABLED" {
+			t.Errorf("list state after disable = %q, want DISABLED", got)
+		}
+		if got := restState(); got != "DISABLED" {
+			t.Errorf("REST state after disable = %q, want DISABLED", got)
+		}
+
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/enable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enable: %d %s", resp.StatusCode, body)
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode re-enable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "ENABLED" {
+			t.Errorf("re-enable row = %s, want name %s state ENABLED", body, bqName)
+		}
+		if got := strVal(findRow(bqName), "state"); got != "ENABLED" {
+			t.Errorf("list state after re-enable = %q, want ENABLED", got)
+		}
+		if got := restState(); got != "ENABLED" {
+			t.Errorf("REST state after re-enable = %q, want ENABLED", got)
+		}
+	})
+
+	t.Run("unknown-name", func(t *testing.T) {
+		for _, endpoint := range []string{"enable", "disable"} {
+			resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/"+endpoint+"?service="+unknown), map[string]any{})
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf("%s unknown status = %d body=%s", endpoint, resp.StatusCode, body)
+			}
+			var errBody struct {
+				Error struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(body, &errBody); err != nil {
+				t.Fatalf("%s: decode 404 body: %v body=%s", endpoint, err, body)
+			}
+			if errBody.Error.Code != 404 {
+				t.Errorf("%s 404 code = %d, want 404 body=%s", endpoint, errBody.Error.Code, body)
+			}
+			if errBody.Error.Message != "Service "+unknown+" not found." {
+				t.Errorf("%s 404 message = %q, want %q", endpoint, errBody.Error.Message, "Service "+unknown+" not found.")
+			}
+		}
+		// The list still shows every service ENABLED.
+		if got := listEnabledCount(); got != 19 {
+			t.Errorf("enabled services after unknown-name errors = %d, want 19", got)
+		}
+	})
+
+	t.Run("double-disable", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("first disable: %d %s", resp.StatusCode, body)
+		}
+
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("second disable status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 400 body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != 400 {
+			t.Errorf("400 code = %d, want 400 body=%s", errBody.Error.Code, body)
+		}
+		if errBody.Error.Message != "Service "+bqName+" is not enabled." {
+			t.Errorf("400 message = %q, want %q", errBody.Error.Message, "Service "+bqName+" is not enabled.")
+		}
+		if got := strVal(findRow(bqName), "state"); got != "DISABLED" {
+			t.Errorf("list state after double disable = %q, want DISABLED", got)
+		}
+	})
+
+	t.Run("wrong-method", func(t *testing.T) {
+		for _, endpoint := range []string{"enable", "disable"} {
+			resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/"+endpoint+"?service="+bqName), nil)
+			if resp.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("%s GET status = %d, want 405 body=%s", endpoint, resp.StatusCode, body)
+			}
+		}
+	})
+}
+
+// TestConsoleOverviewDisabledRows verifies the overview page renders
+// disabled services (Gemini and Memorystore under the default config)
+// as plain text instead of links, keeps enabled services linked, and
+// that a direct page for a disabled service still returns HTTP 404.
+func TestConsoleOverviewDisabledRows(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	for _, href := range []string{"/console/gemini", "/console/memorystore"} {
+		if strings.Contains(html, `href="`+href+`"`) {
+			t.Errorf("disabled service %s rendered as a link", href)
+		}
+	}
+	if !strings.Contains(html, `href="/console/storage"`) {
+		t.Error("enabled service /console/storage missing link")
+	}
+
+	resp2, err := http.Get(em.URL("/console/gemini"))
+	if err != nil {
+		t.Fatalf("get /console/gemini: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
 	}
 }

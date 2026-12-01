@@ -67,12 +67,13 @@ var catalog = []catalogEntry{
 }
 
 type Service struct {
-	store state.Store
-	opSeq atomic.Uint64
+	store   state.Store
+	project string
+	opSeq   atomic.Uint64
 }
 
-func New(store state.Store, _ *config.Config) *Service {
-	s := &Service{store: store}
+func New(store state.Store, cfg *config.Config) *Service {
+	s := &Service{store: store, project: cfg.Project}
 	// Resume the counter so ids survive restarts.
 	var highest uint64
 	if all, err := store.List(nsOperations, ""); err == nil {
