@@ -1,0 +1,3 @@
+Added minor
+
+- **Bigtable ReadModifyWriteRow and PingAndWarm.** The emulator now serves ReadModifyWriteRow on `google.bigtable.v2.Bigtable`: increment and append rules apply to the latest cell of the target column, in order, with the row written atomically and a failed rule persisting nothing (unknown table returns NotFound; increment on a non-8-byte cell returns InvalidArgument). PingAndWarm also answers the connection-priming connect. Covered by the Go, Python and TypeScript SDK acceptance tests: `TestBigtableReadModifyWrite` in `tests/go/bigtable_test.go`, `tests/python/test_bigtable_rmw.py` and `tests/typescript/bigtable_rmw.spec.ts`. Closes #509.
