@@ -69,22 +69,6 @@ type tableMeta struct {
 	RestoreInfo        *btapb.RestoreInfo        `json:"restoreInfo,omitempty"`
 }
 
-// GetChangeStreamConfig returns the typed change stream config (nil when
-// absent).
-func (m *tableMeta) GetChangeStreamConfig() *btapb.ChangeStreamConfig {
-	return m.ChangeStreamConfig
-}
-
-// GetRowKeySchema returns the typed row key schema (nil when absent).
-func (m *tableMeta) GetRowKeySchema() *btapb.Type_Struct {
-	return m.RowKeySchema
-}
-
-// GetRestoreInfo returns the typed restore info (nil when absent).
-func (m *tableMeta) GetRestoreInfo() *btapb.RestoreInfo {
-	return m.RestoreInfo
-}
-
 // tableMetaJSON is the encoding shadow: fields carrying oneofs or nested
 // messages are stored as raw protojson, the way familyMeta handles Gc/Value.
 type tableMetaJSON struct {
