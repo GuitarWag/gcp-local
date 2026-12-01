@@ -104,6 +104,7 @@ reap_herdr_jobs() {
       [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
     elif ! "$CLAIM" holds "$issue" "$id"; then
       log "herdr: $id finished; close tab"
+      rm -f "$HOME_F/run/limit-$issue-${id%%-*}"
       [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue"
     else
       hf="$HOME_F/run/$id.screen"
@@ -119,9 +120,18 @@ reap_herdr_jobs() {
         log "watchdog: stop $id (screen unchanged ${idle}m, running ${age}m)"
         [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
       elif [ "$age" -ge "$(max_min "$id")" ]; then
-        # ponytail: no retry cap; add one if jobs loop.
-        log "watchdog: stop $id at the time limit (running ${age}m); no failed attempt"
-        [ -n "$DRY" ] || { "$CLAIM" release "$issue" "$id"; end_herdr_job "$id" "$pane" "$issue"; }
+        # The first stop is free; a job that always runs long counts.
+        local lf="$HOME_F/run/limit-$issue-${id%%-*}" n
+        n=$(($(cat "$lf" 2>/dev/null || echo 0) + 1))
+        if [ "$n" -ge "$LIMIT_STOPS" ]; then
+          log "watchdog: stop $id at the time limit (running ${age}m, stop $n at ${id%%-*}); failed attempt"
+          rm -f "$lf"
+          [ -n "$DRY" ] || end_herdr_job "$id" "$pane" "$issue" fail
+        else
+          log "watchdog: stop $id at the time limit (running ${age}m); no failed attempt"
+          echo "$n" >"$lf"
+          [ -n "$DRY" ] || { "$CLAIM" release "$issue" "$id"; end_herdr_job "$id" "$pane" "$issue"; }
+        fi
       fi
     fi
   done
@@ -141,7 +151,8 @@ resident_pane() {
   pane=$(cat "$f" 2>/dev/null)
   if [ -n "$pane" ] && pane_alive "$pane"; then
     if agent_in_pane "$pane"; then echo "$pane"; return; fi
-    log "resident $1 exited; close its tab"
+    # stderr: callers read the pane id from stdout.
+    log "resident $1 exited; close its tab" >&2
     [ -n "$DRY" ] || close_pane_tab "$pane"
   fi
   rm -f "$f"
@@ -164,6 +175,8 @@ EOF
   pane=$(open_agent_tab "$role" "$wt" "$RESIDENT_AGENT" "$promptf") || return 1
   echo "$pane" >"$HOME_F/run/resident-$role.pane"
   log "start resident $role with $RESIDENT_AGENT (pane $pane)"
+  # The agent is not running yet; send the pass next tick.
+  return 1
 }
 
 # Starts a pass when the resident is idle. Returns 1 when it is busy.
@@ -173,13 +186,28 @@ run_resident() {
   st=$([ -n "$pane" ] && pane_status "$pane")
   case $st in
     idle | done) ;;
-    *) log "resident $role is ${st:-not ready}; retry next tick"; return 1 ;;
+    *)
+      # A model outage keeps a pass busy for hours.
+      local since age now
+      now=$(date +%s)
+      since=$(cat "$HOME_F/run/resident-$role.since" 2>/dev/null)
+      [ -n "$since" ] || { since=$now; echo "$now" >"$HOME_F/run/resident-$role.since"; }
+      age=$(((now - ${since:-$now}) / 60))
+      if [ -n "$pane" ] && [ "$age" -ge "$RESIDENT_MAX_MIN" ]; then
+        log "watchdog: resident $role busy ${age}m; close it, a new one starts next tick"
+        [ -n "$DRY" ] || { close_pane_tab "$pane"; rm -f "$HOME_F/run/resident-$role.pane" "$HOME_F/run/resident-$role.since"; }
+      else
+        log "resident $role is ${st:-not ready}; retry next tick"
+      fi
+      return 1
+      ;;
   esac
   if [ -n "$DRY" ]; then log "dry-run: send $role pass"; return 0; fi
   if [ -z "$(git -C "$wt" status --porcelain)" ]; then
     git -C "$wt" fetch -q origin main && git -C "$wt" checkout -q --detach origin/main
   fi
   log "send RUN PASS to resident $role"
+  date +%s >"$HOME_F/run/resident-$role.since"
   pane_say "$pane" "RUN PASS"
   # Text typed before the TUI is ready is lost; then retry next tick.
   local i

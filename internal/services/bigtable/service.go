@@ -9,24 +9,26 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
+	"github.com/GuitarWag/gcp-local/internal/iam"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
 // Service implements the Bigtable data plane (google.bigtable.v2.Bigtable)
 // and table admin (google.bigtable.admin.v2.BigtableTableAdmin) over the
-// shared state.Store. ReadModifyWriteRow and the query/change-stream RPCs
-// stay deliberately unimplemented.
+// shared state.Store. The query/change-stream RPCs stay deliberately
+// unimplemented.
 type Service struct {
 	project string
 	store   state.Store
+	iam     *iam.Store
 
 	// mu guards per-table write serialization so mutations on the same
 	// table are atomic (state.Store has no cross-key transactions).
 	mu sync.Mutex
 }
 
-func New(store state.Store, cfg *config.Config) (*Service, error) {
-	return &Service{project: cfg.Project, store: store}, nil
+func New(store state.Store, cfg *config.Config, iamStore *iam.Store) (*Service, error) {
+	return &Service{project: cfg.Project, store: store, iam: iamStore}, nil
 }
 
 func (s *Service) Name() string { return "bigtable" }

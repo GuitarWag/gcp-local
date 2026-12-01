@@ -304,9 +304,9 @@ func buildPredicate(field, op, val string) (predicate, error) {
 		}, nil
 
 	case field == "timestamp":
-		ts, err := time.Parse(time.RFC3339, val)
+		ts, err := parseTimestamp(val)
 		if err != nil {
-			return nil, fmt.Errorf("timestamp value %q is not RFC3339: %w", val, err)
+			return nil, err
 		}
 		cmp, err := timeCmp(op)
 		if err != nil {
@@ -352,4 +352,22 @@ func timeCmp(op string) (func(a, b time.Time) bool, error) {
 		return func(a, b time.Time) bool { return a.Before(b) || a.Equal(b) }, nil
 	}
 	return nil, fmt.Errorf("unsupported operator %q", op)
+}
+
+// parseTimestamp parses a filter timestamp. The real SDK writes RFC3339 with
+// a colon-free offset (e.g. "2026-11-30T06:38:06.941330+0000"), so accept both
+// that form and stock time.RFC3339.
+func parseTimestamp(val string) (time.Time, error) {
+	for _, layout := range []string{
+		time.RFC3339,
+		"2006-01-02T15:04:05.999999999-0700",
+		"2006-01-02T15:04:05.999999999-07:00",
+		"2006-01-02T15:04:05-0700",
+		"2006-01-02T15:04:05Z07:00",
+	} {
+		if t, err := time.Parse(layout, val); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("timestamp value %q is not RFC3339", val)
 }

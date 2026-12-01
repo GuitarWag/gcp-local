@@ -66,7 +66,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 
 	cmdArgs := append([]string{"start", "--port=" + strconv.Itoa(port), "--no-daemon", "--exit-with-parent"}, extraArgs...)
 	cmd := exec.CommandContext(ctx, binPath, cmdArgs...)
-	if dir := coverDir(); dir != "" {
+	if dir := CoverDir(); dir != "" {
 		extraEnv = append(extraEnv, "GOCOVERDIR="+dir)
 		// SIGKILL loses coverage data; interrupt lets the binary flush it.
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
@@ -86,7 +86,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 	}
 
 	host := fmt.Sprintf("localhost:%d", port)
-	if err := waitReadyScheme(host, useTLS, 10*time.Second); err != nil {
+	if err := waitReadyScheme(host, useTLS, 30*time.Second); err != nil {
 		_ = cmd.Process.Kill()
 		cancel()
 		t.Fatalf("gcp-local not ready: %v", err)
@@ -100,7 +100,7 @@ func (e *Emulator) Stop() {
 	if e.cancel != nil {
 		e.cancel()
 	}
-	if coverDir() != "" && e.cmd != nil {
+	if CoverDir() != "" && e.cmd != nil {
 		_ = e.cmd.Wait()
 		return
 	}
@@ -150,8 +150,8 @@ func waitReadyScheme(host string, useTLS bool, timeout time.Duration) error {
 
 var cachedBinPath string
 
-// coverDir is set by scripts/ci/coverage.sh to collect binary coverage.
-func coverDir() string { return os.Getenv("GCP_LOCAL_COVERDIR") }
+// CoverDir is set by scripts/ci/coverage.sh to collect binary coverage.
+func CoverDir() string { return os.Getenv("GCP_LOCAL_COVERDIR") }
 
 // BinaryPath returns a path to a freshly built gcp-local binary, cached per test run.
 func BinaryPath(t *testing.T) string {
@@ -165,7 +165,7 @@ func BinaryPath(t *testing.T) string {
 	}
 	binPath := filepath.Join(tmpDir, "gcp-local")
 	args := []string{"build", "-o", binPath}
-	if coverDir() != "" {
+	if CoverDir() != "" {
 		args = append(args, "-cover", "-coverpkg=./...")
 	}
 	cmd := exec.Command("go", append(args, "./cmd/gcp-local")...)
@@ -176,6 +176,13 @@ func BinaryPath(t *testing.T) string {
 	}
 	cachedBinPath = binPath
 	return binPath
+}
+
+// RemoveBinary deletes the binary that BinaryPath built.
+func RemoveBinary() {
+	if cachedBinPath != "" {
+		_ = os.RemoveAll(filepath.Dir(cachedBinPath))
+	}
 }
 
 // repoRoot returns the gcp-local repo root assuming tests live at tests/go.

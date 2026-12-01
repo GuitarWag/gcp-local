@@ -42,8 +42,8 @@ Other processes:
 
 | Process | Interval | Job |
 |---|---|---|
-| `orchestrator.sh` | every 5 minutes | Reaps expired claims and orphan test emulators, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, closes a team that gets 3 nudges with no new commit, runs the release script. |
-| `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md` and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
+| `orchestrator.sh` | every 5 minutes | Reaps expired claims, orphan test emulators, test binaries older than 3 hours and an idle `opencode-pty` daemon with a pipe leak, starts agents and teams, closes finished team tabs, nudges the boss of a team that is idle for 10 minutes, closes a team that gets 3 nudges with no new commit, runs the release script. |
+| `release.sh cut` | every hour | Folds `changelog.d/` into `CHANGELOG.md`, refreshes the README test counts and opens a `release/vX.Y.Z` PR. The next tick merges it when CI is green, and `auto-tag.yml` publishes. |
 | janitor agent | every hour | Removes dead worktrees, branches and herdr tabs. Fixes labels. Resets flagged issues once, closes them on the second flag. Files issues for code and docs drift. |
 | scout agent | every 24 hours | Files at most 3 new feature issues, only when fewer than 5 issues wait in spec and plan. |
 | console agent | every hour | Files 1 console UI issue (label `console`), only when fewer than 2 console issues are open. The owner sets priorities in the open issue with the labels `initiative` and `console`. |
@@ -132,7 +132,9 @@ agent whose output has not changed for `FACTORY_STALL_MIN` minutes
 (default 20), or that has run for `FACTORY_JOB_MAX_MIN` minutes (default
 90; review and accept get `FACTORY_JOB_MAX_MIN_LONG`, default 150). A herdr
 job that reaches the time limit while its screen still changes ends
-without a failed attempt. For headless jobs it watches the log file; for herdr jobs it watches
+without a failed attempt the first time. The second time-limit stop for
+the same issue and role (`FACTORY_LIMIT_STOPS`, default 2) counts as a
+failed attempt, so a job that always runs too long ends with a flag. For headless jobs it watches the log file; for herdr jobs it watches
 the pane's screen, without the bottom lines where agents animate a
 spinner. A herdr job whose tab you close counts as a failed attempt. The
 job wrapper then releases the claim and records a failed attempt, and the
@@ -158,6 +160,10 @@ dead worktrees, are the janitor's job.
 | herdr teams at the same time | 6 | `FACTORY_MAX_TEAMS` |
 | Minutes a whole team is idle before the orchestrator nudges the boss | 10 | `FACTORY_TEAM_IDLE` |
 | Nudges with no new commit before the orchestrator closes the team and drops its claim | 3 | `FACTORY_TEAM_NUDGES` |
+| Time-limit stops for one issue and role before a stop counts as a failed attempt | 2 | `FACTORY_LIMIT_STOPS` |
+| Minutes a resident (janitor, scout) can work on one pass before the orchestrator closes it and starts a new one | 90 | `FACTORY_RESIDENT_MAX_MIN` |
+| Open pipes of an idle `opencode-pty` daemon before the orchestrator stops it | 1000 | `FACTORY_PTY_PIPES` |
+| Free memory percentage under which no new job or team starts | 20 | `FACTORY_MIN_FREE_MEM` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
@@ -197,6 +203,17 @@ Stop every loop and agent at its next step:
 ```sh
 touch ~/.factory/STOP     # remove the file to allow a new start
 ```
+
+Pause the factory, for example to use the machine for other work:
+
+```sh
+touch ~/.factory/PAUSE    # remove the file to resume
+```
+
+While the file exists, each tick starts no job, team, resident pass or
+release cut. The sweeps, the watchdog and the merge of green PRs continue.
+Running jobs finish or reach their time limit, so memory comes back within
+about 90 minutes. To get it back at once, close the job tabs in herdr.
 
 Logs are in `~/.factory/logs/`. Job worktrees are in `~/.factory/wt/`.
 

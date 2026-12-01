@@ -6,6 +6,8 @@
 package bigtable
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"sort"
 	"time"
@@ -57,11 +59,112 @@ func (r *row) size() int {
 	return size
 }
 
-// tableMeta is the serialised table record: families + creation order.
+// tableMeta is the serialised table record: families + creation order +
+// admin fields.
 type tableMeta struct {
-	Name     string                 `json:"name"`
-	Families map[string]*familyMeta `json:"families"`
-	Counter  uint64                 `json:"counter"` // family creation order
+	Name               string                    `json:"name"`
+	Families           map[string]*familyMeta    `json:"families"`
+	Counter            uint64                    `json:"counter"` // family creation order
+	DeletionProtection bool                      `json:"deletionProtection,omitempty"`
+	ChangeStreamConfig *btapb.ChangeStreamConfig `json:"changeStreamConfig,omitempty"`
+	RowKeySchema       *btapb.Type_Struct        `json:"rowKeySchema,omitempty"`
+	RestoreInfo        *btapb.RestoreInfo        `json:"restoreInfo,omitempty"`
+}
+
+// tableMetaJSON is the encoding shadow: fields carrying oneofs or nested
+// messages are stored as raw protojson, the way familyMeta handles Gc/Value.
+type tableMetaJSON struct {
+	Name               string                 `json:"name"`
+	Families           map[string]*familyMeta `json:"families"`
+	Counter            uint64                 `json:"counter"`
+	DeletionProtection bool                   `json:"deletionProtection,omitempty"`
+	ChangeStreamConfig *json.RawMessage       `json:"changeStreamConfig,omitempty"`
+	RowKeySchema       *json.RawMessage       `json:"rowKeySchema,omitempty"`
+	RestoreInfo        *json.RawMessage       `json:"restoreInfo,omitempty"`
+}
+
+// MarshalJSON encodes the raw protojson shadow fields.
+func (m *tableMeta) MarshalJSON() ([]byte, error) {
+	shadow := tableMetaJSON{
+		Name:               m.Name,
+		Families:           m.Families,
+		Counter:            m.Counter,
+		DeletionProtection: m.DeletionProtection,
+	}
+	if m.ChangeStreamConfig != nil {
+		raw, err := protojson.Marshal(m.ChangeStreamConfig)
+		if err != nil {
+			return nil, err
+		}
+		shadow.ChangeStreamConfig = (*json.RawMessage)(&raw)
+	}
+	if m.RowKeySchema != nil {
+		raw, err := protojson.Marshal(m.RowKeySchema)
+		if err != nil {
+			return nil, err
+		}
+		shadow.RowKeySchema = (*json.RawMessage)(&raw)
+	}
+	if m.RestoreInfo != nil {
+		raw, err := protojson.Marshal(m.RestoreInfo)
+		if err != nil {
+			return nil, err
+		}
+		shadow.RestoreInfo = (*json.RawMessage)(&raw)
+	}
+	return json.Marshal(shadow)
+}
+
+// UnmarshalJSON decodes the raw protojson shadow fields.
+func (m *tableMeta) UnmarshalJSON(data []byte) error {
+	var shadow tableMetaJSON
+	if err := json.Unmarshal(data, &shadow); err != nil {
+		return err
+	}
+	m.Name = shadow.Name
+	m.Families = shadow.Families
+	m.Counter = shadow.Counter
+	m.DeletionProtection = shadow.DeletionProtection
+	m.ChangeStreamConfig = nil
+	m.RowKeySchema = nil
+	m.RestoreInfo = nil
+	if shadow.ChangeStreamConfig != nil {
+		c := new(btapb.ChangeStreamConfig)
+		if err := protojson.Unmarshal(*shadow.ChangeStreamConfig, c); err != nil {
+			return err
+		}
+		m.ChangeStreamConfig = c
+	}
+	if shadow.RowKeySchema != nil {
+		s := new(btapb.Type_Struct)
+		if err := protojson.Unmarshal(*shadow.RowKeySchema, s); err != nil {
+			return err
+		}
+		m.RowKeySchema = s
+	}
+	if shadow.RestoreInfo != nil {
+		r := new(btapb.RestoreInfo)
+		if err := protojson.Unmarshal(*shadow.RestoreInfo, r); err != nil {
+			return err
+		}
+		m.RestoreInfo = r
+	}
+	return nil
+}
+
+// backupRecord is the serialised backup record: plain scalars (micros for
+// times). SourceBackup stays empty when the record is not a copy.
+type backupRecord struct {
+	Name              string `json:"name"`
+	SourceTable       string `json:"sourceTable"`
+	SourceBackup      string `json:"sourceBackup,omitempty"`
+	ExpireTime        int64  `json:"expireTime"`
+	StartTime         int64  `json:"startTime"`
+	EndTime           int64  `json:"endTime"`
+	SizeBytes         int64  `json:"sizeBytes"`
+	State             string `json:"state"` // "READY"
+	BackupType        int    `json:"backupType"`
+	HotToStandardTime int64  `json:"hotToStandardTime,omitempty"` // only when HOT
 }
 
 type familyMeta struct {
@@ -255,6 +358,61 @@ func applyMutations(tbl *table, r *row, muts []*btpb.Mutation) error {
 		}
 	}
 	return nil
+}
+
+// applyRMWRule rewrites the latest cell of the target column in place with
+// the merged value and returns the rewritten cell. An unset column is treated
+// as empty: append starts from nothing, increment starts from zero.
+func applyRMWRule(f *family, col string, rule *btpb.ReadModifyWriteRule) (cell, error) {
+	cells := f.CellsByColumn(col)
+	var latest *cell
+	if len(cells) > 0 {
+		c := cells[0]
+		latest = &c
+	}
+	newValue, err := rmwValue(rule, latest)
+	if err != nil {
+		return cell{}, err
+	}
+	ts := newTimestamp()
+	if latest != nil && latest.Ts > ts {
+		ts = latest.Ts
+	}
+	newCell := cell{Ts: ts, Value: newValue}
+	f.Cells[col] = appendOrReplaceCell(cells, newCell)
+	return newCell, nil
+}
+
+// rmwValue computes the merged cell value for a single read/modify/write rule.
+func rmwValue(rule *btpb.ReadModifyWriteRule, latest *cell) ([]byte, error) {
+	switch v := rule.Rule.(type) {
+	case *btpb.ReadModifyWriteRule_AppendValue:
+		if latest == nil {
+			return v.AppendValue, nil
+		}
+		merged := make([]byte, 0, len(latest.Value)+len(v.AppendValue))
+		merged = append(merged, latest.Value...)
+		merged = append(merged, v.AppendValue...)
+		return merged, nil
+	case *btpb.ReadModifyWriteRule_IncrementAmount:
+		var val int64
+		if latest != nil {
+			if len(latest.Value) != 8 {
+				return nil, errInvalidArgument("increment on non-64-bit value")
+			}
+			if err := binary.Read(bytes.NewReader(latest.Value), binary.BigEndian, &val); err != nil {
+				return nil, errInvalidArgument("increment on non-64-bit value")
+			}
+		}
+		val += v.IncrementAmount
+		buf := new(bytes.Buffer)
+		if err := binary.Write(buf, binary.BigEndian, val); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
+	default:
+		return nil, errInvalidArgument("rule is empty")
+	}
 }
 
 // deleteTimeRange removes cells in [start, end) from a descending list.

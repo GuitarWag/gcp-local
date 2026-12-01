@@ -29,6 +29,12 @@ STALL_MIN=${FACTORY_STALL_MIN:-20}
 JOB_MAX_MIN=${FACTORY_JOB_MAX_MIN:-90}
 # Review and accept run the full test suites, so they need more time.
 JOB_MAX_MIN_LONG=${FACTORY_JOB_MAX_MIN_LONG:-150}
+# Time-limit stops at one stage before one counts as a failed attempt.
+LIMIT_STOPS=${FACTORY_LIMIT_STOPS:-2}
+# opencode-pty 0.6.0 keeps the pipes of finished shells open.
+PTY_PIPES=${FACTORY_PTY_PIPES:-1000}
+# Under this free memory percentage no new job or team starts.
+MIN_FREE_MEM=${FACTORY_MIN_FREE_MEM:-20}
 # No new spec or plan jobs while this many issues wait in build or fix.
 BUILD_WIP=${FACTORY_BUILD_WIP:-8}
 TEAM_LEASE=${FACTORY_TEAM_LEASE:-240}
@@ -43,6 +49,7 @@ RUNNER=${FACTORY_RUNNER:-headless}
 # Resident roles stay open in a herdr tab, so the owner can chat with them.
 RESIDENT=${FACTORY_RESIDENT-$([ "$RUNNER" = herdr ] && echo "janitor scout")}
 RESIDENT_AGENT=${FACTORY_RESIDENT_AGENT:-opencode}
+RESIDENT_MAX_MIN=${FACTORY_RESIDENT_MAX_MIN:-90}
 # Private scenarios. Only the spec and accept prompts name the clone.
 HOLDOUT_REPO=${FACTORY_HOLDOUT_REPO:-GuitarWag/gcp-local-holdout}
 DRY=${FACTORY_DRY:-}
@@ -119,15 +126,83 @@ issues_in() {
 
 # A blocked issue waits for the issue in its last blocked-by comment.
 unblock_issues() {
-  local issue dep
+  local issue dep state
   for issue in $(gh issue list -R "$REPO" --state open --label factory:blocked --json number -q '.[].number'); do
     dep=$(gh issue view "$issue" -R "$REPO" --json comments -q '
       [.comments[].body | capture("<!-- factory:blocked-by #(?<n>[0-9]+) -->").n][-1] // ""')
-    if [ -z "$dep" ] || [ "$(gh issue view "$dep" -R "$REPO" --json state -q .state)" = CLOSED ]; then
-      log "unblock #$issue${dep:+ (#$dep is closed)}"
+    state=
+    if [ -n "$dep" ]; then
+      state=$(gh issue view "$dep" -R "$REPO" --json state -q .state 2>/dev/null)
+    fi
+    if [ -z "$dep" ] || [ "$state" = CLOSED ] || [ "$state" = MERGED ]; then
+      log "unblock #$issue${dep:+ (#$dep is done)}"
       [ -n "$DRY" ] || gh issue edit "$issue" -R "$REPO" --remove-label factory:blocked >/dev/null
     fi
   done
+}
+
+# Regression check for the unblock decision. No real gh, no network: the stub reads
+# fixture env vars and records edit calls in STUB_REMOVED.
+selftest() {
+  local name dep state fail expect line r
+  selftest_tmp=$(mktemp -d)
+  trap 'rm -rf "$selftest_tmp"' EXIT
+  cat >"$selftest_tmp/gh" <<'STUB'
+#!/usr/bin/env bash
+# gh stub: fixture data comes from env vars, edits are recorded in STUB_REMOVED.
+if [ "$1" = issue ] && [ "$2" = list ]; then
+  printf '%s\n' "${STUB_BLOCKED:-}" | grep -v '^$' || true
+elif [ "$1" = issue ] && [ "$2" = view ]; then
+  if [[ " $* " == *"--json comments"* ]]; then
+    printf '%s' "${STUB_DEP:-}"
+  elif [[ " $* " == *"--json state"* ]]; then
+    if [ "${STUB_STATE_FAIL:-}" = 1 ]; then exit 1; fi
+    printf '%s' "${STUB_STATE:-}"
+  fi
+elif [ "$1" = issue ] && [ "$2" = edit ]; then
+  echo "$3" >>"$STUB_REMOVED"
+fi
+STUB
+  chmod +x "$selftest_tmp/gh"
+
+  export PATH="$selftest_tmp:$PATH"
+  export DRY=
+  export STUB_REMOVED="$selftest_tmp/removed"
+  : >"$STUB_REMOVED"
+
+  local -a scenarios=(
+    "open issue|10|OPEN|0|keep"
+    "closed issue|10|CLOSED|0|remove"
+    "open PR|10|OPEN|0|keep"
+    "merged PR|10|MERGED|0|remove"
+    "closed unmerged PR|10|CLOSED|0|remove"
+    "no blocked-by comment|||0|remove"
+    "unreadable dependency|10|CLOSED|1|keep"
+  )
+  for line in "${scenarios[@]}"; do
+    name="${line%%|*}"; r="${line#*|}"
+    dep="${r%%|*}"; r="${r#*|}"
+    state="${r%%|*}"; r="${r#*|}"
+    fail="${r%%|*}"
+    expect="${r#*|}"
+    : >"$STUB_REMOVED"
+    export STUB_BLOCKED=42 STUB_DEP="$dep" STUB_STATE="$state" STUB_STATE_FAIL="$fail"
+    unblock_issues
+    if [ "$expect" = remove ]; then
+      grep -qx 42 "$STUB_REMOVED" 2>/dev/null || { echo "selftest FAIL: $name (expected label removed)"; return 1; }
+    else
+      [ -s "$STUB_REMOVED" ] && { echo "selftest FAIL: $name (expected label kept)"; return 1; }
+    fi
+  done
+
+  # Read-only preview: no edit call when DRY is set.
+  : >"$STUB_REMOVED"
+  export DRY=1 STUB_BLOCKED=42 STUB_DEP=10 STUB_STATE=MERGED STUB_STATE_FAIL=0
+  unblock_issues
+  export DRY=
+  [ -s "$STUB_REMOVED" ] && { echo "selftest FAIL: dry-run made an edit"; return 1; }
+
+  echo "selftest ok"
 }
 
 count_label() {
@@ -234,29 +309,69 @@ reap_orphan_emulators() {
   [ -z "$pids" ] || [ -n "$DRY" ] || { log "stop $(echo "$pids" | wc -l | tr -d ' ') orphan test emulators"; echo "$pids" | xargs kill 2>/dev/null; }
 }
 
+# macOS: the value that memory_pressure reports. Linux: MemAvailable.
+free_mem_pct() {
+  sysctl -n kern.memorystatus_level 2>/dev/null ||
+    awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {if (t) print int(a * 100 / t)}' /proc/meminfo 2>/dev/null
+}
+
+# opencode serve starts a new pty daemon when a shell needs one.
+reap_idle_pty() {
+  local pid pipes
+  for pid in $(pgrep -x opencode-pty); do
+    pgrep -P "$pid" >/dev/null && continue
+    pipes=$(lsof -p "$pid" 2>/dev/null | awk '$5 == "PIPE"' | wc -l | tr -d ' ')
+    [ "$pipes" -gt "$PTY_PIPES" ] || continue
+    log "stop idle opencode-pty $pid: $pipes open pipes"
+    [ -n "$DRY" ] || kill "$pid"
+  done
+}
+
+# A killed test run leaves its built binary (about 130 MB) behind.
+reap_test_binaries() {
+  local dirs
+  dirs=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'gcp-local-*-*' -mmin +180 2>/dev/null |
+    grep -E '/gcp-local-(bin|echofn)-[A-Za-z0-9]+$' | grep -vF -f <(ps -eo command= | grep -oE 'gcp-local-(bin|echofn)-[A-Za-z0-9]+' | sort -u; echo /nothing-runs/))
+  [ -z "$dirs" ] || [ -n "$DRY" ] || { log "delete $(echo "$dirs" | wc -l | tr -d ' ') old test binaries"; echo "$dirs" | xargs rm -rf; }
+}
+
 tick() {
   [ -n "$DRY" ] || "$CLAIM" reap
   reap_orphan_emulators
+  reap_idle_pty
+  reap_test_binaries
   running_jobs >/dev/null
   watchdog
   reap_herdr_jobs
   close_finished_teams
   unblock_issues
 
-  local role issue wip
+  # The owner wants the machine; let running jobs finish.
+  if [ -e "$HOME_F/PAUSE" ]; then
+    log "PAUSE file found; start nothing new"
+    "$ROOT/scripts/factory/release.sh" merge
+    return
+  fi
+
+  local role issue wip max_jobs=$MAX_JOBS max_teams=$MAX_TEAMS free
+  free=$(free_mem_pct)
+  if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_MEM" ]; then
+    log "memory ${free}% free (under ${MIN_FREE_MEM}%); start no new jobs this tick"
+    max_jobs=0 max_teams=0
+  fi
   wip=$(($(count_label stage:build) + $(count_label stage:fix)))
   # Latest stage first: work near merge finishes before new work starts.
   for role in accept review plan spec; do
     case $role in plan | spec) [ "$wip" -lt "$BUILD_WIP" ] || continue ;; esac
     for issue in $(issues_in "$role"); do
-      [ "$(running_jobs)" -lt "$MAX_JOBS" ] || break 2
+      [ "$(running_jobs)" -lt "$max_jobs" ] || break 2
       spawn_job "$role" "$issue"
     done
   done
 
   for role in fix build; do
     for issue in $(issues_in "$role"); do
-      [ "$(teams_running)" -lt "$MAX_TEAMS" ] || break 2
+      [ "$(teams_running)" -lt "$max_teams" ] || break 2
       spawn_team "$role" "$issue"
     done
   done
@@ -275,6 +390,8 @@ tick() {
     [.[] | select([.labels[].name] | index("initiative") | not)] | length')
   if [ "${console_open:-$CONSOLE_WIP}" -lt "$CONSOLE_WIP" ]; then interval_role console "$CONSOLE_EVERY"; fi
 }
+
+if [ "${1:-}" = --selftest ]; then selftest; exit $?; fi
 
 while :; do
   if [ -e "$HOME_F/STOP" ]; then log "STOP file found; exit"; exit 0; fi
