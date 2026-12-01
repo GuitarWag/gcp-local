@@ -448,6 +448,77 @@ func TestSpannerDatabaseAdminCopyBackup(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Errorf("out-of-bounds copy code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
 	}
+
+	// A copy carries the backup-time state, not later source writes.
+	srcBackup, err := admin.GetBackup(ctx, &adminpb.GetBackupRequest{Name: srcName})
+	if err != nil {
+		t.Fatalf("GetBackup source: %v", err)
+	}
+	client := newSpannerClientFor(t, em, dbName)
+	_, err = client.Apply(ctx, []*spanner.Mutation{
+		spanner.Insert("songs",
+			[]string{"songId", "title", "artist"},
+			[]any{int64(3), "Song Three", "Late Band"}),
+	})
+	if err != nil {
+		t.Fatalf("insert late row: %v", err)
+	}
+
+	snapName := adminInstance + "/backups/copy-snapshot"
+	snapOp, err := admin.CopyBackup(ctx, &adminpb.CopyBackupRequest{
+		Parent:       adminInstance,
+		BackupId:     "copy-snapshot",
+		SourceBackup: srcName,
+		ExpireTime:   timestamppb.New(time.Now().UTC().Add(48 * time.Hour)),
+	})
+	if err != nil {
+		t.Fatalf("CopyBackup after late row: %v", err)
+	}
+	snapDest, err := snapOp.Wait(ctx)
+	if err != nil {
+		t.Fatalf("CopyBackup after late row wait: %v", err)
+	}
+	if !snapDest.GetVersionTime().AsTime().Equal(srcBackup.GetVersionTime().AsTime()) {
+		t.Errorf("copy version_time = %v, want source backup's %v", snapDest.GetVersionTime().AsTime(), srcBackup.GetVersionTime().AsTime())
+	}
+
+	// Restore the copy into a fresh database: it must carry the backup-time state.
+	snapTarget := adminInstance + "/databases/copy-restored"
+	restoreOp, err := admin.RestoreDatabase(ctx, &adminpb.RestoreDatabaseRequest{
+		Parent:     adminInstance,
+		DatabaseId: "copy-restored",
+		Source:     &adminpb.RestoreDatabaseRequest_Backup{Backup: snapName},
+	})
+	if err != nil {
+		t.Fatalf("RestoreDatabase copy: %v", err)
+	}
+	if _, err := restoreOp.Wait(ctx); err != nil {
+		t.Fatalf("RestoreDatabase copy wait: %v", err)
+	}
+	rows := readSongs(t, em, snapTarget)
+	if len(rows) != 2 {
+		t.Fatalf("restored rows = %v, want 2 rows", rows)
+	}
+	if rows[0].ID != 1 || rows[0].Title != "Song One" || rows[1].ID != 2 || rows[1].Title != "Song Two" {
+		t.Errorf("restored rows = %v, want [1 Song One, 2 Song Two]", rows)
+	}
+
+	// Drop the source database after the backup was taken: the copy must still succeed.
+	if err := admin.DropDatabase(ctx, &adminpb.DropDatabaseRequest{Database: dbName}); err != nil {
+		t.Fatalf("DropDatabase source: %v", err)
+	}
+	dropOp, err := admin.CopyBackup(ctx, &adminpb.CopyBackupRequest{
+		Parent:       adminInstance,
+		BackupId:     "copy-after-drop",
+		SourceBackup: srcName,
+		ExpireTime:   timestamppb.New(time.Now().UTC().Add(48 * time.Hour)),
+	})
+	if err != nil {
+		t.Fatalf("CopyBackup after source drop: %v", err)
+	}
+	if _, err := dropOp.Wait(ctx); err != nil {
+		t.Fatalf("CopyBackup after source drop wait: %v", err)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -732,5 +803,31 @@ func TestSpannerDatabaseAdminListOperations(t *testing.T) {
 	}
 	if !backupOps[0].GetDone() {
 		t.Errorf("backup operation %s is not done", backupOps[0].GetName())
+	}
+
+	// Bad parent shape -> INVALID_ARGUMENT (parent must be an instance path).
+	it = admin.ListDatabaseOperations(ctx, &adminpb.ListDatabaseOperationsRequest{
+		Parent: "bogus",
+	})
+	if _, err := it.Next(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("ListDatabaseOperations bogus parent code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
+	}
+	it = admin.ListDatabaseOperations(ctx, &adminpb.ListDatabaseOperationsRequest{
+		Parent: dbName, // full database name is not an instance parent
+	})
+	if _, err := it.Next(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("ListDatabaseOperations full database name code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
+	}
+	it = admin.ListBackupOperations(ctx, &adminpb.ListBackupOperationsRequest{
+		Parent: "bogus",
+	})
+	if _, err := it.Next(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("ListBackupOperations bogus parent code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
+	}
+	it = admin.ListBackupOperations(ctx, &adminpb.ListBackupOperationsRequest{
+		Parent: dbName, // full database name is not an instance parent
+	})
+	if _, err := it.Next(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("ListBackupOperations full database name code = %v, want InvalidArgument (err: %v)", status.Code(err), err)
 	}
 }

@@ -67,8 +67,7 @@ def _db_path(db_id):
     return f"{INSTANCE_PARENT}/databases/{db_id}"
 
 
-def _backup_path(backup_id, db_id=None):
-    _ = db_id  # backups live under the instance, not the database
+def _backup_path(backup_id):
     return f"{INSTANCE_PARENT}/backups/{backup_id}"
 
 
@@ -381,3 +380,20 @@ def test_list_database_operations(admin_client, data_client):
         admin_client.list_database_operations(
             request={"parent": INSTANCE_PARENT, "filter": "bogus:term"}
         )
+
+
+# ---- Invalid parent shape ----------------------------------------------
+
+
+def test_list_operations_invalid_parent(admin_client):
+    # Both operation-list RPCs reject a parent that is not an instance path.
+    full_db_name = _db_path("py-ops-db")
+
+    with pytest.raises(InvalidArgument):
+        admin_client.list_database_operations(request={"parent": "bogus"})
+    with pytest.raises(InvalidArgument):
+        admin_client.list_database_operations(request={"parent": full_db_name})
+    with pytest.raises(InvalidArgument):
+        admin_client.list_backup_operations(request={"parent": "bogus"})
+    with pytest.raises(InvalidArgument):
+        admin_client.list_backup_operations(request={"parent": full_db_name})

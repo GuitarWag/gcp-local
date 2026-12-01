@@ -100,8 +100,9 @@ func (s *Service) listOperationsWithPrefix(prefix string) []*operationRecord {
 
 // ListDatabaseOperations serves the DatabaseAdmin ListDatabaseOperations RPC.
 func (s *Service) ListDatabaseOperations(parent, filter string, pageSize int32, pageToken string) (*adminpb.ListDatabaseOperationsResponse, error) {
-	if strings.TrimSpace(parent) == "" {
-		return nil, errInvalidArgument("parent is required")
+	parent, err := requireInstanceParent(parent)
+	if err != nil {
+		return nil, err
 	}
 	page, next, err := s.paginateOperations(s.listDatabaseOperations(parent), filter, pageSize, pageToken)
 	if err != nil {
@@ -116,8 +117,9 @@ func (s *Service) ListDatabaseOperations(parent, filter string, pageSize int32, 
 
 // ListBackupOperations serves the DatabaseAdmin ListBackupOperations RPC.
 func (s *Service) ListBackupOperations(parent, filter string, pageSize int32, pageToken string) (*adminpb.ListBackupOperationsResponse, error) {
-	if strings.TrimSpace(parent) == "" {
-		return nil, errInvalidArgument("parent is required")
+	parent, err := requireInstanceParent(parent)
+	if err != nil {
+		return nil, err
 	}
 	page, next, err := s.paginateOperations(s.listBackupOperations(parent), filter, pageSize, pageToken)
 	if err != nil {
