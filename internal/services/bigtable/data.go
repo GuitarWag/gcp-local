@@ -3,6 +3,7 @@ package bigtable
 import (
 	"context"
 	"errors"
+	"sort"
 
 	btapb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	btpb "cloud.google.com/go/bigtable/apiv2/bigtablepb"
@@ -254,11 +255,91 @@ func (d *dataServer) SampleRowKeys(req *btpb.SampleRowKeysRequest, stream btpb.B
 	return stream.Send(&btpb.SampleRowKeysResponse{RowKey: []byte{}, OffsetBytes: offset})
 }
 
-// ---- deliberately unimplemented (asserted in tests/go/stubs_test.go) -------
+// ---- data plane (implemented) -----------------------------------------------
 
-func (d *dataServer) ReadModifyWriteRow(context.Context, *btpb.ReadModifyWriteRowRequest) (*btpb.ReadModifyWriteRowResponse, error) {
-	return nil, statusErrorf(codes.Unimplemented, "ReadModifyWriteRow is not implemented by this emulator")
+// PingAndWarm implements the connection keep-alive. Any well-formed request
+// succeeds; the emulator applies no instance or app-profile routing.
+func (d *dataServer) PingAndWarm(_ context.Context, _ *btpb.PingAndWarmRequest) (*btpb.PingAndWarmResponse, error) {
+	return &btpb.PingAndWarmResponse{}, nil
 }
+
+func (d *dataServer) ReadModifyWriteRow(_ context.Context, req *btpb.ReadModifyWriteRowRequest) (*btpb.ReadModifyWriteRowResponse, error) {
+	tbl, err := d.svc.loadTable(req.TableName)
+	if err != nil {
+		return nil, err
+	}
+	d.svc.mu.Lock()
+	defer d.svc.mu.Unlock()
+	if len(req.RowKey) == 0 {
+		return nil, errInvalidArgument("row keys must be non-empty")
+	}
+	if len(req.Rules) == 0 {
+		return nil, errInvalidArgument("at least one rule is required")
+	}
+	r, err := d.svc.loadRow(req.TableName, string(req.RowKey))
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		r = &row{Key: string(req.RowKey), Families: map[string]*family{}}
+	}
+	final := map[string]map[string]cell{} // family name -> column -> rewritten cell
+	for _, rule := range req.Rules {
+		if rule == nil {
+			return nil, errInvalidArgument("rule is empty")
+		}
+		fm, ok := tbl.meta.Families[rule.FamilyName]
+		if !ok {
+			return nil, errInvalidArgument("unknown family %q", rule.FamilyName)
+		}
+		f := r.getOrCreateFamily(rule.FamilyName, fm.Order)
+		newCell, err := applyRMWRule(f, string(rule.ColumnQualifier), rule)
+		if err != nil {
+			return nil, err
+		}
+		if final[rule.FamilyName] == nil {
+			final[rule.FamilyName] = map[string]cell{}
+		}
+		final[rule.FamilyName][string(rule.ColumnQualifier)] = newCell
+	}
+	if err := d.svc.saveRow(req.TableName, r); err != nil {
+		return nil, statusErrorf(codes.Internal, "persist row: %v", err)
+	}
+	return &btpb.ReadModifyWriteRowResponse{Row: rmwResponseRow(tbl, req.RowKey, final)}, nil
+}
+
+// rmwResponseRow builds the response row: only the columns touched by the
+// request, one new cell per touched column.
+func rmwResponseRow(tbl *table, rowKey []byte, final map[string]map[string]cell) *btpb.Row {
+	names := make([]string, 0, len(final))
+	for name := range final {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		return tbl.meta.Families[names[i]].Order < tbl.meta.Families[names[j]].Order
+	})
+	r := &btpb.Row{Key: rowKey}
+	for _, name := range names {
+		cols := final[name]
+		colNames := make([]string, 0, len(cols))
+		for c := range cols {
+			colNames = append(colNames, c)
+		}
+		sort.Strings(colNames)
+		fam := &btpb.Family{Name: name}
+		for _, c := range colNames {
+			newCell := cols[c]
+			fam.Columns = append(fam.Columns, &btpb.Column{
+				Qualifier: []byte(c),
+				Cells:     []*btpb.Cell{{TimestampMicros: newCell.Ts, Value: newCell.Value}},
+			})
+		}
+		r.Families = append(r.Families, fam)
+	}
+	return r
+}
+
+// ---- deliberately unimplemented (asserted in tests/go/stubs_test.go) -------
 
 func (d *dataServer) PrepareQuery(context.Context, *btpb.PrepareQueryRequest) (*btpb.PrepareQueryResponse, error) {
 	return nil, statusErrorf(codes.Unimplemented, "PrepareQuery is not implemented by this emulator")

@@ -6,6 +6,7 @@
 package bigtable
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"sort"
 	"time"
@@ -356,6 +357,57 @@ func applyMutations(tbl *table, r *row, muts []*btpb.Mutation) error {
 		}
 	}
 	return nil
+}
+
+// applyRMWRule rewrites the latest cell of the target column in place with
+// the merged value and returns the rewritten cell. An unset column is treated
+// as empty: append starts from nothing, increment starts from zero.
+func applyRMWRule(f *family, col string, rule *btpb.ReadModifyWriteRule) (cell, error) {
+	cells := f.CellsByColumn(col)
+	var latest *cell
+	if len(cells) > 0 {
+		c := cells[0]
+		latest = &c
+	}
+	newValue, err := rmwValue(rule, latest)
+	if err != nil {
+		return cell{}, err
+	}
+	ts := newTimestamp()
+	if latest != nil && latest.Ts > ts {
+		ts = latest.Ts
+	}
+	newCell := cell{Ts: ts, Value: newValue}
+	f.Cells[col] = appendOrReplaceCell(cells, newCell)
+	return newCell, nil
+}
+
+// rmwValue computes the merged cell value for a single read/modify/write rule.
+func rmwValue(rule *btpb.ReadModifyWriteRule, latest *cell) ([]byte, error) {
+	switch v := rule.Rule.(type) {
+	case *btpb.ReadModifyWriteRule_AppendValue:
+		if latest == nil {
+			return v.AppendValue, nil
+		}
+		merged := make([]byte, 0, len(latest.Value)+len(v.AppendValue))
+		merged = append(merged, latest.Value...)
+		merged = append(merged, v.AppendValue...)
+		return merged, nil
+	case *btpb.ReadModifyWriteRule_IncrementAmount:
+		var val int64
+		if latest != nil {
+			if len(latest.Value) != 8 {
+				return nil, errInvalidArgument("increment on non-64-bit value")
+			}
+			val = int64(binary.BigEndian.Uint64(latest.Value))
+		}
+		val += v.IncrementAmount
+		out := make([]byte, 8)
+		binary.BigEndian.PutUint64(out, uint64(val))
+		return out, nil
+	default:
+		return nil, errInvalidArgument("rule is empty")
+	}
 }
 
 // deleteTimeRange removes cells in [start, end) from a descending list.
