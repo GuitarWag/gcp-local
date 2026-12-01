@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	workflows "cloud.google.com/go/workflows/apiv1"
@@ -338,4 +341,462 @@ func decodeString(t *testing.T, body []byte, field string) string {
 	}
 	s, _ := out[field].(string)
 	return s
+}
+
+// ---- Executions surface ----
+//
+// The executions REST client is not available in the pinned workflows
+// module (executions/apiv1 ships gRPC only; executions/apiv1beta ships
+// REST but under /v1beta paths the emulator does not serve), so these
+// tests drive the executions surface over raw HTTP the same way
+// TestWorkflowsListPaginationWire does, and keep the executionspb shapes
+// as JSON maps. The workflow creation itself stays on the real workflows
+// REST client.
+
+func executionsBaseURL(em *testutil.Emulator, wfID string) string {
+	return "http://" + em.Host + "/v1/" + workflowsParent + "/workflows/" + wfID + "/executions"
+}
+
+func executionIDFromName(name string) string {
+	segs := strings.Split(name, "/")
+	return segs[len(segs)-1]
+}
+
+// executionGet performs one GET on the executions surface and returns the
+// status and the decoded record without failing the test on non-200.
+func executionGet(t *testing.T, em *testutil.Emulator, wfID, exeID string) (int, map[string]any) {
+	t.Helper()
+	resp, body := doJSON(t, http.MethodGet, executionsBaseURL(em, wfID)+"/"+exeID, nil)
+	out := map[string]any{}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode execution response: %v (%s)", err, body)
+		}
+	}
+	return resp.StatusCode, out
+}
+
+func waitForExecution(t *testing.T, em *testutil.Emulator, wfID, exeID string, timeout time.Duration) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		code, rec := executionGet(t, em, wfID, exeID)
+		if code == http.StatusOK {
+			if state, _ := rec["state"].(string); state != "ACTIVE" {
+				return rec
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution %s did not reach a terminal state in %s (last status %d: %v)", exeID, timeout, code, rec)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// createExecution POSTs the executions surface and returns the decoded
+// record, which is ACTIVE at the moment of the response.
+func createExecution(t *testing.T, em *testutil.Emulator, wfID, argument string) map[string]any {
+	t.Helper()
+	resp, body := doJSON(t, http.MethodPost, executionsBaseURL(em, wfID), map[string]any{"argument": argument})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create execution: %d %s", resp.StatusCode, body)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode create response: %v (%s)", err, body)
+	}
+	return out
+}
+
+// executionPayload extracts the decoded JSON payload of a terminal record.
+func executionPayload(t *testing.T, rec map[string]any) map[string]any {
+	t.Helper()
+	errObj, _ := rec["error"].(map[string]any)
+	if errObj == nil {
+		t.Fatalf("record has no error object: %v", rec)
+	}
+	payload, _ := errObj["payload"].(string)
+	if payload == "" {
+		t.Fatalf("error object has no payload: %v", errObj)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(payload), &out); err != nil {
+		t.Fatalf("payload is not JSON: %v (%s)", err, payload)
+	}
+	return out
+}
+
+func hasTag(payload map[string]any, want string) bool {
+	list, _ := payload["tags"].([]any)
+	for _, tag := range list {
+		if s, _ := tag.(string); s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestWorkflowsExecutionsRunToSucceeded(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	backendBody := map[string]any{"message": "hello from backend", "n": 42}
+	var mu sync.Mutex
+	hits := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(backendBody)
+	}))
+	t.Cleanup(backend.Close)
+
+	source := "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: '${main.params.url}'\n        result: resp\n    - done:\n        return: '${resp.body}'\n"
+	mustCreateWorkflow(t, client, "exec-ok", source)
+
+	created := createExecution(t, em, "exec-ok", `{"url":"`+backend.URL+`/data"}`)
+	if created["state"] != "ACTIVE" {
+		t.Fatalf("create state = %v, want ACTIVE", created["state"])
+	}
+	name, _ := created["name"].(string)
+	if name == "" {
+		t.Fatal("create response has no name")
+	}
+
+	rec := waitForExecution(t, em, "exec-ok", executionIDFromName(name), 10*time.Second)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("final state = %v, want SUCCEEDED (%v)", rec["state"], rec)
+	}
+	if rec["endTime"] == nil || rec["duration"] == "" {
+		t.Errorf("missing endTime/duration: %v", rec)
+	}
+	if rec["workflowRevisionId"] == "" {
+		t.Errorf("missing workflowRevisionId: %v", rec)
+	}
+	rawResult, _ := rec["result"].(string)
+	if rawResult == "" {
+		t.Fatalf("missing result: %v", rec)
+	}
+	var gotBody map[string]any
+	if err := json.Unmarshal([]byte(rawResult), &gotBody); err != nil {
+		t.Fatalf("result is not JSON: %v (%s)", err, rawResult)
+	}
+	if gotBody["message"] != "hello from backend" {
+		t.Errorf("result.message = %v, want %q", gotBody["message"], "hello from backend")
+	}
+	if gotBody["n"] != float64(42) {
+		t.Errorf("result.n = %v, want 42", gotBody["n"])
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 1 {
+		t.Errorf("backend hits = %d, want 1", hits)
+	}
+}
+
+func TestWorkflowsExecutionsFailedAndHttpPayloads(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: '${main.params.url}'\n"
+	mustCreateWorkflow(t, client, "exec-fail", source)
+
+	created := createExecution(t, em, "exec-fail", `{"url":"http://127.0.0.1:1/"}`)
+	rec := waitForExecution(t, em, "exec-fail", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "FAILED" {
+		t.Fatalf("closed-port run state = %v, want FAILED (%v)", rec["state"], rec)
+	}
+	payload := executionPayload(t, rec)
+	if !hasTag(payload, "ExecutionError") {
+		t.Errorf("closed-port payload missing ExecutionError tag: %v", payload)
+	}
+	if msg, _ := payload["message"].(string); msg == "" {
+		t.Errorf("closed-port payload missing message: %v", payload)
+	}
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"nope"}`))
+	}))
+	t.Cleanup(backend.Close)
+	mustCreateWorkflow(t, client, "exec-404", source)
+
+	created = createExecution(t, em, "exec-404", `{"url":"`+backend.URL+`/data"}`)
+	rec = waitForExecution(t, em, "exec-404", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "FAILED" {
+		t.Fatalf("non-2xx run state = %v, want FAILED (%v)", rec["state"], rec)
+	}
+	payload = executionPayload(t, rec)
+	if !hasTag(payload, "HttpError") {
+		t.Errorf("non-2xx payload missing HttpError tag: %v", payload)
+	}
+	if code, _ := payload["code"].(float64); code != 404 {
+		t.Errorf("non-2xx payload code = %v, want 404", payload["code"])
+	}
+	if msg, _ := payload["message"].(string); !strings.Contains(msg, "non-2xx") {
+		t.Errorf("non-2xx message = %q, want it to mention non-2xx", msg)
+	}
+}
+
+func TestWorkflowsExecutionsCancel(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  steps:\n    - fetch:\n        call: http.get\n        args:\n          url: '${main.params.url}'\n"
+	mustCreateWorkflow(t, client, "exec-cancel", source)
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(2 * time.Second)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(backend.Close)
+
+	created := createExecution(t, em, "exec-cancel", `{"url":"`+backend.URL+`/slow"}`)
+	exeID := executionIDFromName(created["name"].(string))
+
+	resp, body := doJSON(t, http.MethodPost, executionsBaseURL(em, "exec-cancel")+"/"+exeID+":cancel", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("cancel = %d %s", resp.StatusCode, body)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(body, &rec); err != nil {
+		t.Fatalf("decode cancel response: %v (%s)", err, body)
+	}
+	if rec["state"] != "CANCELLED" {
+		t.Fatalf("cancelled record state = %v, want CANCELLED", rec["state"])
+	}
+	payload := executionPayload(t, rec)
+	if !hasTag(payload, "Cancelled") {
+		t.Errorf("cancelled payload missing Cancelled tag: %v", payload)
+	}
+	// The runner's later terminal write must no-op; the record stays CANCELLED.
+	rec2 := waitForExecution(t, em, "exec-cancel", exeID, 10*time.Second)
+	if rec2["state"] != "CANCELLED" {
+		t.Errorf("polled state = %v, want CANCELLED", rec2["state"])
+	}
+}
+
+func TestWorkflowsExecutionsTerminalCancel(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	mustCreateWorkflow(t, client, "exec-done", "main:\n  steps:\n    - done:\n        return: \"'ok'\"\n")
+	created := createExecution(t, em, "exec-done", `{}`)
+	exeID := executionIDFromName(created["name"].(string))
+
+	rec := waitForExecution(t, em, "exec-done", exeID, 10*time.Second)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED (%v)", rec["state"], rec)
+	}
+	resultBefore, _ := rec["result"].(string)
+
+	resp, body := doJSON(t, http.MethodPost, executionsBaseURL(em, "exec-done")+"/"+exeID+":cancel", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("cancel terminal = %d %s", resp.StatusCode, body)
+	}
+	var rec2 map[string]any
+	if err := json.Unmarshal(body, &rec2); err != nil {
+		t.Fatalf("decode cancel response: %v (%s)", err, body)
+	}
+	if rec2["state"] != "SUCCEEDED" {
+		t.Errorf("terminal cancel changed state to %v, want SUCCEEDED", rec2["state"])
+	}
+	if rec2["result"] != resultBefore {
+		t.Errorf("terminal cancel changed result to %v, want %v", rec2["result"], resultBefore)
+	}
+}
+
+func TestWorkflowsExecutionsUnsupportedConstruct(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  steps:\n    - step:\n        parallel:\n          steps: []\n"
+	mustCreateWorkflow(t, client, "exec-parallel", source)
+	created := createExecution(t, em, "exec-parallel", `{}`)
+	rec := waitForExecution(t, em, "exec-parallel", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "FAILED" {
+		t.Fatalf("parallel run state = %v, want FAILED (%v)", rec["state"], rec)
+	}
+	payload := executionPayload(t, rec)
+	if !hasTag(payload, "ExecutionError") {
+		t.Errorf("parallel payload missing ExecutionError tag: %v", payload)
+	}
+	if msg, _ := payload["message"].(string); !strings.Contains(msg, "parallel") {
+		t.Errorf("parallel message = %q, want it to name the construct", msg)
+	}
+}
+
+func TestWorkflowsExecutionsArgumentValidation(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	mustCreateWorkflow(t, client, "exec-args", "main:\n  steps:\n    - done:\n        return: \"'ok'\"\n")
+
+	cases := []struct {
+		name string
+		arg  string
+	}{
+		{"invalid JSON", "not json"},
+		{"empty", ""},
+		{"over 32KB", strings.Repeat("a", 33000)},
+		{"over 32KB valid JSON", `{"big":"` + strings.Repeat("a", 33000) + `"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, body := doJSON(t, http.MethodPost, executionsBaseURL(em, "exec-args"), map[string]any{"argument": tc.arg})
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("create = %d %s, want 400", resp.StatusCode, body)
+			}
+		})
+	}
+}
+
+func TestWorkflowsExecutions404AndCascade(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+	ctx := context.Background()
+
+	mustCreateWorkflow(t, client, "exec-404", "main:\n  steps:\n    - done:\n        return: \"'ok'\"\n")
+
+	resp, body := doJSON(t, http.MethodPost, executionsBaseURL(em, "exec-ghost"), map[string]any{"argument": `{}`})
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("create on unknown workflow = %d %s, want 404", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-ghost"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("list on unknown workflow = %d %s, want 404", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-404")+"/no-such-execution", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("get unknown execution = %d %s, want 404", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodPost, executionsBaseURL(em, "exec-404")+"/no-such-execution:cancel", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("cancel unknown execution = %d %s, want 404", resp.StatusCode, body)
+	}
+
+	created := createExecution(t, em, "exec-404", `{}`)
+	exeID := executionIDFromName(created["name"].(string))
+	waitForExecution(t, em, "exec-404", exeID, 10*time.Second)
+	del, err := client.DeleteWorkflow(ctx, &workflowspb.DeleteWorkflowRequest{Name: workflowsParent + "/workflows/exec-404"})
+	if err != nil {
+		t.Fatalf("delete workflow: %v", err)
+	}
+	if err := del.Wait(ctx); err != nil {
+		t.Fatalf("delete wait: %v", err)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-404")+"/"+exeID, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("get execution after workflow delete = %d %s, want 404", resp.StatusCode, body)
+	}
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-404"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("list executions after workflow delete = %d %s, want 404", resp.StatusCode, body)
+	}
+}
+
+func TestWorkflowsExecutionsViews(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	mustCreateWorkflow(t, client, "exec-views", "main:\n  steps:\n    - done:\n        return: '${main.params.topic}'\n")
+	created := createExecution(t, em, "exec-views", `{"topic":"hello"}`)
+	exeID := executionIDFromName(created["name"].(string))
+
+	rec := waitForExecution(t, em, "exec-views", exeID, 10*time.Second)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED (%v)", rec["state"], rec)
+	}
+
+	// FULL view (default): everything present including the input fields.
+	_, full := executionGet(t, em, "exec-views", exeID)
+	for _, field := range []string{"name", "state", "argument", "result", "createTime", "startTime", "endTime", "duration", "workflowRevisionId"} {
+		if full[field] == nil || full[field] == "" {
+			t.Errorf("FULL view missing %s: %v", field, full)
+		}
+	}
+	if full["argument"] != `{"topic":"hello"}` {
+		t.Errorf("FULL view argument = %v, want %q", full["argument"], `{"topic":"hello"}`)
+	}
+
+	// BASIC view: only the status fields, never the argument or result.
+	resp, body := doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-views")+"/"+exeID+"?view=BASIC", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("BASIC get = %d %s", resp.StatusCode, body)
+	}
+	var basic map[string]any
+	if err := json.Unmarshal(body, &basic); err != nil {
+		t.Fatalf("decode BASIC: %v (%s)", err, body)
+	}
+	for _, field := range []string{"name", "state", "startTime", "endTime", "duration", "workflowRevisionId"} {
+		if basic[field] == nil || basic[field] == "" {
+			t.Errorf("BASIC view missing %s: %v", field, basic)
+		}
+	}
+	if _, present := basic["argument"]; present {
+		t.Errorf("BASIC view leaked argument: %v", basic)
+	}
+	if _, present := basic["result"]; present {
+		t.Errorf("BASIC view leaked result: %v", basic)
+	}
+	if basic["state"] != "SUCCEEDED" {
+		t.Errorf("BASIC state = %v, want SUCCEEDED", basic["state"])
+	}
+}
+
+func TestWorkflowsExecutionsListPagination(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	mustCreateWorkflow(t, client, "exec-pages", "main:\n  steps:\n    - done:\n        return: \"'ok'\"\n")
+
+	names := []string{}
+	for i := 0; i < 105; i++ {
+		created := createExecution(t, em, "exec-pages", `{}`)
+		name, _ := created["name"].(string)
+		names = append(names, name)
+	}
+
+	// BASIC view: no cap at 105 (cap is 1000), newest startTime first.
+	resp, body := doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-pages")+"?pageSize=1000", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list BASIC = %d %s", resp.StatusCode, body)
+	}
+	items := decodeList(t, body, "executions")
+	if len(items) != 105 {
+		t.Fatalf("BASIC list returned %d items, want 105", len(items))
+	}
+	if items[0]["name"] != names[len(names)-1] {
+		t.Errorf("first item = %v, want the newest execution %v", items[0]["name"], names[len(names)-1])
+	}
+	if decodeString(t, body, "nextPageToken") != "" {
+		t.Errorf("BASIC last page carries nextPageToken: %s", body)
+	}
+
+	// FULL view: capped at 100; the remainder rides the nextPageToken.
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-pages")+"?pageSize=1000&view=FULL", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list FULL = %d %s", resp.StatusCode, body)
+	}
+	items = decodeList(t, body, "executions")
+	if len(items) != 100 {
+		t.Fatalf("FULL list returned %d items, want 100 (cap)", len(items))
+	}
+	tok := decodeString(t, body, "nextPageToken")
+	if tok == "" {
+		t.Fatalf("FULL page has no nextPageToken: %s", body)
+	}
+	resp, body = doJSON(t, http.MethodGet, executionsBaseURL(em, "exec-pages")+"?pageSize=1000&view=FULL&pageToken="+tok, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list FULL page 2 = %d %s", resp.StatusCode, body)
+	}
+	items = decodeList(t, body, "executions")
+	if len(items) != 5 {
+		t.Fatalf("FULL page 2 returned %d items, want 5", len(items))
+	}
+	if decodeString(t, body, "nextPageToken") != "" {
+		t.Errorf("FULL page 2 carries nextPageToken: %s", body)
+	}
 }
