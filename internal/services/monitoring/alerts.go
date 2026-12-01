@@ -20,7 +20,7 @@ type alertsResponse struct {
 
 // handleAlertsV3 handles /v3/projects/{p}/alerts
 func (s *Service) handleAlertsV3(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 3 || parts[0] != "projects" || parts[2] != "alerts" {
+	if len(parts) < 3 || parts[0] != segmentProjects || parts[2] != famAlerts {
 		return false
 	}
 	if r.Method != http.MethodGet {
