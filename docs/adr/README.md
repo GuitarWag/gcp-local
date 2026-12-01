@@ -5,12 +5,13 @@
 | Record | Status | Date | Tags |
 |---|---|---|---|
 | [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
+| [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | accepted | 2026-12-01 |  |
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | accepted | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | accepted | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | accepted | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
-| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
+| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | accepted | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
@@ -31,38 +32,39 @@
 ```mermaid
 graph TD
   n0["Ratchet exceptions file for review-adjudicated guardrail gr…"]
-  n1["Close a resident that works on one pass too long"]
-  n2["Delete test binaries after the run and sweep old ones"]
-  n3["Stop an idle opencode-pty daemon that leaks pipes"]
-  n4["Count repeated time-limit stops as failed attempts"]
-  n5["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n6["bigtable: cluster-less backup storage"]
-  n7["Close a stuck team after repeated nudges"]
-  n8["Blocked issues for second PRs, resident pass check"]
-  n9["Longer time limit for review and accept, build queue limit"]
-  n10["CVE dependency remediation for CI dependency scanning"]
-  n11["Remove the FizzBee verify stage"]
-  n12["Nudge the boss of an idle factory team"]
-  n13["Console UI initiative role"]
-  n14["Visible factory agents: herdr runner with resident janitor …"]
-  n15["Holdout acceptance scenarios between review and merge"]
-  n16["CI guardrails: mechanical checks over written rules"]
-  n17["Autonomous agent factory: label state machine, no human gate"]
-  n18["Gemini emulator: config-driven fixture engine, no inference"]
-  n19["Spanner emulator: SQLite per database, buffered read-write …"]
-  n20["Adopt adrlog CLI for architecture decision records"]
-  n0 --> n16
-  n11 --> n17
-  n12 --> n14
-  n13 --> n17
-  n14 --> n17
-  n15 --> n17
-  n16 --> n17
-  n17 --> n20
-  n19 --> n20
-  n4 --> n9
-  n5 -. supersedes .-> n16
-  n8 --> n17
-  n9 --> n17
-  style n16 stroke-dasharray: 4
+  n1["Logging gRPC surface reuses the SDK loggingpb package"]
+  n2["Close a resident that works on one pass too long"]
+  n3["Delete test binaries after the run and sweep old ones"]
+  n4["Stop an idle opencode-pty daemon that leaks pipes"]
+  n5["Count repeated time-limit stops as failed attempts"]
+  n6["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n7["bigtable: cluster-less backup storage"]
+  n8["Close a stuck team after repeated nudges"]
+  n9["Blocked issues for second PRs, resident pass check"]
+  n10["Longer time limit for review and accept, build queue limit"]
+  n11["CVE dependency remediation for CI dependency scanning"]
+  n12["Remove the FizzBee verify stage"]
+  n13["Nudge the boss of an idle factory team"]
+  n14["Console UI initiative role"]
+  n15["Visible factory agents: herdr runner with resident janitor …"]
+  n16["Holdout acceptance scenarios between review and merge"]
+  n17["CI guardrails: mechanical checks over written rules"]
+  n18["Autonomous agent factory: label state machine, no human gate"]
+  n19["Gemini emulator: config-driven fixture engine, no inference"]
+  n20["Spanner emulator: SQLite per database, buffered read-write …"]
+  n21["Adopt adrlog CLI for architecture decision records"]
+  n0 --> n17
+  n10 --> n18
+  n12 --> n18
+  n13 --> n15
+  n14 --> n18
+  n15 --> n18
+  n16 --> n18
+  n17 --> n18
+  n18 --> n21
+  n20 --> n21
+  n5 --> n10
+  n6 -. supersedes .-> n17
+  n9 --> n18
+  style n17 stroke-dasharray: 4
 ```
