@@ -1201,3 +1201,67 @@ func TestWorkflowsExecutionsBASICPagination(t *testing.T) {
 		t.Errorf("newest-first order broken: page 2 first item = %v, want %v", items[0]["name"], names[0])
 	}
 }
+
+func TestWorkflowsExecutionsParamsBinding(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  params: [args]\n  steps:\n    - done:\n        return: 'Hello, ${args.firstName} ${args.lastName}!'\n"
+	mustCreateWorkflow(t, client, "exec-params-args", source)
+
+	created := createExecution(t, em, "exec-params-args", `{"firstName":"Workflows","lastName":"User"}`)
+	rec := waitForExecution(t, em, "exec-params-args", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED (%v)", rec["state"], rec)
+	}
+	var got string
+	if err := json.Unmarshal([]byte(rec["result"].(string)), &got); err != nil {
+		t.Fatalf("result is not a string: %v (%s)", err, rec["result"])
+	}
+	if got != "Hello, Workflows User!" {
+		t.Errorf("result = %q, want %q", got, "Hello, Workflows User!")
+	}
+}
+
+func TestWorkflowsExecutionsParamsBindingHonoursDeclaredName(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  params: [person]\n  steps:\n    - done:\n        return: '${person.name}'\n"
+	mustCreateWorkflow(t, client, "exec-params-person", source)
+
+	created := createExecution(t, em, "exec-params-person", `{"name":"boss"}`)
+	rec := waitForExecution(t, em, "exec-params-person", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "SUCCEEDED" {
+		t.Fatalf("state = %v, want SUCCEEDED (%v)", rec["state"], rec)
+	}
+	var got string
+	if err := json.Unmarshal([]byte(rec["result"].(string)), &got); err != nil {
+		t.Fatalf("result is not a string: %v (%s)", err, rec["result"])
+	}
+	if got != "boss" {
+		t.Errorf("result = %q, want %q", got, "boss")
+	}
+}
+
+func TestWorkflowsExecutionsParamsListInvalid(t *testing.T) {
+	em := testutil.Start(t)
+	client := newWorkflowsClient(t, em)
+
+	source := "main:\n  params: [a, b]\n  steps:\n    - done:\n        return: \"'ok'\"\n"
+	mustCreateWorkflow(t, client, "exec-params-invalid", source)
+
+	created := createExecution(t, em, "exec-params-invalid", `{"a":1,"b":2}`)
+	rec := waitForExecution(t, em, "exec-params-invalid", executionIDFromName(created["name"].(string)), 10*time.Second)
+	if rec["state"] != "FAILED" {
+		t.Fatalf("state = %v, want FAILED (%v)", rec["state"], rec)
+	}
+	payload := executionPayload(t, rec)
+	if !hasTag(payload, "ExecutionError") {
+		t.Errorf("payload missing ExecutionError tag: %v", payload)
+	}
+	msg, _ := payload["message"].(string)
+	if msg != "invalid workflow source: 'main.params' must name one parameter" {
+		t.Errorf("message = %q, want %q", msg, "invalid workflow source: 'main.params' must name one parameter")
+	}
+}

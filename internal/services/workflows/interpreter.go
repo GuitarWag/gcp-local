@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,15 +58,31 @@ func runWorkflow(source, argument string, client *http.Client) (any, error) {
 	if err := json.Unmarshal([]byte(argument), &params); err != nil {
 		return nil, executionError(fmt.Sprintf("invalid argument JSON: %s", err))
 	}
-	steps, err := parseWorkflowSteps(source)
+	steps, paramsDecl, err := parseWorkflowSteps(source)
 	if err != nil {
 		return nil, err
+	}
+	var declaredName string
+	if paramsDecl != nil {
+		list, ok := paramsDecl.([]any)
+		if !ok || len(list) != 1 {
+			return nil, executionError("invalid workflow source: 'main.params' must name one parameter")
+		}
+		name, ok := list[0].(string)
+		if !ok || strings.TrimSpace(name) == "" {
+			return nil, executionError("invalid workflow source: 'main.params' must name one parameter")
+		}
+		declaredName = name
 	}
 	if client == nil {
 		client = &http.Client{}
 	}
+	vars := map[string]any{"main": map[string]any{"params": params}}
+	if declaredName != "" {
+		vars[declaredName] = params
+	}
 	st := &runState{
-		env:    &env{vars: map[string]any{"main": map[string]any{"params": params}}},
+		env:    &env{vars: vars},
 		client: client,
 	}
 	err = st.runSteps(steps)
@@ -79,41 +96,42 @@ func runWorkflow(source, argument string, client *http.Client) (any, error) {
 	return nil, nil
 }
 
-// parseWorkflowSteps validates the source and returns the top-level steps.
-// Anchor rejection walks the raw node tree because the typed unmarshal
-// loses the anchor information.
-func parseWorkflowSteps(source string) ([]any, error) {
+// parseWorkflowSteps validates the source and returns the top-level steps
+// plus the raw 'main.params' declaration (nil when absent). Anchor rejection
+// walks the raw node tree because the typed unmarshal loses the anchor
+// information.
+func parseWorkflowSteps(source string) ([]any, any, error) {
 	var tree yaml.Node
 	if err := yaml.Unmarshal([]byte(source), &tree); err != nil {
-		return nil, executionError(fmt.Sprintf("invalid workflow source: %s", err))
+		return nil, nil, executionError(fmt.Sprintf("invalid workflow source: %s", err))
 	}
 	if err := rejectAnchors(&tree); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(source), &doc); err != nil {
-		return nil, executionError(fmt.Sprintf("invalid workflow source: %s", err))
+		return nil, nil, executionError(fmt.Sprintf("invalid workflow source: %s", err))
 	}
 	main, ok := doc["main"]
 	if !ok {
-		return nil, executionError("invalid workflow source: missing 'main'")
+		return nil, nil, executionError("invalid workflow source: missing 'main'")
 	}
 	mainMap, ok := main.(map[string]any)
 	if !ok {
-		return nil, executionError("invalid workflow source: 'main' must be a map")
+		return nil, nil, executionError("invalid workflow source: 'main' must be a map")
 	}
 	steps, ok := mainMap["steps"]
 	if !ok {
-		return nil, executionError("invalid workflow source: 'main' must have 'steps'")
+		return nil, nil, executionError("invalid workflow source: 'main' must have 'steps'")
 	}
 	list, ok := steps.([]any)
 	if !ok {
-		return nil, executionError("invalid workflow source: 'main.steps' must be a list")
+		return nil, nil, executionError("invalid workflow source: 'main.steps' must be a list")
 	}
 	if len(list) == 0 {
-		return nil, executionError("invalid workflow source: 'main.steps' must not be empty")
+		return nil, nil, executionError("invalid workflow source: 'main.steps' must not be empty")
 	}
-	return list, nil
+	return list, mainMap["params"], nil
 }
 
 // rejectAnchors fails the execution when the document uses YAML anchors or
