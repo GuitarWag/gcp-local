@@ -4,7 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
-| [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | proposed | 2026-12-01 |  |
+| [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | accepted | 2026-12-01 |  |
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | accepted | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | accepted | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | accepted | 2026-11-30 |  |

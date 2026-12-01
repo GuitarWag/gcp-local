@@ -1,7 +1,7 @@
 ---
 id: 20261201-063028-logging-grpc-surface-reuses-the-sdk
 title: Logging gRPC surface reuses the SDK loggingpb package
-status: proposed
+status: accepted
 date: 2026-12-01
 branch: factory/404
 worktree: f404
