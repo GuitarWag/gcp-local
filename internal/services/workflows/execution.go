@@ -140,6 +140,14 @@ func cancelPayload() string {
 	return executionErrorPayload([]string{"Cancelled"}, "execution cancelled", nil)
 }
 
+// formatDuration renders a duration in protojson google-duration form.
+func formatDuration(d time.Duration) string {
+	if d%time.Second == 0 {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	return fmt.Sprintf("%.3fs", d.Seconds())
+}
+
 // writeTerminal stamps the given terminal state onto the stored record of
 // name (first-terminal-write-wins: only ACTIVE records change) and
 // persists it. It is the single terminal-write path for the cancel
@@ -161,7 +169,7 @@ func (s *Service) writeTerminal(name, target string, result any, payload *Execut
 	now := time.Now().UTC()
 	cur.State = target
 	cur.EndTime = &now
-	cur.Duration = now.Sub(cur.StartTime).Round(time.Millisecond).String()
+	cur.Duration = formatDuration(now.Sub(cur.StartTime).Round(time.Millisecond))
 	if target == stateSucceeded {
 		if result != nil {
 			data, err := json.Marshal(result)

@@ -29,6 +29,8 @@ const workflowsParent = "projects/" + project + "/locations/us-central1"
 
 var revisionIDPattern = regexp.MustCompile(`^[0-9]{6}-[0-9a-z]{3}$`)
 
+var durationPattern = regexp.MustCompile(`^\d+(\.\d{3})?s$`)
+
 func newWorkflowsClient(t *testing.T, em *testutil.Emulator) *workflows.Client {
 	t.Helper()
 	ctx := context.Background()
@@ -471,6 +473,13 @@ func TestWorkflowsExecutionsRunToSucceeded(t *testing.T) {
 	}
 	if rec["endTime"] == nil || rec["duration"] == "" {
 		t.Errorf("missing endTime/duration: %v", rec)
+	}
+	dur, _ := rec["duration"].(string)
+	if !durationPattern.MatchString(dur) {
+		t.Errorf("duration %q not in protojson google-duration form", dur)
+	}
+	if strings.Contains(dur, "ms") || strings.Contains(dur, "m0s") {
+		t.Errorf("duration %q uses Go duration form", dur)
 	}
 	if rec["workflowRevisionId"] == "" {
 		t.Errorf("missing workflowRevisionId: %v", rec)
