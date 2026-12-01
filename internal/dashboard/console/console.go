@@ -110,6 +110,7 @@ type ConsoleTasks interface {
 
 type ConsoleScheduler interface {
 	ConsoleJobs() ([]map[string]any, error)
+	ConsoleRunJob(name string) (map[string]any, error)
 }
 
 type ConsoleKMS interface {
