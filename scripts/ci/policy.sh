@@ -81,8 +81,19 @@ count() { # count <rev|WORKTREE> <regex> <pathspec...>
     git grep -E -h -o "$re" "$rev" -- "$@" 2>/dev/null | wc -l | tr -d ' '
   fi
 }
+exception_ref() { # exception_ref <ratchet name>: print adjudicated reference, or nothing
+  local name=$1
+  [ -f scripts/ci/policy-exceptions.txt ] || return 0
+  awk -F'|' -v name="$name" '
+    {
+      if (index($0, "#") == 1 || $1 ~ /^[[:space:]]*#/) next
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+      if ($1 == name) { print $2; exit }
+    }' scripts/ci/policy-exceptions.txt
+}
 ratchet() { # ratchet <name> <regex> <pathspec...>
-  local name=$1 re=$2 before now
+  local name=$1 re=$2 before now ref
   shift 2
   before=$(count "$mb" "$re" "$@")
   now=$(count WORKTREE "$re" "$@")
@@ -90,7 +101,12 @@ ratchet() { # ratchet <name> <regex> <pathspec...>
     if [ -n "$bootstrap" ]; then
       echo "policy: bootstrap: $name $before -> $now allowed once"
     else
-      fail "$name grew from $before to $now. Fix the cause instead of silencing the check."
+      ref=$(exception_ref "$name")
+      if [ -n "$ref" ]; then
+        echo "policy: exception: $name $before -> $now ($ref)"
+      else
+        fail "$name grew from $before to $now. Fix the cause instead of silencing the check."
+      fi
     fi
   fi
 }
