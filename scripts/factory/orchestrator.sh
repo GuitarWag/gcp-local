@@ -33,6 +33,8 @@ JOB_MAX_MIN_LONG=${FACTORY_JOB_MAX_MIN_LONG:-150}
 LIMIT_STOPS=${FACTORY_LIMIT_STOPS:-2}
 # opencode-pty 0.6.0 keeps the pipes of finished shells open.
 PTY_PIPES=${FACTORY_PTY_PIPES:-1000}
+# Under this free memory percentage no new job or team starts.
+MIN_FREE_MEM=${FACTORY_MIN_FREE_MEM:-20}
 # No new spec or plan jobs while this many issues wait in build or fix.
 BUILD_WIP=${FACTORY_BUILD_WIP:-8}
 TEAM_LEASE=${FACTORY_TEAM_LEASE:-240}
@@ -307,6 +309,12 @@ reap_orphan_emulators() {
   [ -z "$pids" ] || [ -n "$DRY" ] || { log "stop $(echo "$pids" | wc -l | tr -d ' ') orphan test emulators"; echo "$pids" | xargs kill 2>/dev/null; }
 }
 
+# macOS: the value that memory_pressure reports. Linux: MemAvailable.
+free_mem_pct() {
+  sysctl -n kern.memorystatus_level 2>/dev/null ||
+    awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2} END {if (t) print int(a * 100 / t)}' /proc/meminfo 2>/dev/null
+}
+
 # opencode serve starts a new pty daemon when a shell needs one.
 reap_idle_pty() {
   local pid pipes
@@ -338,20 +346,25 @@ tick() {
   close_finished_teams
   unblock_issues
 
-  local role issue wip
+  local role issue wip max_jobs=$MAX_JOBS max_teams=$MAX_TEAMS free
+  free=$(free_mem_pct)
+  if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_MEM" ]; then
+    log "memory ${free}% free (under ${MIN_FREE_MEM}%); start no new jobs this tick"
+    max_jobs=0 max_teams=0
+  fi
   wip=$(($(count_label stage:build) + $(count_label stage:fix)))
   # Latest stage first: work near merge finishes before new work starts.
   for role in accept review plan spec; do
     case $role in plan | spec) [ "$wip" -lt "$BUILD_WIP" ] || continue ;; esac
     for issue in $(issues_in "$role"); do
-      [ "$(running_jobs)" -lt "$MAX_JOBS" ] || break 2
+      [ "$(running_jobs)" -lt "$max_jobs" ] || break 2
       spawn_job "$role" "$issue"
     done
   done
 
   for role in fix build; do
     for issue in $(issues_in "$role"); do
-      [ "$(teams_running)" -lt "$MAX_TEAMS" ] || break 2
+      [ "$(teams_running)" -lt "$max_teams" ] || break 2
       spawn_team "$role" "$issue"
     done
   done

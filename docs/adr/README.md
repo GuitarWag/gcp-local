@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | proposed | 2026-12-01 | factory |
 | [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | proposed | 2026-12-01 | factory |
 | [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
 | [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | accepted | 2026-12-01 |  |
@@ -32,41 +33,42 @@
 
 ```mermaid
 graph TD
-  n0["Refresh the README test counts in the release cut"]
-  n1["Ratchet exceptions file for review-adjudicated guardrail gr…"]
-  n2["Logging gRPC surface reuses the SDK loggingpb package"]
-  n3["Close a resident that works on one pass too long"]
-  n4["Delete test binaries after the run and sweep old ones"]
-  n5["Stop an idle opencode-pty daemon that leaks pipes"]
-  n6["Count repeated time-limit stops as failed attempts"]
-  n7["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n8["bigtable: cluster-less backup storage"]
-  n9["Close a stuck team after repeated nudges"]
-  n10["Blocked issues for second PRs, resident pass check"]
-  n11["Longer time limit for review and accept, build queue limit"]
-  n12["CVE dependency remediation for CI dependency scanning"]
-  n13["Remove the FizzBee verify stage"]
-  n14["Nudge the boss of an idle factory team"]
-  n15["Console UI initiative role"]
-  n16["Visible factory agents: herdr runner with resident janitor …"]
-  n17["Holdout acceptance scenarios between review and merge"]
-  n18["CI guardrails: mechanical checks over written rules"]
-  n19["Autonomous agent factory: label state machine, no human gate"]
-  n20["Gemini emulator: config-driven fixture engine, no inference"]
-  n21["Spanner emulator: SQLite per database, buffered read-write …"]
-  n22["Adopt adrlog CLI for architecture decision records"]
-  n1 --> n18
-  n10 --> n19
-  n11 --> n19
-  n13 --> n19
-  n14 --> n16
-  n15 --> n19
-  n16 --> n19
-  n17 --> n19
-  n18 --> n19
-  n19 --> n22
-  n21 --> n22
-  n6 --> n11
-  n7 -. supersedes .-> n18
-  style n18 stroke-dasharray: 4
+  n0["Start no new jobs when free memory is low"]
+  n1["Refresh the README test counts in the release cut"]
+  n2["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n3["Logging gRPC surface reuses the SDK loggingpb package"]
+  n4["Close a resident that works on one pass too long"]
+  n5["Delete test binaries after the run and sweep old ones"]
+  n6["Stop an idle opencode-pty daemon that leaks pipes"]
+  n7["Count repeated time-limit stops as failed attempts"]
+  n8["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n9["bigtable: cluster-less backup storage"]
+  n10["Close a stuck team after repeated nudges"]
+  n11["Blocked issues for second PRs, resident pass check"]
+  n12["Longer time limit for review and accept, build queue limit"]
+  n13["CVE dependency remediation for CI dependency scanning"]
+  n14["Remove the FizzBee verify stage"]
+  n15["Nudge the boss of an idle factory team"]
+  n16["Console UI initiative role"]
+  n17["Visible factory agents: herdr runner with resident janitor …"]
+  n18["Holdout acceptance scenarios between review and merge"]
+  n19["CI guardrails: mechanical checks over written rules"]
+  n20["Autonomous agent factory: label state machine, no human gate"]
+  n21["Gemini emulator: config-driven fixture engine, no inference"]
+  n22["Spanner emulator: SQLite per database, buffered read-write …"]
+  n23["Adopt adrlog CLI for architecture decision records"]
+  n11 --> n20
+  n12 --> n20
+  n14 --> n20
+  n15 --> n17
+  n16 --> n20
+  n17 --> n20
+  n18 --> n20
+  n19 --> n20
+  n2 --> n19
+  n20 --> n23
+  n22 --> n23
+  n7 --> n12
+  n8 -. supersedes .-> n19
+  style n19 stroke-dasharray: 4
 ```
