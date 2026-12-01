@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="overview-strip">
+  <div class="card">
+    <div class="label">State</div>
+    <div class="value"><span class="pill ok">ready</span></div>
+    <div class="sub">workflows surface served</div>
+  </div>
+  <div class="card">
+    <div class="label">Surface</div>
+    <div class="value mono" style="font-size: 14px;">/v1/projects/*/locations/*/workflows</div>
+    <div class="sub">reachable wire surface</div>
+  </div>
+</div>
+<div class="split" style="margin-top: 16px;">
+  <div class="col">
+    <h3>Workflows</h3>
+    <div id="empty-note" class="hint-block">No workflows yet.</div>
+    <ul id="workflows" class="kv"></ul>
+  </div>
+  <div class="col">
+    <h3>Workflow</h3>
+    <ul id="meta" class="kv">
+      <li><b>state</b><span id="detail-state">-</span></li>
+      <li><b>revisionId</b><span id="detail-revision" class="mono">-</span></li>
+      <li><b>callLogLevel</b><span id="detail-calllog">-</span></li>
+      <li><b>created</b><span id="detail-created">-</span></li>
+      <li><b>updated</b><span id="detail-updated">-</span></li>
+      <li><b>description</b><span id="detail-description">-</span></li>
+    </ul>
+    <h3>Source</h3>
+    <pre id="source" class="payload">Select a workflow to see the full sourceContents.</pre>
+    <h3>Labels</h3>
+    <ul id="labels" class="kv"></ul>
+    <div id="detail-error" class="hint-block" hidden></div>
+    <button id="delete-btn" type="button">Delete workflow</button>
+  </div>
+</div>
+{{end}}

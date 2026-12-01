@@ -1,0 +1,223 @@
+package console
+
+import (
+	"errors"
+	"html/template"
+	"net/http"
+	"strings"
+)
+
+const (
+	workflowsPageID = "workflows"
+	workflowNameKey = "name"
+)
+
+const workflowsPageJS = `
+window.__page = function () {
+  var listEl = document.getElementById('workflows');
+  var emptyEl = document.getElementById('empty-note');
+  var detailStateEl = document.getElementById('detail-state');
+  var detailRevisionEl = document.getElementById('detail-revision');
+  var detailCallLogEl = document.getElementById('detail-calllog');
+  var detailCreatedEl = document.getElementById('detail-created');
+  var detailUpdatedEl = document.getElementById('detail-updated');
+  var detailDescriptionEl = document.getElementById('detail-description');
+  var sourceEl = document.getElementById('source');
+  var labelsEl = document.getElementById('labels');
+  var errorEl = document.getElementById('detail-error');
+  var deleteBtn = document.getElementById('delete-btn');
+  var state = { name: '' };
+
+  function setActive(ul, key) {
+    Array.prototype.forEach.call(ul.children, function (li) {
+      li.classList.toggle('active', li.dataset.key === key);
+    });
+  }
+  function showError(msg) {
+    errorEl.hidden = false;
+    errorEl.textContent = msg;
+  }
+  function clearError() {
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+  }
+  function errorMessage(text) {
+    try {
+      var body = JSON.parse(text);
+      if (body && body.error && body.error.message) return body.error.message;
+    } catch (e) { /* not JSON */ }
+    return text || 'request failed';
+  }
+  function statePill(stateName) {
+    return gcp.el('span', { class: stateName === 'ACTIVE' ? 'pill ok' : 'pill muted', text: stateName || 'UNKNOWN' });
+  }
+  function cellText(v) { return v == null ? '' : String(v); }
+  function shortDescription(v) {
+    var s = cellText(v);
+    return s.length > 60 ? s.slice(0, 57) + '...' : s;
+  }
+  function clearDetail() {
+    detailStateEl.innerHTML = '';
+    detailRevisionEl.textContent = '-';
+    detailCallLogEl.textContent = '-';
+    detailCreatedEl.textContent = '-';
+    detailUpdatedEl.textContent = '-';
+    detailDescriptionEl.textContent = '-';
+    sourceEl.textContent = 'Select a workflow to see the full sourceContents.';
+    labelsEl.innerHTML = '';
+  }
+  function renderDetail(w) {
+    detailStateEl.innerHTML = '';
+    detailStateEl.appendChild(statePill(w.state));
+    detailRevisionEl.textContent = cellText(w.revisionId) || '-';
+    detailCallLogEl.textContent = cellText(w.callLogLevel) || '-';
+    detailCreatedEl.textContent = cellText(w.createTime) || '-';
+    detailUpdatedEl.textContent = cellText(w.updateTime) || '-';
+    detailDescriptionEl.textContent = cellText(w.description) || '-';
+    sourceEl.textContent = cellText(w.sourceContents) || '(empty)';
+    labelsEl.innerHTML = '';
+    var labels = w.labels || {};
+    var keys = Object.keys(labels);
+    if (!keys.length) {
+      labelsEl.appendChild(gcp.el('li', { text: '(none)' }));
+    } else {
+      keys.forEach(function (k) {
+        labelsEl.appendChild(gcp.el('li', null, [gcp.el('b', { text: k + ' = ' }), gcp.el('span', { text: cellText(labels[k]) })]));
+      });
+    }
+  }
+  function loadDetail() {
+    if (!state.name) { clearDetail(); return Promise.resolve(); }
+    return gcp.getJSON('/console/api/workflows/workflow?name=' + encodeURIComponent(state.name)).then(function (w) {
+      clearError();
+      renderDetail(w);
+    }).catch(function (e) {
+      showError(e.message);
+    });
+  }
+  function loadList() {
+    return gcp.getJSON('/console/api/workflows/workflows').then(function (data) {
+      var rows = data.workflows || [];
+      emptyEl.hidden = rows.length > 0;
+      listEl.innerHTML = '';
+      rows.forEach(function (w) {
+        var li = gcp.el('li', { 'data-key': w.name }, [
+          gcp.el('span', { text: w.id }),
+          statePill(w.state),
+        ]);
+        var meta = [];
+        if (w.revisionId) meta.push('rev ' + w.revisionId);
+        if (w.description) meta.push(shortDescription(w.description));
+        if (w.callLogLevel) meta.push(w.callLogLevel);
+        if (w.createTime) meta.push(w.createTime);
+        if (w.updateTime) meta.push(w.updateTime);
+        if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
+        var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
+        rowDelBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          deleteWorkflow(w.name);
+        });
+        li.appendChild(rowDelBtn);
+        li.style.cursor = 'pointer';
+        li.addEventListener('click', function () {
+          state.name = w.name;
+          setActive(listEl, state.name);
+          loadDetail();
+        });
+        listEl.appendChild(li);
+      });
+      if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
+        state.name = '';
+        clearDetail();
+      }
+      setActive(listEl, state.name);
+    });
+  }
+  function deleteWorkflow(name) {
+    return fetch('/console/api/workflows/workflow?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
+      if (state.name === name) { state.name = ''; clearDetail(); }
+      clearError();
+      return loadList();
+    }).catch(function (e) {
+      showError(e.message);
+    });
+  }
+  deleteBtn.addEventListener('click', function () {
+    if (!state.name) { showError('select a workflow first'); return; }
+    deleteWorkflow(state.name);
+  });
+  gcp.poll(function () {
+    return loadList().then(function () {
+      if (state.name) return loadDetail();
+    });
+  }, 3000);
+};
+`
+
+func (s *Service) pageWorkflows(w http.ResponseWriter, _ *http.Request) {
+	s.render(w, "workflows.html", "Workflows", workflowsPageID, map[string]any{
+		pageScriptKey: template.JS(workflowsPageJS),
+	})
+}
+
+func (s *Service) apiWorkflows(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/console/api/"+workflowsPageID+"/")
+	switch rest {
+	case "workflows":
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		workflows, err := s.opts.Workflows.ConsoleWorkflows()
+		if err != nil {
+			writeWorkflowErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"workflows": workflows})
+	case "workflow":
+		var name string
+		if r.Method == http.MethodDelete || r.Method == http.MethodGet {
+			name = r.URL.Query().Get(workflowNameKey)
+			if name == "" {
+				writeErr(w, http.StatusBadRequest, "name required")
+				return
+			}
+		}
+		switch r.Method {
+		case http.MethodGet:
+			wf, err := s.opts.Workflows.ConsoleWorkflow(name)
+			if err != nil {
+				writeWorkflowErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, wf)
+		case http.MethodDelete:
+			if err := s.opts.Workflows.ConsoleDeleteWorkflow(name); err != nil {
+				writeWorkflowErr(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// writeWorkflowErr maps an adapter error into the GCP-style error body via
+// errors.As on interface{ StatusCode() int }; a 404 maps to 404 with the
+// "workflow not found" message, untyped errors map to 500.
+func writeWorkflowErr(w http.ResponseWriter, err error) {
+	var coder interface{ StatusCode() int }
+	code := http.StatusInternalServerError
+	if errors.As(err, &coder) {
+		code = coder.StatusCode()
+	}
+	if code == http.StatusNotFound {
+		writeErr(w, http.StatusNotFound, "workflow not found")
+		return
+	}
+	writeErr(w, code, err.Error())
+}

@@ -1,7 +1,7 @@
 ---
 id: 20261130-113651-stop-an-idle-opencode-pty-daemon
 title: Stop an idle opencode-pty daemon that leaks pipes
-status: proposed
+status: accepted
 date: 2026-11-30
 branch: fix/factory-pty-leak
 worktree: gcp-local

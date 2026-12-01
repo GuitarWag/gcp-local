@@ -8,6 +8,246 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-01
+
+### Added
+
+The Python and TypeScript SDK-backed tests for kms crypto key versions landed.
+Python uses google-cloud-kms and TypeScript uses @google-cloud/kms 6.3.0. The
+tests cover create/list/get/patch state/destroy/restore plus asymmetricSign,
+asymmetricDecrypt, getPublicKey, macSign and macVerify. Closes #289.
+
+### Changed
+
+- Refresh README test counts: 257 Go, 109 Python, 94 TypeScript, 460 total. Closes #519.
+
+## [0.38.0] - 2026-12-01
+
+### Added
+
+- **HelpHive support-bot scenario test.** One test drives the HelpHive
+  end-to-end flow against the emulator. The ticket is stored in Firestore
+  with the real Go SDK. A Gemini fixture model (gemini-2.0-flash) is
+  driven through the real genai SDK: generateContent returns the fixed
+  reply after one injected 429 and a retry, streamGenerateContent returns
+  chunked replies, and countTokens returns the fixture token count. One
+  structured log entry is then written and read back through the official
+  high-level logging client. The emulator now serves the logging v2 gRPC
+  surface (`WriteLogEntries`, `ListLogEntries`), so real
+  `cloud.google.com/go/logging` clients work for log write and read-back.
+  Closes #404.
+
+- **Console storage metadata.** The storage console page now shows per-object content type, size, updated time and MD5 next to the body and the text/hex mode, and per-bucket location and created time. The preview endpoint returns the same metadata. Closes #433.
+
+### Changed
+
+- **Test-count refresh script.** scripts/test-counts.sh measures the Go, Python and TypeScript suites (Go via `go test -list '.*' ./...`, Python via pytest collect-only, TypeScript via vitest list), excludes acceptance fixtures (zz_holdout_* / test_zz_holdout_*), and rewrites the five test-count lines in README.md atomically. It exits without touching the README when a tool is missing, a measurement fails or returns empty output, or a README anchor is missing or unmatched. This PR lands the refreshed README in the same PR, so main shows the real counts at merge time. Closes #453.
+
+## [0.37.0] - 2026-12-01
+
+### Added
+
+- **KMS MAC sign and verify.** The kms service serves macSign and macVerify
+  on crypto key versions, with HMAC_SHA256, HMAC_SHA384, HMAC_SHA512,
+  HMAC_SHA224 and HMAC_SHA1 versions that hold a generated HMAC secret.
+  HMAC_SHA224 tags use the SHA-224 hash and are 28 bytes, matching the real
+  API. Closes #428.
+
+- **Monitoring page Last Value column.** The console monitoring page (/console/monitoring) now shows a "Last Value" column with the most recent point's value for each time series. Closes #448.
+
+### Changed
+
+- Refresh README test counts: 252 Go, 105 Python, 89 TypeScript, 446 total. Closes #494.
+- Accept the `bigtable: cluster-less backup storage` ADR: its implementation (table admin with backups and restore) merged in #390.
+
+## [0.36.0] - 2026-12-01
+
+### Added
+
+- **Bigtable table admin surface.** ModifyColumnFamilies creates, updates and deletes column families. UpdateTable sets deletion protection, change stream config and row key schema through the update mask. GenerateConsistencyToken and CheckConsistency support replication consistency checks. The backup surface — CreateBackup, GetBackup, ListBackups, UpdateBackup, DeleteBackup, CopyBackup and RestoreTable — creates and restores backups with backup metadata. GetIamPolicy, SetIamPolicy and TestIamPermissions round-trip policies on tables and backups; deleting a table or backup deletes its policy. Closes #302.
+
+- **CI recipe job.** A new ci-recipe workflow runs the README CI recipe
+  on ubuntu and macOS against the commit under test: it installs gcp-local
+  from the checkout, starts the emulator with the recipe's commands, and
+  runs the tests/ci-recipe scenario tests with the recipe's env vars.
+  Closes #405.
+
+- **Workflow expression engine.** The expression dialect for workflow
+  steps now evaluates to real runtime values: `${...}` interpolation
+  inside strings with typed exact-interpolation (a string that is
+  exactly `${...}` keeps the value's type, while surrounding text
+  makes it a string template), arithmetic (`+ - * / %`) and comparison
+  operators (`== != < <= > >=`), boolean logic (`and`/`or`/`not` and
+  `&&`/`||`/`!`), typed literals (numbers, quoted strings,
+  `true`/`false`/`null`, lists, maps), access on variables and nested
+  dicts and lists (`var`, `dict.key`, `dict["key"]`, `list[i]`),
+  `range(a, b)`, and `main` resolved from the environment (the parsed
+  argument; binding to it lands with the executions interpreter).
+
+### Changed
+
+- Refresh README test counts: 233 Go, 76 Python, 64 TypeScript, 373 total. Closes #488.
+
+## [0.35.0] - 2026-12-01
+
+### Added
+
+- **Tasklytics TypeScript scenario.** New TypeScript scenario test for the
+  fictional product "Tasklytics", a small SaaS backend. Its Cloud Run signup
+  handler reads a JWT signing secret from Secret Manager, writes the user to
+  Firestore and queues a welcome-email task in Cloud Tasks. The test runs in
+  the normal TypeScript vitest suite. Closes #403.
+
+## [0.34.0] - 2026-12-01
+
+### Added
+
+- **CI recipe module.** A new standalone Go module tests/ci-recipe with one
+  scenario test per service env var in the README CI recipe (Storage, Pub/Sub,
+  Firestore), driving the Bluepeak Robotics order dispatch app with the real
+  SDK clients and no mocks.
+
+### Changed
+
+- Refresh README test counts: 233 Go, 76 Python, 63 TypeScript, 372 total. Closes #464.
+
+## [0.33.2] - 2026-12-01
+
+### Fixed
+
+- **Test harness readiness window.** The Go test harness now waits up to
+  30s for the emulator to report ready, up from 10s. `TestDashboardStateAPI`
+  flaked once under `-race -shuffle=on` load because the emulator missed
+  the old window; it passed standalone and on rerun. The poll interval
+  stays at 50ms, so the normal path is unchanged.
+
+## [0.33.1] - 2026-12-01
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (232 Go, 76 Python, 63 TypeScript, 371 total — #440 added one Go
+  test after the #436 refresh). Closes #449.
+
+## [0.33.0] - 2026-12-01
+
+### Added
+
+- **Acme Books order-flow scenario test.** The tests now include an
+  end-to-end scenario for a fictional online bookstore. It drives the
+  emulator through the real Go SDKs for Secret Manager, Storage,
+  Pub/Sub, KMS and Firestore. Closes #401.
+
+### Fixed
+
+- **Merged PRs unblock parked issues.** The blocked-issue pass removed the
+  `factory:blocked` label only when the dependency named by the last
+  `<!-- factory:blocked-by #N -->` comment had state CLOSED, so an issue
+  parked on a pull request stayed blocked forever after that PR merged
+  (#289 on #290). It now also unblocks on MERGED, and the orchestrator
+  gains a `--selftest` mode that stubs `gh` and proves each case.
+  Closes #368.
+
+## [0.32.0] - 2026-12-01
+
+### Added
+
+- **Service Usage console page.** A `/console/serviceusage` page with the
+  19-service catalog, a status pill per row and one-click enable/disable,
+  backed by the three console endpoints (list, enable, disable). The
+  console reads and writes the same store records as the REST surface, so
+  the console and `/v1/projects/*/services` agree on the stored state.
+  Closes #398.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (231 Go, 76 Python, 63 TypeScript, 370 total — #395 and #426 each
+  added one Go test after the #416 refresh). Closes #435.
+
+## [0.31.2] - 2026-11-30
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (229 Go, 76 Python, 63 TypeScript, 368 total — the #352 counts
+  went stale within hours), and four ADRs move from proposed to accepted
+  now that their implementations are merged (gemini fixture engine,
+  opencode-pty daemon stop, test binary cleanup, resident time limit).
+  Closes #412.
+
+## [0.31.1] - 2026-11-30
+
+### Fixed
+
+- **Console overview: disabled services render as plain text.** Disabled
+  services in the console overview Services table now render their name as
+  plain text instead of a link to a 404 page; enabled services keep their links.
+
+## [0.31.0] - 2026-11-30
+
+### Added
+
+- **Workflows console page.** The console now renders a Workflows page: every workflow lists with state, revisionId, description and callLogLevel, the detail pane shows the full sourceContents, and one-click delete removes a workflow. Console APIs back the page at `/console/api/workflows/workflows` (list) and `/console/api/workflows/workflow` (detail and delete). Closes #371.
+
+### Fixed
+
+- **Factory: a new resident is not closed at start.** The orchestrator
+  sent "RUN PASS" in the same tick that opened a new janitor or scout tab.
+  At that time the agent did not run yet, so the orchestrator took the tab
+  as exited and closed it, and it opened a new tab every tick. Now the
+  orchestrator sends the first pass one tick later.
+
+## [0.30.0] - 2026-11-30
+
+### Added
+
+- **Cloud Build console page.** The console gains a Cloud Build page with a live builds table (id, status, createTime, startTime, finishTime and timeout). A 3 s poll shows builds move QUEUED → WORKING → SUCCESS, and a one-click cancel button moves a non-terminal build to CANCELLED. The page serves two endpoints: GET /console/api/cloudbuild/builds and POST /console/api/cloudbuild/builds/<id>/cancel. Closes #358.
+
+## [0.29.0] - 2026-11-30
+
+### Added
+
+- **Gemini API emulator (generativelanguage).** gcp-local now serves the
+  Gemini API on the real root paths `/v1beta/models/*` (plus `v1` and
+  `v1alpha`): `generateContent`, `streamGenerateContent` as SSE,
+  `countTokens`, and models list/get. Replies come from a config-driven
+  fixture engine under `services.gemini` — per-model fixture replies,
+  configurable streamed chunk counts, simulated latency, and deterministic
+  token counts, with no inference and no `state.Store` persistence. Error
+  injection knobs (`failFirst`) make the first N calls per model fail with
+  a Gemini-shaped error body; 429 responses carry a `google.rpc.RetryInfo`
+  detail with a configured `retryDelay`, so client retry and backoff paths
+  are testable offline. Auth accepts any API key (`x-goog-api-key` header
+  or `?key=`). A console card shows the service status at
+  `/console/api/gemini/status`. No function calling, embeddings, files API,
+  or model tuning. Closes #38.
+
+### Fixed
+
+- **Factory: close a stuck resident.** When the janitor or the scout works
+  on one pass for `FACTORY_RESIDENT_MAX_MIN` minutes (default 90), the
+  orchestrator closes it and starts a new one. Before this change a model
+  outage kept the janitor busy for hours, and no cleanup ran.
+
+- **TypeScript test harness: delete the built binary.** The vitest global
+  teardown now deletes the gcp-local binary that the setup builds (about
+  43 MB per run). The factory sweep of old test binaries now also matches
+  the folder names that Node.js makes.
+
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- **Pub/Sub console counts.** The Pub/Sub console page now shows a per-subscription counts line (`N queued · M inflight`) under each subscription in the list, refreshed on the existing poll, sourced from the same in-memory queue the peek view reads. The new `GET /console/api/pubsub/counts?topic=<full topic name>` endpoint returns the queued and in-flight counts per subscription. Closes #323.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (192 Go, 55 Python, 57 TypeScript, 304 total — the #283 counts
+  were already stale), and AGENTS.md gains the missing `cloudbuild/` and
+  `workflows/` entries in the services layout. Closes #352.
+
 ## [0.27.0] - 2026-11-30
 
 ### Added
@@ -1079,7 +1319,23 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
+[0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
+[0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
+[0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
+[0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0
+[0.34.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.34.0
+[0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
+[0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
+[0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
+[0.32.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.32.0
+[0.31.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.2
+[0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
+[0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
+[0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
+[0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
+[0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
 [0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
 [0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
 [0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2

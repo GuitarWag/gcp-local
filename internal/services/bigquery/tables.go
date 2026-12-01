@@ -117,7 +117,7 @@ func sqlType(t string) string {
 	case bqTypeInteger, "INT64":
 		return bqTypeInteger
 	case bqTypeFloat, "FLOAT64", "NUMERIC":
-		return "REAL"
+		return sqliteTypeReal
 	case "BOOL", bqTypeBoolean:
 		return bqTypeInteger
 	default:
@@ -199,7 +199,7 @@ func sqliteToBQType(t string) string {
 	switch strings.ToUpper(t) {
 	case bqTypeInteger, "INT":
 		return bqTypeInteger
-	case "REAL", bqTypeFloat, "DOUBLE":
+	case sqliteTypeReal, bqTypeFloat, "DOUBLE":
 		return bqTypeFloat
 	case bqTypeBoolean:
 		return bqTypeBoolean

@@ -77,16 +77,30 @@ func (s *Service) ConsoleObjects(bucket string) ([]map[string]any, error) {
 }
 
 // ConsoleObjectPreview returns the first maxBytes of an object's body
-// for display in the console. The isText flag is true when the bytes
-// look like valid UTF-8 with no NULs; the UI uses it to decide between
-// text and hex rendering.
-func (s *Service) ConsoleObjectPreview(bucket, object string, maxBytes int) (string, bool, error) {
+// for display in the console, along with the stored object metadata.
+// The isText flag is true when the bytes look like valid UTF-8 with no
+// NULs; the UI uses it to decide between text and hex rendering.
+func (s *Service) ConsoleObjectPreview(bucket, object string, maxBytes int) (map[string]any, error) {
 	if _, err := s.store.Get(nsBuckets, bucket); err != nil {
-		return "", false, fmt.Errorf("bucket not found: %s", bucket)
+		return nil, fmt.Errorf("bucket not found: %s", bucket)
+	}
+	recRaw, err := s.store.Get(objectNamespace(bucket), object)
+	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, errors.New("not found")
+		}
+		return nil, err
+	}
+	var rec objectResource
+	if err := json.Unmarshal(recRaw, &rec); err != nil {
+		return nil, err
 	}
 	body, err := s.store.Get(objectDataNamespace(bucket), object)
 	if err != nil {
-		return "", false, err
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, errors.New("not found")
+		}
+		return nil, err
 	}
 	if maxBytes > 0 && len(body) > maxBytes {
 		body = body[:maxBytes]
@@ -98,10 +112,18 @@ func (s *Service) ConsoleObjectPreview(bucket, object string, maxBytes int) (str
 			break
 		}
 	}
-	if isText {
-		return string(body), true, nil
+	out := string(body)
+	if !isText {
+		out = hex.Dump(body)
 	}
-	return hex.Dump(body), false, nil
+	return map[string]any{
+		"body":        out,
+		"isText":      isText,
+		"contentType": rec.ContentType,
+		"size":        rec.Size,
+		"updated":     rec.Updated,
+		"md5":         rec.MD5Hash,
+	}, nil
 }
 
 // ConsoleUpload writes a small object via the same path the XML PUT
