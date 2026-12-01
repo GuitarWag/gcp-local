@@ -167,6 +167,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		g.logging = svc
 		svc.Register(g.mux)
+		svc.RegisterGRPC(g.grpc)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Monitoring.Enabled {
