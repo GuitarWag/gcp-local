@@ -285,7 +285,7 @@ func applyMaskedAlertPolicyPatch(policy, body map[string]any, fields []string) {
 
 func applyUnmaskedAlertPolicyPatch(policy, body map[string]any) {
 	for k, v := range body {
-		if readOnlyAlertPolicyFields[k] || v == nil {
+		if readOnlyAlertPolicyFields[k] || isEmptyValue(v) {
 			continue
 		}
 		policy[k] = v

@@ -586,6 +586,28 @@ func TestMonitoringAlertPolicyBranches(t *testing.T) {
 		t.Errorf("creationRecord.mutateTime: %q, want unchanged from create", patched.CreationRecord.MutateTime)
 	}
 
+	// PATCH without updateMask with an empty displayName: the empty field
+	// must be skipped, not stored.
+	id := numericIDString(t, created.Name)
+	resp, body := rawBody(t, http.MethodPatch, "http://"+em.Host+"/v3/projects/"+project+"/alertPolicies/"+id, `{"displayName":""}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch alert policy with empty displayName: %d %s", resp.StatusCode, body)
+	}
+	var after map[string]any
+	if err := json.Unmarshal(body, &after); err != nil {
+		t.Fatalf("patch alert policy with empty displayName reply: %v", err)
+	}
+	if after["displayName"] != "renamed probe policy" {
+		t.Errorf("displayName: %v, want renamed probe policy (empty body field skipped)", after["displayName"])
+	}
+	got, err := client.Projects.AlertPolicies.Get(created.Name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get after empty-displayName patch: %v", err)
+	}
+	if got.DisplayName != "renamed probe policy" {
+		t.Errorf("persisted displayName: %q, want renamed probe policy", got.DisplayName)
+	}
+
 	// PATCH with an unknown updateMask field → 400
 	_, err = client.Projects.AlertPolicies.Patch(created.Name, &monitoring.AlertPolicy{
 		DisplayName: "x",
