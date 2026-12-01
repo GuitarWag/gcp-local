@@ -8,6 +8,26 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-01
+
+### Added
+
+- **Northwind Analytics scenario test.** A nightly analytics pipeline for
+  the fictional company "Northwind Analytics": a Cloud Scheduler job
+  triggers a small local handler, which queues one Cloud Tasks task per CSV
+  file in a Cloud Storage bucket. Each task loads its CSV rows into a
+  BigQuery table and the test checks the aggregate query result and the
+  Cloud Logging entries, all driven by real Python SDK clients in the
+  Python suite. Closes #402.
+
+### Changed
+
+- **Policy ratchet exceptions.** `scripts/ci/policy.sh` now reads `scripts/ci/policy-exceptions.txt` from the PR. Every line in the file is validated at the start of the run: empty lines are ignored, a missing file is zero entries, and each malformed, unknown or duplicated entry fails the run with one `policy: FAIL` line. A clean entry exempts a review-adjudicated ratchet growth, and the script reports `policy: exception: <name> <before> -> <now> (<reference>)` instead of a failure. Ratchets only; hard policy failures never qualify. Closes #472.
+
+- **Factory: no new jobs when free memory is low.** The orchestrator starts no new job or team while free memory is under `FACTORY_MIN_FREE_MEM` percent (default 20).
+
+- **Factory: the release cut refreshes the README test counts.** The janitor no longer opens a PR for each change in the counts.
+
 ## [0.38.1] - 2026-12-01
 
 ### Added
@@ -1319,7 +1339,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.38.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.0
 [0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
 [0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
 [0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
