@@ -272,13 +272,9 @@ func (a *adminServer) CopyBackup(ctx context.Context, req *adminpb.CopyBackupReq
 		return nil, errAlreadyExists("Backup already exists: %s", destName)
 	}
 
-	snapshot, err := a.svc.engine.snapshotDatabase(src.database)
-	if err != nil {
-		return nil, err
-	}
 	createTime := nowUTC()
 	maxExpire := createTime.Add(maxBackupLifetime)
-	rec := newBackupRecord(destName, src.database, createTime, expireTime, createTime, int64(len(snapshot)), &maxExpire, snapshot)
+	rec := newBackupRecord(destName, src.database, createTime, expireTime, src.versionTime, int64(len(src.snapshot)), &maxExpire, src.snapshot)
 	a.svc.recordBackup(rec)
 	op, err := a.svc.recordOperation(destName, &adminpb.CopyBackupMetadata{}, backupProtoOf(rec))
 	if err != nil {
