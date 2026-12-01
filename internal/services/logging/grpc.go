@@ -208,8 +208,8 @@ func entryToPB(e logEntry) *pb.LogEntry {
 }
 
 func severityToEnum(s string) loggingtype.LogSeverity {
-	if rank, ok := severityRank[strings.ToUpper(s)]; ok {
-		return loggingtype.LogSeverity(rank)
+	if v, ok := loggingtype.LogSeverity_value[strings.ToUpper(s)]; ok {
+		return loggingtype.LogSeverity(v)
 	}
 	return loggingtype.LogSeverity_DEFAULT
 }
