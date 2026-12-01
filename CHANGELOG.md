@@ -8,6 +8,19 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-01
+
+### Added
+
+The Python and TypeScript SDK-backed tests for kms crypto key versions landed.
+Python uses google-cloud-kms and TypeScript uses @google-cloud/kms 6.3.0. The
+tests cover create/list/get/patch state/destroy/restore plus asymmetricSign,
+asymmetricDecrypt, getPublicKey, macSign and macVerify. Closes #289.
+
+### Changed
+
+- Refresh README test counts: 257 Go, 109 Python, 94 TypeScript, 460 total. Closes #519.
+
 ## [0.38.0] - 2026-12-01
 
 ### Added
@@ -1306,7 +1319,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
 [0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
 [0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
 [0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
