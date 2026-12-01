@@ -3,6 +3,7 @@ package workflows
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
 	"github.com/GuitarWag/gcp-local/internal/httpresp"
@@ -35,6 +36,7 @@ type Service struct {
 	store   state.Store
 	project string
 	client  *http.Client
+	execMu  sync.Mutex
 }
 
 func New(store state.Store, cfg *config.Config) (*Service, error) {
