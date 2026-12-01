@@ -10,16 +10,15 @@
 //     (with an injected 429 and one retry), streamGenerateContent (chunked)
 //     and countTokens.
 //  3. Logging — the bot writes one structured log entry (severity INFO,
-//     JSON payload carrying the token count) after counting tokens, and a
-//     read-back verifies it lands through the REST client from the same
-//     official SDK (logging service is REST-only in this emulator, so the
-//     real high-level gRPC client is not used).
+//     JSON payload carrying the token count) after counting tokens through
+//     the real high-level gRPC client, and a read-back through the logadmin
+//     iterator verifies it lands.
 //
 // One test runs the whole flow against the emulator: it creates the ticket
 // with the real Firestore SDK, drives the Gemini fixture through the real
-// genai SDK, writes the log entry with the generated REST client from the
-// official logging SDK, and asserts the ticket, the joined stream, the
-// token count and the log entry all round-trip.
+// genai SDK, writes the log entry through the real high-level gRPC client
+// from the official logging SDK, and asserts the ticket, the joined stream,
+// the token count and the log entry all round-trip.
 
 package gcplocaltest
 
@@ -33,12 +32,13 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	vkit "cloud.google.com/go/logging/apiv2"
-	"cloud.google.com/go/logging/apiv2/loggingpb"
+	"cloud.google.com/go/logging"
+	"cloud.google.com/go/logging/logadmin"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/genai"
-	loggingtype "google.golang.org/genproto/googleapis/logging/type"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -191,50 +191,47 @@ func TestScenarioSupportBot(t *testing.T) {
 		t.Errorf("totalTokens = %d, want 42", tokenResp.TotalTokens)
 	}
 
-	// 5. Write the structured log entry. The logging service is REST-only
-	// in this emulator; the official gRPC logging client (and the logadmin
-	// iterator) cannot dial it, so the generated REST client from the same
-	// official SDK is used — the official wire format for the log surface.
-	restClient, err := vkit.NewRESTClient(ctx,
-		option.WithEndpoint("http://"+em.Host),
+	// 5. Write the structured log entry through the real high-level gRPC
+	// client. LogSync is synchronous, so no explicit Flush is needed.
+	conn, err := grpc.NewClient(em.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("gRPC dial: %v", err)
+	}
+	loggerClient, err := logging.NewClient(ctx, "local-project",
+		option.WithGRPCConn(conn),
 		option.WithoutAuthentication(),
 	)
 	if err != nil {
 		t.Fatalf("logging client: %v", err)
 	}
-	payload, err := structpb.NewStruct(map[string]any{"tokenCount": tokenResp.TotalTokens})
-	if err != nil {
-		t.Fatalf("payload struct: %v", err)
-	}
-	_, err = restClient.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{
-		LogName: "projects/local-project/logs/support-bot",
-		Entries: []*loggingpb.LogEntry{
-			{
-				Severity: loggingtype.LogSeverity_INFO,
-				Payload:  &loggingpb.LogEntry_JsonPayload{JsonPayload: payload},
-			},
-		},
+	err = loggerClient.Logger("support-bot").LogSync(ctx, logging.Entry{
+		Severity: logging.Info,
+		Payload:  map[string]any{"tokenCount": tokenResp.TotalTokens},
 	})
 	if err != nil {
 		t.Fatalf("log write: %v", err)
 	}
-	if err := restClient.Close(); err != nil {
+	if err := loggerClient.Close(); err != nil {
 		t.Fatalf("logging client close: %v", err)
 	}
 
-	// 6. Read-back: the entry must be visible with INFO severity and the
-	// token count in the JSON payload.
-	readbackClient, err := vkit.NewRESTClient(ctx,
-		option.WithEndpoint("http://"+em.Host),
+	// 6. Read-back through the logadmin iterator: the entry must be visible
+	// with INFO severity and the token count in the JSON payload. The
+	// high-level client reads its Payload as a structpb.Struct, so the JSON
+	// body is compared as AsMap() (numbers decode as float64).
+	conn2, err := grpc.NewClient(em.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("gRPC dial: %v", err)
+	}
+	readClient, err := logadmin.NewClient(ctx, "local-project",
+		option.WithGRPCConn(conn2),
 		option.WithoutAuthentication(),
 	)
 	if err != nil {
 		t.Fatalf("readback client: %v", err)
 	}
-	defer func() { _ = readbackClient.Close() }()
-	it := readbackClient.ListLogEntries(ctx, &loggingpb.ListLogEntriesRequest{
-		Filter: `severity = "INFO"`,
-	})
+	defer func() { _ = readClient.Close() }()
+	it := readClient.Entries(ctx)
 	var found bool
 	for {
 		entry, err := it.Next()
@@ -244,18 +241,14 @@ func TestScenarioSupportBot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("list entries: %v", err)
 		}
-		if entry.GetSeverity() != loggingtype.LogSeverity_INFO {
+		if entry.Severity != logging.Info {
 			continue
 		}
-		p := entry.GetJsonPayload()
-		if p == nil {
-			continue
-		}
-		v, ok := p.GetFields()["tokenCount"]
+		s, ok := entry.Payload.(*structpb.Struct)
 		if !ok {
 			continue
 		}
-		if int(v.GetNumberValue()) == 42 {
+		if v, ok := s.AsMap()["tokenCount"]; ok && v == float64(42) {
 			found = true
 			break
 		}

@@ -29,18 +29,14 @@ type logEntry struct {
 
 // severityByRank maps the numeric LogSeverity values used by the official
 // REST client (enum-encoding=int) back to the string names this emulator
-// stores and serves.
-var severityByRank = map[int]string{
-	0:   "DEFAULT",
-	100: "DEBUG",
-	200: "INFO",
-	300: "NOTICE",
-	400: "WARNING",
-	500: "ERROR",
-	600: "CRITICAL",
-	700: "ALERT",
-	800: "EMERGENCY",
-}
+// stores and serves. Derived from severityRank in filter.go.
+var severityByRank = func() map[int]string {
+	m := make(map[int]string, len(severityRank))
+	for name, rank := range severityRank {
+		m[rank] = name
+	}
+	return m
+}()
 
 func normalizeSeverity(v any) string {
 	switch s := v.(type) {
@@ -119,6 +115,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/v2/entries:list", s.handleList)
 }
 
+// storeEntry assigns the id, time-stamps and persists one entry.
+// Shared by the REST and gRPC write paths so both store identically.
+func (s *Service) storeEntry(e logEntry) {
+	if e.Timestamp.IsZero() {
+		e.Timestamp = time.Now().UTC()
+	}
+	id := fmt.Sprintf("%d-%d", e.Timestamp.UnixNano(), atomic.AddUint64(&s.seq, 1))
+	data, _ := json.Marshal(e)
+	_ = s.store.Put(nsEntries, id, data)
+}
+
 func (s *Service) handleWrite(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -136,12 +143,7 @@ func (s *Service) handleWrite(w http.ResponseWriter, r *http.Request) {
 		if e.Resource == nil {
 			e.Resource = body.Resource
 		}
-		if e.Timestamp.IsZero() {
-			e.Timestamp = time.Now().UTC()
-		}
-		id := fmt.Sprintf("%d-%d", e.Timestamp.UnixNano(), atomic.AddUint64(&s.seq, 1))
-		data, _ := json.Marshal(e)
-		_ = s.store.Put(nsEntries, id, data)
+		s.storeEntry(e)
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
 }
@@ -153,13 +155,26 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	var req listRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	pred, err := parseFilter(req.Filter)
+	entries, err := s.collectEntries(req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid filter: "+err.Error())
 		return
 	}
+	if req.PageSize > 0 && len(entries) > req.PageSize {
+		entries = entries[:req.PageSize]
+	}
+	writeJSON(w, http.StatusOK, listResponse{Entries: entries})
+}
+
+// collectEntries applies the filter and resource-name predicates to the
+// stored entries. Shared by the REST and gRPC list paths.
+func (s *Service) collectEntries(req listRequest) ([]logEntry, error) {
+	pred, err := parseFilter(req.Filter)
+	if err != nil {
+		return nil, err
+	}
 	all, _ := s.store.List(nsEntries, "")
-	out := listResponse{Entries: []logEntry{}}
+	out := []logEntry{}
 	for _, v := range all {
 		var e logEntry
 		if json.Unmarshal(v, &e) != nil {
@@ -171,12 +186,9 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) {
 		if !pred(e) {
 			continue
 		}
-		out.Entries = append(out.Entries, e)
+		out = append(out, e)
 	}
-	if req.PageSize > 0 && len(out.Entries) > req.PageSize {
-		out.Entries = out.Entries[:req.PageSize]
-	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func matchResourceNames(req listRequest, e logEntry) bool {
