@@ -9,7 +9,7 @@
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | accepted | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
-| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
+| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | accepted | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
