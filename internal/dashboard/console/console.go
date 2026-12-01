@@ -79,7 +79,7 @@ type ConsoleLogging interface {
 type ConsoleStorage interface {
 	ConsoleBuckets() ([]map[string]any, error)
 	ConsoleObjects(bucket string) ([]map[string]any, error)
-	ConsoleObjectPreview(bucket, object string, maxBytes int) (string, bool, error) // body, isText, error
+	ConsoleObjectPreview(bucket, object string, maxBytes int) (map[string]any, error) // record: body (string), isText (bool), contentType (string), size (string), updated (time.Time), md5 (string)
 	ConsoleUpload(bucket, object, contentType string, data []byte) error
 }
 
