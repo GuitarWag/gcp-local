@@ -141,22 +141,22 @@ func cancelPayload() string {
 }
 
 // writeTerminal stamps the given terminal state onto the stored record of
-// name (first-terminal-write-wins: only ACTIVE records change), persists
-// it, and reports whether it wrote. It is the single terminal-write path
-// for the cancel handler, the delete cascade, stopRunners and the runner.
-func (s *Service) writeTerminal(name, target string, result any, payload *ExecutionError) bool {
+// name (first-terminal-write-wins: only ACTIVE records change) and
+// persists it. It is the single terminal-write path for the cancel
+// handler, the delete cascade, stopRunners and the runner.
+func (s *Service) writeTerminal(name, target string, result any, payload *ExecutionError) {
 	s.execMu.Lock()
 	defer s.execMu.Unlock()
 	data, err := s.store.Get(NamespaceExecutions, name)
 	if err != nil {
-		return false
+		return
 	}
 	var cur Execution
 	if err := json.Unmarshal(data, &cur); err != nil {
-		return false
+		return
 	}
 	if cur.State != stateActive {
-		return false
+		return
 	}
 	now := time.Now().UTC()
 	cur.State = target
@@ -174,12 +174,11 @@ func (s *Service) writeTerminal(name, target string, result any, payload *Execut
 	}
 	out, err := json.Marshal(cur)
 	if err != nil {
-		return false
+		return
 	}
 	if err := s.store.Put(NamespaceExecutions, name, out); err != nil {
-		return false
+		return
 	}
-	return true
 }
 
 // handleCreateExecution implements POST .../executions. The body is an
@@ -387,6 +386,6 @@ func (s *Service) deleteExecutionsCascade(project, loc, wfID string) {
 	}
 	for key := range all {
 		s.writeTerminal(key, stateCancelled, nil, &ExecutionError{Payload: cancelPayload()})
-		s.store.Delete(NamespaceExecutions, key)
+		_ = s.store.Delete(NamespaceExecutions, key)
 	}
 }
