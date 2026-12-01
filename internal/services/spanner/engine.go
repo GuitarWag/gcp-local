@@ -2,9 +2,12 @@ package spanner
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -251,4 +254,237 @@ func (e *engine) tables(database string) []consoleTable {
 		out = append(out, consoleTable{name: name, rows: n})
 	}
 	return out
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot / restore
+// ---------------------------------------------------------------------------
+
+// snapshotDatabase returns a one-shot SQL dump of the user tables in database:
+// the CREATE TABLE statements from sqlite_master followed by row-wise INSERT
+// statements in stable rowid order, with values quoted for SQLite. Pure
+// function of current state; safe to call while the Service lock is held.
+func (e *engine) snapshotDatabase(database string) (string, error) {
+	db, ok := e.dbIfPresent(database)
+	if !ok {
+		return "", errNotFound("Database not found: %s", database)
+	}
+	tables, err := e.userTableNames(db)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, table := range tables {
+		create, err := e.storedCreateTable(db, table)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(create)
+		b.WriteString(";\n")
+		cols, err := e.columnNames(db, table)
+		if err != nil {
+			return "", err
+		}
+		rows, err := db.Query(fmt.Sprintf("SELECT * FROM %s ORDER BY rowid", quoteIdent(table)))
+		if err != nil {
+			return "", errInternal("snapshot %s: %v", table, err)
+		}
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				_ = rows.Close()
+				return "", errInternal("snapshot %s: %v", table, err)
+			}
+			_, _ = fmt.Fprintf(&b, "INSERT INTO %s (%s) VALUES (%s);\n",
+				quoteIdent(table), strings.Join(quotedIdents(cols), ", "), quoteDumpValues(vals))
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return "", errInternal("snapshot %s: %v", table, err)
+		}
+		_ = rows.Close()
+	}
+	return b.String(), nil
+}
+
+// restoreSnapshot executes the dump produced by snapshotDatabase against a
+// fresh database. Row order is preserved because dumps are emitted in rowid
+// order; the whole restore runs in one transaction.
+func (e *engine) restoreSnapshot(database, snapshot string) error {
+	db, ok := e.dbIfPresent(database)
+	if !ok {
+		return errNotFound("Database not found: %s", database)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return errInternal("restore %s: %v", database, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range splitDump(snapshot) {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if _, err := tx.Exec(stmt); err != nil {
+			return errInternal("restore %s: %v", database, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return errInternal("restore %s: %v", database, err)
+	}
+	return nil
+}
+
+func (e *engine) userTableNames(db *sql.DB) ([]string, error) {
+	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	if err != nil {
+		return nil, errInternal("snapshot: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, errInternal("snapshot: %v", err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errInternal("snapshot: %v", err)
+	}
+	return names, nil
+}
+
+func (e *engine) storedCreateTable(db *sql.DB, table string) (string, error) {
+	var create string
+	err := db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&create)
+	if err != nil {
+		return "", errInternal("snapshot: %v", err)
+	}
+	return create, nil
+}
+
+func (e *engine) columnNames(db *sql.DB, table string) ([]string, error) {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", quoteIdent(table)))
+	if err != nil {
+		return nil, errInternal("snapshot: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	type col struct {
+		cid  int
+		name string
+	}
+	var cols []col
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, typ string
+		var dflt any
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return nil, errInternal("snapshot: %v", err)
+		}
+		cols = append(cols, col{cid, name})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errInternal("snapshot: %v", err)
+	}
+	sort.Slice(cols, func(i, j int) bool { return cols[i].cid < cols[j].cid })
+	out := make([]string, 0, len(cols))
+	for _, c := range cols {
+		out = append(out, c.name)
+	}
+	return out, nil
+}
+
+// splitDump splits a snapshot dump into statements on top-level semicolons,
+// honoring single- and double-quoted regions.
+func splitDump(dump string) []string {
+	var stmts []string
+	var cur strings.Builder
+	inSingle, inDouble := false, false
+	for i := 0; i < len(dump); i++ {
+		c := dump[i]
+		if inSingle {
+			cur.WriteByte(c)
+			if c == '\'' {
+				if i+1 < len(dump) && dump[i+1] == '\'' {
+					cur.WriteByte(dump[i+1])
+					i++
+					continue
+				}
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			cur.WriteByte(c)
+			if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+			cur.WriteByte(c)
+		case '"':
+			inDouble = true
+			cur.WriteByte(c)
+		case ';':
+			if strings.TrimSpace(cur.String()) != "" {
+				stmts = append(stmts, cur.String())
+			}
+			cur.Reset()
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	if strings.TrimSpace(cur.String()) != "" {
+		stmts = append(stmts, cur.String())
+	}
+	return stmts
+}
+
+// quoteDumpValues renders one row's values as a comma-separated SQLite literal list.
+func quoteDumpValues(vals []any) string {
+	parts := make([]string, 0, len(vals))
+	for _, v := range vals {
+		parts = append(parts, quoteDumpValue(v))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func quoteDumpValue(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "NULL"
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case int:
+		return strconv.Itoa(v)
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			// SQLite stores no NaN/Infinity reals; keep the text form the data
+			// path emits for them instead of corrupting the value.
+			return quoteDumpString(strconv.FormatFloat(v, 'g', -1, 64))
+		}
+		return strconv.FormatFloat(v, 'g', -1, 64)
+	case string:
+		return quoteDumpString(v)
+	case []byte:
+		return "x'" + hex.EncodeToString(v) + "'"
+	case bool:
+		if v {
+			return "1"
+		}
+		return "0"
+	default:
+		return quoteDumpString(fmt.Sprintf("%v", v))
+	}
+}
+
+func quoteDumpString(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }

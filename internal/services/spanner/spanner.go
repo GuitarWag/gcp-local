@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,10 +33,14 @@ type Service struct {
 	project string
 	engine  *engine
 
-	mu       sync.Mutex
-	sessions map[string]*sessionRecord
-	txns     map[string]*txnRecord
-	seq      uint64
+	mu         sync.Mutex
+	sessions   map[string]*sessionRecord
+	txns       map[string]*txnRecord
+	databases  map[string]*databaseRecord
+	backups    map[string]*backupRecord
+	schedules  map[string]*backupScheduleRecord
+	operations map[string]*operationRecord
+	seq        uint64
 }
 
 type sessionRecord struct {
@@ -48,10 +53,14 @@ type sessionRecord struct {
 
 func New(_ any, cfg *config.Config) (*Service, error) {
 	return &Service{
-		project:  cfg.Project,
-		engine:   newEngine(),
-		sessions: make(map[string]*sessionRecord),
-		txns:     make(map[string]*txnRecord),
+		project:    cfg.Project,
+		engine:     newEngine(),
+		sessions:   make(map[string]*sessionRecord),
+		txns:       make(map[string]*txnRecord),
+		databases:  make(map[string]*databaseRecord),
+		backups:    make(map[string]*backupRecord),
+		schedules:  make(map[string]*backupScheduleRecord),
+		operations: make(map[string]*operationRecord),
 	}, nil
 }
 
@@ -191,4 +200,71 @@ func (s *Service) BatchWrite(req *sppb.BatchWriteRequest, stream sppb.Spanner_Ba
 		}
 	}
 	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Record accessors (databases / backups)
+// ---------------------------------------------------------------------------
+
+// recordDatabase stores (or overwrites) a database record by name.
+func (s *Service) recordDatabase(rec *databaseRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.databases[rec.name] = rec
+}
+
+// database returns a stored database record.
+func (s *Service) database(name string) (*databaseRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.databases[name]
+	return rec, ok
+}
+
+// dropDatabaseRecord removes a database record. Absent records are ignored.
+func (s *Service) dropDatabaseRecord(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.databases, name)
+}
+
+// recordBackup stores (or overwrites) a backup record by name and stamps it
+// with the insertion sequence used to order lists.
+func (s *Service) recordBackup(rec *backupRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	rec.seq = s.seq
+	s.backups[rec.name] = rec
+}
+
+// backup returns a stored backup record.
+func (s *Service) backup(name string) (*backupRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.backups[name]
+	return rec, ok
+}
+
+// dropBackupRecord removes a backup record. Absent records are ignored.
+func (s *Service) dropBackupRecord(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.backups, name)
+}
+
+// listBackupRecords returns the backup records whose name is under the given
+// instance (projects/<p>/instances/<i>), in insertion order.
+func (s *Service) listBackupRecords(instance string) []*backupRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := strings.TrimSuffix(instance, "/") + "/backups/"
+	out := make([]*backupRecord, 0)
+	for _, rec := range s.backups {
+		if strings.HasPrefix(rec.name, prefix) {
+			out = append(out, rec)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].seq < out[j].seq })
+	return out
 }
