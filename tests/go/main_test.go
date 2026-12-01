@@ -15,5 +15,8 @@ func TestMain(m *testing.M) {
 	if fixtureBuildPath != "" {
 		_ = os.RemoveAll(filepath.Dir(fixtureBuildPath))
 	}
+	if exprProbeDir != "" {
+		_ = os.RemoveAll(exprProbeDir)
+	}
 	os.Exit(code)
 }

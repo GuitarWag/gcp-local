@@ -161,6 +161,7 @@ dead worktrees, are the janitor's job.
 | Minutes a whole team is idle before the orchestrator nudges the boss | 10 | `FACTORY_TEAM_IDLE` |
 | Nudges with no new commit before the orchestrator closes the team and drops its claim | 3 | `FACTORY_TEAM_NUDGES` |
 | Time-limit stops for one issue and role before a stop counts as a failed attempt | 2 | `FACTORY_LIMIT_STOPS` |
+| Minutes a resident (janitor, scout) can work on one pass before the orchestrator closes it and starts a new one | 90 | `FACTORY_RESIDENT_MAX_MIN` |
 | Open pipes of an idle `opencode-pty` daemon before the orchestrator stops it | 1000 | `FACTORY_PTY_PIPES` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
