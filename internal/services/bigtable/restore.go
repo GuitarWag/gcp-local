@@ -76,6 +76,15 @@ func (a *adminServer) buildRestoredTable(targetName string, src *backupRecord) (
 	}
 	srcMeta := srcTable.meta
 	t.meta.Families = copyFamilies(srcMeta.Families, targetName)
+	var maxOrder uint64
+	for _, fm := range t.meta.Families {
+		if fm.Order > maxOrder {
+			maxOrder = fm.Order
+		}
+	}
+	if len(t.meta.Families) > 0 {
+		t.meta.Counter = maxOrder + 1
+	}
 	keys, err := a.svc.rowKeys(src.SourceTable)
 	if err != nil {
 		return nil, statusErrorf(codes.Internal, "restore row keys: %v", err)

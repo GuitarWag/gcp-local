@@ -959,6 +959,50 @@ func TestBigtableRestore(t *testing.T) {
 	}
 }
 
+func TestBigtableUpdateBackupExpireTimeBase(t *testing.T) {
+	_, admin := bigtableClients(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	mustTable(t, admin, "bkp-base")
+
+	raw := rawAdminClient(t)
+	parent := "projects/testproj/instances/testinst/clusters/cluster-base"
+	if _, err := raw.CreateBackup(ctx, &btapb.CreateBackupRequest{
+		Parent:   parent,
+		BackupId: "bkp-base",
+		Backup: &btapb.Backup{
+			SourceTable: bigtableTableName("bkp-base"),
+			ExpireTime:  timestamppb.New(time.Now().Add(48 * time.Hour)),
+		},
+	}); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	name := parent + "/backups/bkp-base"
+	created, err := raw.GetBackup(ctx, &btapb.GetBackupRequest{Name: name})
+	if err != nil {
+		t.Fatalf("GetBackup: %v", err)
+	}
+	// Exactly 6h past the stored creation time must pass; the old code
+	// rejected it because request time is a few micros past creation time.
+	expire := timestamppb.New(created.GetStartTime().AsTime().Add(6 * time.Hour).UTC())
+	if _, err := raw.UpdateBackup(ctx, &btapb.UpdateBackupRequest{
+		Backup: &btapb.Backup{
+			Name:       name,
+			ExpireTime: expire,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"expire_time"}},
+	}); err != nil {
+		t.Fatalf("UpdateBackup(expire_time == start_time+6h): %v", err)
+	}
+	after, err := raw.GetBackup(ctx, &btapb.GetBackupRequest{Name: name})
+	if err != nil {
+		t.Fatalf("GetBackup(after update): %v", err)
+	}
+	if got := after.GetExpireTime().AsTime(); !got.Equal(expire.AsTime()) {
+		t.Errorf("expire_time = %v, want %v", got, expire.AsTime())
+	}
+}
+
 // ---- table IAM (#302) ----
 
 func TestBigtableIAM(t *testing.T) {

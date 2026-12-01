@@ -322,8 +322,11 @@ func applyBackupMaskField(rec *backupRecord, reqBackup *btapb.Backup, path strin
 		if ts <= 0 {
 			return errInvalidArgument("expire_time is required")
 		}
-		if err := validExpireTime(ts, now, 90); err != nil {
-			return err
+		if ts < rec.StartTime+6*hourMicros {
+			return errInvalidArgument("expire_time must be at least 6h after the backup creation time")
+		}
+		if ts > rec.StartTime+90*dayMicros {
+			return errInvalidArgument("expire_time must be at most 90 days after the backup creation time")
 		}
 		rec.ExpireTime = ts
 		return nil
