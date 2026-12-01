@@ -42,6 +42,7 @@ func TestConsoleAllPagesRender(t *testing.T) {
 		"/console/monitoring",
 		"/console/bigquery",
 		"/console/cloudsql",
+		"/console/serviceusage",
 		"/console/cloudbuild",
 		"/console/cloudrun",
 		"/console/functions",
@@ -181,6 +182,27 @@ func TestConsoleStorageAPI(t *testing.T) {
 		t.Fatalf("xml put status = %d", r.StatusCode)
 	}
 
+	// Page: renders the console chrome and references the three API endpoints.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	for _, endpoint := range []string{"/console/api/storage/buckets", "/console/api/storage/objects", "/console/api/storage/preview"} {
+		if !strings.Contains(html, endpoint) {
+			t.Errorf("page body missing %q", endpoint)
+		}
+	}
+
+	// Buckets: every row carries name, class, location and created; created parses as a time.
 	r2, err := http.Get(em.URL("/console/api/storage/buckets"))
 	if err != nil {
 		t.Fatalf("buckets: %v", err)
@@ -193,7 +215,21 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(bResp.Buckets) == 0 {
 		t.Fatalf("no buckets returned")
 	}
+	for _, b := range bResp.Buckets {
+		name, _ := b["name"].(string)
+		for _, field := range []string{"name", "class", "location", "created"} {
+			if v, _ := b[field].(string); v == "" {
+				t.Errorf("bucket %q missing non-empty %q", name, field)
+			}
+		}
+		if created, _ := b["created"].(string); created != "" {
+			if _, err := time.Parse(time.RFC3339, created); err != nil {
+				t.Errorf("bucket %q created %q not a time: %v", name, created, err)
+			}
+		}
+	}
 
+	// Objects: every row carries name, size, contentType, updated and md5; updated parses as RFC3339.
 	r3, err := http.Get(em.URL("/console/api/storage/objects?bucket=ui-bucket"))
 	if err != nil {
 		t.Fatalf("objects: %v", err)
@@ -206,19 +242,55 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(oResp.Objects) == 0 {
 		t.Fatalf("no objects returned")
 	}
+	for _, o := range oResp.Objects {
+		name, _ := o["name"].(string)
+		for _, field := range []string{"name", "size", "contentType", "updated", "md5"} {
+			if v, _ := o[field].(string); v == "" {
+				t.Errorf("object %q missing non-empty %q", name, field)
+			}
+		}
+		if updated, _ := o["updated"].(string); updated != "" {
+			if _, err := time.Parse(time.RFC3339, updated); err != nil {
+				t.Errorf("object %q updated %q not RFC3339: %v", name, updated, err)
+			}
+		}
+	}
 
+	// Preview: the record carries body, isText, contentType, size, updated and md5.
 	r4, err := http.Get(em.URL("/console/api/storage/preview?bucket=ui-bucket&object=hello.txt"))
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	defer r4.Body.Close()
 	var pResp struct {
-		Body   string `json:"body"`
-		IsText bool   `json:"isText"`
+		Body        string `json:"body"`
+		IsText      bool   `json:"isText"`
+		ContentType string `json:"contentType"`
+		Size        string `json:"size"`
+		Updated     string `json:"updated"`
+		MD5         string `json:"md5"`
 	}
 	_ = json.NewDecoder(r4.Body).Decode(&pResp)
 	if !pResp.IsText || pResp.Body != "hello console" {
 		t.Errorf("preview = %+v", pResp)
+	}
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{"contentType", pResp.ContentType},
+		{"size", pResp.Size},
+		{"updated", pResp.Updated},
+		{"md5", pResp.MD5},
+	} {
+		if field.value == "" {
+			t.Errorf("preview missing non-empty %s", field.name)
+		}
+	}
+	if pResp.Updated != "" {
+		if _, err := time.Parse(time.RFC3339, pResp.Updated); err != nil {
+			t.Errorf("preview updated %q not RFC3339: %v", pResp.Updated, err)
+		}
 	}
 }
 
@@ -859,6 +931,101 @@ func TestConsoleBigtableAPI(t *testing.T) {
 			t.Errorf("fresh tables = %s, want []", body)
 		}
 	})
+}
+
+// TestConsoleBigtableRestoreOrder verifies that a restored table keeps a
+// family order counter past its copied families: a family created after
+// the restore must be last in the console bootstrap, not collide with a
+// restored family's order.
+func TestConsoleBigtableRestoreOrder(t *testing.T) {
+	_, admin := bigtableClients(t)
+	base := "http://" + bigtableConsoleHost(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	conf := &bigtable.TableConf{
+		TableID: "restore-order",
+		ColumnFamilies: map[string]bigtable.Family{
+			"f1": {},
+			"f2": {},
+		},
+	}
+	if err := admin.CreateTableFromConf(ctx, conf); err != nil {
+		t.Fatalf("CreateTableFromConf: %v", err)
+	}
+	if err := admin.CreateBackup(ctx, "restore-order", "cluster-order", "bkp-order", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if err := admin.RestoreTable(ctx, "restored-order", "cluster-order", "bkp-order"); err != nil {
+		t.Fatalf("RestoreTable: %v", err)
+	}
+	if err := admin.CreateColumnFamily(ctx, "restored-order", "f3"); err != nil {
+		t.Fatalf("CreateColumnFamily(f3): %v", err)
+	}
+
+	resp, body := bigtableGet(t, base+"/console/bigtable")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	const bootOpen = `<script type="application/json" id="bigtable-bootstrap">`
+	const bootClose = `</script>`
+	start := strings.Index(string(body), bootOpen)
+	if start < 0 {
+		t.Fatalf("page body missing %q", bootOpen)
+	}
+	payload := string(body[start+len(bootOpen):])
+	end := strings.Index(payload, bootClose)
+	if end < 0 {
+		t.Fatalf("page body missing %q after %q", bootClose, bootOpen)
+	}
+	payload = payload[:end]
+	var boot struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			Families []struct {
+				ID    string `json:"id"`
+				Order uint64 `json:"order"`
+			} `json:"families"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(payload), &boot); err != nil {
+		t.Fatalf("decode bootstrap: %v (%s)", err, payload)
+	}
+	fullName := "projects/testproj/instances/testinst/tables/restored-order"
+	var families []struct {
+		ID    string
+		Order uint64
+	}
+	found := false
+	for _, tb := range boot.Tables {
+		if tb.Name != fullName {
+			continue
+		}
+		found = true
+		for _, f := range tb.Families {
+			families = append(families, struct {
+				ID    string
+				Order uint64
+			}{f.ID, f.Order})
+		}
+	}
+	if !found {
+		t.Fatalf("bootstrap missing restored table %q (%s)", fullName, payload)
+	}
+	if len(families) != 3 {
+		t.Fatalf("restored table families = %d, want 3 (%s)", len(families), payload)
+	}
+	seen := map[uint64]string{}
+	for _, f := range families {
+		if prev, ok := seen[f.Order]; ok {
+			t.Errorf("families %q and %q share order %d", prev, f.ID, f.Order)
+		}
+		seen[f.Order] = f.ID
+	}
+	if families[len(families)-1].ID != "f3" {
+		t.Errorf("last family = %q, want f3 (%v)", families[len(families)-1].ID, families)
+	}
 }
 
 // TestConsoleSpannerAPI seeds a database and tables through the real
@@ -2031,4 +2198,403 @@ func TestConsoleCloudBuild(t *testing.T) {
 			t.Errorf("404 body = %s, want code 404 message %q", body, "build "+unknown+" not found")
 		}
 	})
+}
+
+// TestConsoleServiceUsageAPI verifies the Service Usage page and the
+// three console endpoints it drives. The list and the REST surface share
+// one store namespace, so a console round trip and a REST read agree on
+// the stored state. 19 rows are expected on a fresh emulator.
+func TestConsoleServiceUsageAPI(t *testing.T) {
+	em := testutil.Start(t)
+
+	const (
+		bqName  = "bigquery.googleapis.com"
+		unknown = "nope.googleapis.com"
+	)
+
+	strVal := func(row map[string]any, key string) string {
+		if row == nil {
+			return ""
+		}
+		if v, ok := row[key].(string); ok {
+			return v
+		}
+		return ""
+	}
+	// findRow decodes the three-row list shape and returns the row for
+	// name, failing the test when it is missing.
+	findRow := func(name string) map[string]any {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		if len(out.Services) != 19 {
+			t.Fatalf("services rows = %d, want 19: %s", len(out.Services), body)
+		}
+		for _, row := range out.Services {
+			if row["name"] == name {
+				return row
+			}
+		}
+		t.Fatalf("service %s missing from list: %s", name, body)
+		return nil
+	}
+	// listState reads the same row set. Used to assert the console keeps
+	// the stored state through enable/disable round trips.
+	listEnabledCount := func() int {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		enabled := 0
+		for _, row := range out.Services {
+			if row["state"] == "ENABLED" {
+				enabled++
+			}
+		}
+		return enabled
+	}
+	// restState reads the REST projection for the service, proving the
+	// console write lands on the same store records the REST surface serves.
+	restState := func() string {
+		t.Helper()
+		resp, body := doJSON(t, http.MethodGet, em.URL("/v1/projects/local-project/services/"+bqName), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("REST get: %d %s", resp.StatusCode, body)
+		}
+		var res struct {
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Fatalf("decode REST body: %v body=%s", err, body)
+		}
+		return res.State
+	}
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/serviceusage"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("page content-type = %q", ct)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Service Usage") {
+			t.Errorf("page body missing title: %s", body)
+		}
+		if !strings.Contains(string(body), "/console/api/serviceusage/services") {
+			t.Errorf("page body missing the services endpoint call: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
+			t.Errorf("page body missing the sidebar entry: %s", body)
+		}
+	})
+
+	t.Run("overview", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console"))
+		if err != nil {
+			t.Fatalf("get overview: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "Service Usage") {
+			t.Errorf("overview body missing the Service Usage label: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
+			t.Errorf("overview body missing the sidebar entry: %s", body)
+		}
+		if !strings.Contains(string(body), `<a href="/console/serviceusage">Service Usage</a>`) {
+			t.Errorf("overview body missing the overview row: %s", body)
+		}
+	})
+
+	t.Run("list", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/services"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("services: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			Services []map[string]any `json:"services"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode services: %v body=%s", err, body)
+		}
+		if len(out.Services) != 19 {
+			t.Errorf("services rows = %d, want 19: %s", len(out.Services), body)
+		}
+		for _, row := range out.Services {
+			if strVal(row, "name") == "" || strVal(row, "title") == "" || strVal(row, "state") == "" {
+				t.Errorf("row missing name/title/state: %s", row)
+			}
+			if row["state"] != "ENABLED" {
+				t.Errorf("state = %q for %s, want ENABLED on a fresh emulator", row["state"], row["name"])
+			}
+		}
+		if bq := findRow(bqName); strVal(bq, "title") != "BigQuery API" {
+			t.Errorf("bigquery title = %q, want %q", strVal(bq, "title"), "BigQuery API")
+		}
+	})
+
+	t.Run("enable-enabled", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/enable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enable: %d %s", resp.StatusCode, body)
+		}
+		var row struct {
+			Name  string `json:"name"`
+			Title string `json:"title"`
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode enable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "ENABLED" || row.Title == "" {
+			t.Errorf("enable row = %s, want name %s state ENABLED", body, bqName)
+		}
+		if got := listEnabledCount(); got != 19 {
+			t.Errorf("enabled services after enable = %d, want 19", got)
+		}
+	})
+
+	t.Run("disable-enable", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("disable: %d %s", resp.StatusCode, body)
+		}
+		var row struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode disable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "DISABLED" {
+			t.Errorf("disable row = %s, want name %s state DISABLED", body, bqName)
+		}
+		if got := strVal(findRow(bqName), "state"); got != "DISABLED" {
+			t.Errorf("list state after disable = %q, want DISABLED", got)
+		}
+		if got := restState(); got != "DISABLED" {
+			t.Errorf("REST state after disable = %q, want DISABLED", got)
+		}
+
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/enable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enable: %d %s", resp.StatusCode, body)
+		}
+		if err := json.Unmarshal(body, &row); err != nil {
+			t.Fatalf("decode re-enable row: %v body=%s", err, body)
+		}
+		if row.Name != bqName || row.State != "ENABLED" {
+			t.Errorf("re-enable row = %s, want name %s state ENABLED", body, bqName)
+		}
+		if got := strVal(findRow(bqName), "state"); got != "ENABLED" {
+			t.Errorf("list state after re-enable = %q, want ENABLED", got)
+		}
+		if got := restState(); got != "ENABLED" {
+			t.Errorf("REST state after re-enable = %q, want ENABLED", got)
+		}
+	})
+
+	t.Run("unknown-name", func(t *testing.T) {
+		for _, endpoint := range []string{"enable", "disable"} {
+			resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/"+endpoint+"?service="+unknown), map[string]any{})
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf("%s unknown status = %d body=%s", endpoint, resp.StatusCode, body)
+			}
+			var errBody struct {
+				Error struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(body, &errBody); err != nil {
+				t.Fatalf("%s: decode 404 body: %v body=%s", endpoint, err, body)
+			}
+			if errBody.Error.Code != 404 {
+				t.Errorf("%s 404 code = %d, want 404 body=%s", endpoint, errBody.Error.Code, body)
+			}
+			if errBody.Error.Message != "Service "+unknown+" not found." {
+				t.Errorf("%s 404 message = %q, want %q", endpoint, errBody.Error.Message, "Service "+unknown+" not found.")
+			}
+		}
+		// The list still shows every service ENABLED.
+		if got := listEnabledCount(); got != 19 {
+			t.Errorf("enabled services after unknown-name errors = %d, want 19", got)
+		}
+	})
+
+	t.Run("double-disable", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("first disable: %d %s", resp.StatusCode, body)
+		}
+
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/serviceusage/disable?service="+bqName), map[string]any{})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("second disable status = %d body=%s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode 400 body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != 400 {
+			t.Errorf("400 code = %d, want 400 body=%s", errBody.Error.Code, body)
+		}
+		if errBody.Error.Message != "Service "+bqName+" is not enabled." {
+			t.Errorf("400 message = %q, want %q", errBody.Error.Message, "Service "+bqName+" is not enabled.")
+		}
+		if got := strVal(findRow(bqName), "state"); got != "DISABLED" {
+			t.Errorf("list state after double disable = %q, want DISABLED", got)
+		}
+	})
+
+	t.Run("wrong-method", func(t *testing.T) {
+		for _, endpoint := range []string{"enable", "disable"} {
+			resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/serviceusage/"+endpoint+"?service="+bqName), nil)
+			if resp.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("%s GET status = %d, want 405 body=%s", endpoint, resp.StatusCode, body)
+			}
+		}
+	})
+}
+
+// TestConsoleOverviewDisabledRows verifies the overview page renders
+// disabled services (Gemini and Memorystore under the default config)
+// as plain text instead of links, keeps enabled services linked, and
+// that a direct page for a disabled service still returns HTTP 404.
+func TestConsoleOverviewDisabledRows(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	for _, href := range []string{"/console/gemini", "/console/memorystore"} {
+		if strings.Contains(html, `href="`+href+`"`) {
+			t.Errorf("disabled service %s rendered as a link", href)
+		}
+	}
+	if !strings.Contains(html, `href="/console/storage"`) {
+		t.Error("enabled service /console/storage missing link")
+	}
+
+	resp2, err := http.Get(em.URL("/console/gemini"))
+	if err != nil {
+		t.Fatalf("get /console/gemini: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
+	}
+}
+
+// TestConsoleMonitoringLastValue seeds a time series over the real REST
+// surface and checks the console series API carries the last value, and
+// the page renders the Last Value column.
+func TestConsoleMonitoringLastValue(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v3/projects/local-project/timeSeries"
+
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"timeSeries": []map[string]any{
+			{
+				"metric":     map[string]any{"type": "custom.googleapis.com/console-last-value"},
+				"resource":   map[string]any{"type": "global"},
+				"metricKind": "GAUGE",
+				"valueType":  "INT64",
+				"points": []map[string]any{
+					{"interval": map[string]any{"endTime": "2026-01-01T00:00:00Z"}, "value": map[string]any{"int64Value": 42}},
+				},
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/monitoring/series"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("series: %d %s", resp.StatusCode, body)
+	}
+	var series struct {
+		Series []map[string]any `json:"series"`
+	}
+	if err := json.Unmarshal(body, &series); err != nil {
+		t.Fatalf("decode series: %v body=%s", err, body)
+	}
+	var row map[string]any
+	for _, s := range series.Series {
+		if s["metricType"] == "custom.googleapis.com/console-last-value" {
+			row = s
+			break
+		}
+	}
+	if row == nil {
+		t.Fatalf("seeded series missing from console API: %s", body)
+	}
+	if s, _ := row["metricType"].(string); s != "custom.googleapis.com/console-last-value" {
+		t.Errorf("metricType = %v, want seeded metric", row["metricType"])
+	}
+	if s, _ := row["lastEndTime"].(string); s != "2026-01-01T00:00:00Z" {
+		t.Errorf("lastEndTime = %v, want 2026-01-01T00:00:00Z", row["lastEndTime"])
+	}
+	lv, ok := row["lastValue"].(map[string]any)
+	if !ok {
+		t.Fatalf("lastValue missing or not an object: %s", body)
+	}
+	if got, _ := lv["int64Value"].(float64); got != 42 {
+		t.Errorf("lastValue.int64Value = %v, want 42", lv["int64Value"])
+	}
+
+	page, err := http.Get(em.URL("/console/monitoring"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, "<th>Last Value</th>") {
+		t.Errorf("page body missing the Last Value column header")
+	}
+	if !strings.Contains(pageText, "renderLastValue") {
+		t.Errorf("page body missing the lastValue rendering script")
+	}
 }

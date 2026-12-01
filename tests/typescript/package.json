@@ -15,8 +15,10 @@
     "vitest": "^4.1.12"
   },
   "dependencies": {
+    "@google-cloud/bigtable": "^7.5.1",
     "@google-cloud/firestore": "^7.10.0",
     "@google-cloud/iam-credentials": "^5.1.0",
+    "@google-cloud/kms": "^6.3.0",
     "@google-cloud/pubsub": "^4.6.0",
     "@google-cloud/storage": "^7.7.0",
     "@google-cloud/workflows": "^6.2.0",

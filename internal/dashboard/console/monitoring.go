@@ -9,6 +9,14 @@ import (
 const monitoringPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('series');
+  function renderLastValue(lv) {
+    if (lv == null) return '-';
+    if (lv.doubleValue !== undefined || lv.int64Value !== undefined) {
+      return String(lv.doubleValue !== undefined ? lv.doubleValue : lv.int64Value);
+    }
+    if (lv.boolValue !== undefined) return String(lv.boolValue);
+    return JSON.stringify(lv);
+  }
   function load() {
     return gcp.getJSON('/console/api/monitoring/series?limit=200').then(function (data) {
       tEl.innerHTML = '';
@@ -20,6 +28,7 @@ window.__page = function () {
           gcp.el('td', { text: s.valueType || '-' }),
           gcp.el('td', { text: String(s.points || 0), class: 'num' }),
           gcp.el('td', { text: s.lastEndTime || '' }),
+          gcp.el('td', { text: renderLastValue(s.lastValue) }),
         ]);
         tEl.appendChild(tr);
       });

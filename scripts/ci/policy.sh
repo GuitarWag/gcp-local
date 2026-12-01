@@ -26,6 +26,56 @@ has() { printf '%s\n' "$all_changed" | grep -Eq "$1"; }
 release=
 case $branch in release/v*) release=1 ;; esac
 
+# Parse policy-exceptions.txt once at the start of the run, before check 1.
+# Empty lines are ignored; a missing file is zero entries. Every non-empty
+# line is validated: malformed lines (no '|', more than one '|', empty name
+# or empty reference), unknown ratchet names and duplicate names each hard
+# fail the run. Ratchets consult only the clean entries.
+trim_ws() { awk -v s="$1" 'BEGIN { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); print s }'; }
+exc_names=()
+exc_refs=()
+if [ -f scripts/ci/policy-exceptions.txt ]; then
+  line_no=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    line_no=$((line_no + 1))
+    line=$(trim_ws "$line")
+    [ -z "$line" ] && continue
+    if [[ $line != *'|'* ]]; then
+      fail "policy-exceptions.txt line $line_no: expected '<ratchet name> | <reference>'"
+      continue
+    fi
+    name=$(trim_ws "${line%%|*}")
+    ref=$(trim_ws "${line#*|}")
+    if [[ $ref == *'|'* ]]; then
+      fail "policy-exceptions.txt line $line_no: expected '<ratchet name> | <reference>'"
+      continue
+    fi
+    if [ -z "$name" ] || [ -z "$ref" ]; then
+      fail "policy-exceptions.txt line $line_no: expected '<ratchet name> | <reference>'"
+      continue
+    fi
+    case $name in
+      "//nolint comments"|"ast-grep-ignore comments"|"skipped Go tests"|\
+      "skipped Python tests"|"skipped or focused TS tests"|"golangci-lint exclusion rules") ;;
+      *)
+        fail "policy-exceptions.txt line $line_no: unknown ratchet name '$name'"
+        continue ;;
+    esac
+    dup=0
+    if [ "${#exc_names[@]}" -gt 0 ]; then
+      for n in "${exc_names[@]}"; do
+        [ "$n" = "$name" ] && dup=1 && break
+      done
+    fi
+    if [ "$dup" -eq 1 ]; then
+      fail "policy-exceptions.txt line $line_no: duplicate entry for '$name'"
+      continue
+    fi
+    exc_names+=("$name")
+    exc_refs+=("$ref")
+  done < scripts/ci/policy-exceptions.txt
+fi
+
 # 1. File size: new Go files stay under the limit; big old files never grow.
 for f in $(printf '%s\n' "$changed" | grep -E '^(internal|cmd)/.*\.go$' | grep -v '_test\.go$'); do
   [ -f "$f" ] || continue
@@ -81,8 +131,16 @@ count() { # count <rev|WORKTREE> <regex> <pathspec...>
     git grep -E -h -o "$re" "$rev" -- "$@" 2>/dev/null | wc -l | tr -d ' '
   fi
 }
+exception_ref() { # exception_ref <ratchet name>: print clean reference, or nothing
+  local name=$1 i
+  [ "${#exc_names[@]}" -eq 0 ] && return 0
+  for i in "${!exc_names[@]}"; do
+    [ "${exc_names[$i]}" = "$name" ] && { echo "${exc_refs[$i]}"; return 0; }
+  done
+  return 0
+}
 ratchet() { # ratchet <name> <regex> <pathspec...>
-  local name=$1 re=$2 before now
+  local name=$1 re=$2 before now ref
   shift 2
   before=$(count "$mb" "$re" "$@")
   now=$(count WORKTREE "$re" "$@")
@@ -90,7 +148,12 @@ ratchet() { # ratchet <name> <regex> <pathspec...>
     if [ -n "$bootstrap" ]; then
       echo "policy: bootstrap: $name $before -> $now allowed once"
     else
-      fail "$name grew from $before to $now. Fix the cause instead of silencing the check."
+      ref=$(exception_ref "$name")
+      if [ -n "$ref" ]; then
+        echo "policy: exception: $name $before -> $now ($ref)"
+      else
+        fail "$name grew from $before to $now. Fix the cause instead of silencing the check."
+      fi
     fi
   fi
 }

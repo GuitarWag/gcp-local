@@ -1,7 +1,7 @@
 ---
 id: 20261130-124116-delete-test-binaries-after-the-run
 title: Delete test binaries after the run and sweep old ones
-status: proposed
+status: accepted
 date: 2026-11-30
 branch: fix/test-binary-cleanup
 worktree: gcp-local

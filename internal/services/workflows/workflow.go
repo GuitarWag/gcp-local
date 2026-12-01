@@ -252,14 +252,14 @@ func sourceChanged(stored []byte, wf *Workflow) bool {
 	return old.SourceContents != wf.SourceContents
 }
 
-// handleDelete implements DELETE .../workflows/{w}. Executions cascade in
-// issue #98; here the record just goes away.
+// handleDelete implements DELETE .../workflows/{w}.
 func (s *Service) handleDelete(w http.ResponseWriter, _ *http.Request, project, loc, id string) {
 	name := workflowName(project, loc, id)
 	if _, err := s.store.Get(NamespaceWorkflows, name); errors.Is(err, state.ErrNotFound) {
 		httpresp.Err(w, http.StatusNotFound, "workflow not found")
 		return
 	}
+	s.deleteExecutionsCascade(project, loc, id)
 	if err := s.store.Delete(NamespaceWorkflows, name); err != nil {
 		httpresp.Err(w, http.StatusInternalServerError, err.Error())
 		return
