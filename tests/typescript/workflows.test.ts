@@ -77,7 +77,7 @@ async function pollToTerminal(name: string, deadlineMs = 20000) {
   while (Date.now() < deadline) {
     const [polled] = await executions.getExecution({ name });
     latest = polled;
-    if (["SUCCEEDED", "FAILED", "CANCELLED", "UNAVAILABLE"].includes(polled.state as string)) {
+    if (["SUCCEEDED", "FAILED", "CANCELLED"].includes(polled.state as string)) {
       return polled;
     }
     await new Promise((r) => setTimeout(r, 100));
@@ -87,11 +87,24 @@ async function pollToTerminal(name: string, deadlineMs = 20000) {
 
 const TRIVIAL_SOURCE = [
   "main:",
-  "  params: [input]",
+  "  params: [args]",
   "  steps:",
-  "    - return: ${input}",
+  "    - ret:",
+  "        return: ${args.input}",
   "",
 ].join("\n");
+
+// One page of a list call. autoPaginate: false keeps the SDK from
+// aggregating every page, so the page cap stays observable.
+async function listPage(request: Record<string, unknown>): Promise<{
+  items: any[];
+  nextPageToken?: string;
+}> {
+  const [items, , resp] = (await executions.listExecutions(request as any, {
+    autoPaginate: false,
+  } as any)) as any[];
+  return { items, nextPageToken: resp?.nextPageToken };
+}
 
 async function createTrivialExecution(workflowId: string, label: string) {
   const [created] = await executions.createExecution({
@@ -112,20 +125,20 @@ describe("workflows executions", () => {
     try {
       const source = [
         "main:",
-        "  params: [base, name, limit]",
+        "  params: [args]",
         "  steps:",
         "    - init:",
         "        assign:",
-        "          - greeting: \"hi ${name}\"",
+        "          - greeting: \"hi ${args.name}\"",
         "    - fetch:",
         "        call: http.get",
         "        result: resp",
         "        args:",
-        "          url: \"${base}/greet\"",
+        "          url: \"${args.base}/greet\"",
         "    - loop:",
         "        for:",
         "          value: i",
-        "          in: ${range(1, limit)}",
+        "          in: ${range(1, args.limit)}",
         "          steps:",
         "            - step:",
         "                assign:",
@@ -209,7 +222,7 @@ describe("workflows executions", () => {
     });
     expect(one.name).toBe(names[0]);
     expect(one.argument).toBe(JSON.stringify({ input: "exec-0" }));
-    expect(one.result).toBe(JSON.stringify({ input: "exec-0" }));
+    expect(one.result).toBe(JSON.stringify("exec-0"));
     expect(one.state).toBe("SUCCEEDED");
   }, 60000);
 
@@ -232,7 +245,8 @@ describe("workflows executions", () => {
         "        args:",
         `          url: http://127.0.0.1:${port}/slow`,
         "        result: response",
-        "    - return: ${response.body}",
+        "    - ret:",
+        "        return: ${response.body}",
         "",
       ].join("\n");
       await deployWorkflow("ts-cancel", source);
@@ -300,19 +314,31 @@ describe("workflows executions", () => {
       await createTrivialExecution("ts-cap-100", `cap-${i}`);
     }
 
-    // Default view, no pageSize: coerced to the 100 default cap.
-    const [defaultList] = await executions.listExecutions({
+    // Default view, no pageSize: the default cap of 100 bounds the page.
+    const defaultPage = await listPage({
       parent: `projects/${PROJECT}/locations/${LOCATION}/workflows/ts-cap-100`,
     });
-    expect(defaultList.length).toBeLessThanOrEqual(100);
+    expect(defaultPage.items.length).toBeLessThanOrEqual(100);
+    expect(defaultPage.nextPageToken).toBeTruthy();
 
     // FULL view: cap is 100, values above it are coerced down.
-    const [fullList] = await executions.listExecutions({
+    const fullPage = await listPage({
       parent: `projects/${PROJECT}/locations/${LOCATION}/workflows/ts-cap-100`,
       view: "FULL",
       pageSize: 500,
     });
-    expect(fullList.length).toBeLessThanOrEqual(100);
+    expect(fullPage.items.length).toBe(100);
+    expect(fullPage.nextPageToken).toBeTruthy();
+
+    // The remainder rides the token; the last page carries no token.
+    const restPage = await listPage({
+      parent: `projects/${PROJECT}/locations/${LOCATION}/workflows/ts-cap-100`,
+      view: "FULL",
+      pageSize: 500,
+      pageToken: fullPage.nextPageToken,
+    });
+    expect(restPage.items.length).toBe(5);
+    expect(restPage.nextPageToken).toBeFalsy();
   }, 180000);
 
   it("BASIC list view caps pageSize at 1000", async () => {
@@ -323,11 +349,21 @@ describe("workflows executions", () => {
     }
 
     // BASIC view: cap is 1000, values above it are coerced down.
-    const [basicList] = await executions.listExecutions({
+    const basicPage = await listPage({
       parent: `projects/${PROJECT}/locations/${LOCATION}/workflows/ts-cap-1000`,
       view: "BASIC",
       pageSize: 2000,
     });
-    expect(basicList.length).toBeLessThanOrEqual(1000);
+    expect(basicPage.items.length).toBe(1000);
+    expect(basicPage.nextPageToken).toBeTruthy();
+
+    const restPage = await listPage({
+      parent: `projects/${PROJECT}/locations/${LOCATION}/workflows/ts-cap-1000`,
+      view: "BASIC",
+      pageSize: 2000,
+      pageToken: basicPage.nextPageToken,
+    });
+    expect(restPage.items.length).toBe(1);
+    expect(restPage.nextPageToken).toBeFalsy();
   }, 300000);
 });

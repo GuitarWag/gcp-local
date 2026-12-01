@@ -103,20 +103,20 @@ def _wait_for_terminal(emulator_url, execution_name, timeout=30.0):
 def test_workflow_happy_path(emulator_url, backend):
     source = (
         "main:\n"
-        "  params: [base, name, limit]\n"
+        "  params: [args]\n"
         "  steps:\n"
         "    - init:\n"
         "        assign:\n"
-        "          - greeting: \"hi ${name}\"\n"
+        "          - greeting: \"hi ${args.name}\"\n"
         "    - fetch:\n"
         "        call: http.get\n"
         "        result: resp\n"
         "        args:\n"
-        "          url: \"${base}/greet\"\n"
+        "          url: \"${args.base}/greet\"\n"
         "    - loop:\n"
         "        for:\n"
         "          value: i\n"
-        "          in: ${range(1, limit)}\n"
+        "          in: ${range(1, args.limit)}\n"
         "          steps:\n"
         "            - step:\n"
         "                assign:\n"
@@ -165,18 +165,18 @@ def test_workflow_failure_path_unsupported_construct(emulator_url):
 def test_workflow_cancel_active_execution(emulator_url, backend):
     source = (
         "main:\n"
-        "  params: [url]\n"
+        "  params: [args]\n"
         "  steps:\n"
         "    - fetch:\n"
         "        call: http.get\n"
         "        result: resp\n"
         "        args:\n"
-        "          url: \"${url}/slow\"\n"
+        "          url: \"${args.url}/slow\"\n"
         "    - done:\n"
         "        return: \"done\"\n"
     )
     _deploy(emulator_url, "py-cancel", source)
-    argument = json.dumps(backend)
+    argument = json.dumps({"url": backend})
     created = _create_execution(emulator_url, "py-cancel", argument)
     state = created["state"]
     assert state == "ACTIVE", state
