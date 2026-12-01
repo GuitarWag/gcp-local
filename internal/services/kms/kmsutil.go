@@ -1,9 +1,11 @@
 package kms
 
 import (
+	"crypto"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"hash"
 	"strconv"
 )
 
@@ -32,12 +34,23 @@ func checkCRC32C(checksum string, data []byte) bool {
 }
 
 // hmacSum computes the HMAC tag with the SHA variant the algorithm names.
-// HMAC_SHA224 uses the SHA-224 hash; crypto.Hash has no HMAC-friendly
-// constant for SHA-224, so the crypto/sha256 package supplies the constructor.
+// crypto.Hash has no HMAC-friendly constructor for SHA-224, so the
+// crypto/sha256 package supplies it.
 func hmacSum(hashName string, secret, data []byte) []byte {
-	h := hashAlgo(hashName).New
-	if hashName == digestSHA224 {
+	var h func() hash.Hash
+	switch hashName {
+	case digestSHA256:
+		h = crypto.SHA256.New
+	case digestSHA384:
+		h = crypto.SHA384.New
+	case digestSHA512:
+		h = crypto.SHA512.New
+	case digestSHA224:
 		h = sha256.New224
+	case digestSHA1:
+		h = crypto.SHA1.New
+	default:
+		h = crypto.SHA256.New
 	}
 	mac := hmac.New(h, secret)
 	mac.Write(data)
