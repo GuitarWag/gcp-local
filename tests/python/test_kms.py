@@ -1,6 +1,12 @@
 import base64
+import hashlib
+
+import pytest
 import requests
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding
+from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 from google.auth.credentials import AnonymousCredentials
 from google.cloud.kms import KeyManagementServiceClient
 from google.cloud.kms_v1.types import CryptoKey, CryptoKeyVersion
@@ -125,3 +131,151 @@ def test_kms_sdk_mac_verify_tampered(emulator_url):
     )
 
     assert verify.success is False
+
+
+def test_kms_sdk_list_crypto_key_versions(emulator_url):
+    client = _kms_sdk_client(emulator_url)
+    ring = client.create_key_ring(
+        request={"parent": SDK_PARENT, "key_ring_id": "py-sdk-list-ring"}
+    )
+    key = client.create_crypto_key(
+        request={
+            "parent": ring.name,
+            "crypto_key_id": "list-key",
+            "crypto_key": {"purpose": "ASYMMETRIC_SIGN"},
+        }
+    )
+    v1 = client.create_crypto_key_version(
+        request={
+            "parent": key.name,
+            "crypto_key_version": {"algorithm": "EC_SIGN_P256_SHA256"},
+        }
+    )
+    v2 = client.create_crypto_key_version(
+        request={
+            "parent": key.name,
+            "crypto_key_version": {"algorithm": "EC_SIGN_P384_SHA384"},
+        }
+    )
+
+    versions = list(client.list_crypto_key_versions(request={"parent": key.name}))
+    names = [v.name for v in versions]
+    assert v1.name in names and v2.name in names
+
+
+def test_kms_sdk_ec_sign_verify_roundtrip(emulator_url):
+    client = _kms_sdk_client(emulator_url)
+    ring = client.create_key_ring(
+        request={"parent": SDK_PARENT, "key_ring_id": "py-sdk-ec-ring"}
+    )
+    key = client.create_crypto_key(
+        request={
+            "parent": ring.name,
+            "crypto_key_id": "ec-key",
+            "crypto_key": {"purpose": "ASYMMETRIC_SIGN"},
+        }
+    )
+    version = client.create_crypto_key_version(
+        request={
+            "parent": key.name,
+            "crypto_key_version": {"algorithm": "EC_SIGN_P256_SHA256"},
+        }
+    )
+
+    data = b"payload to sign"
+    digest = hashlib.sha256(data).digest()
+    resp = client.asymmetric_sign(
+        request={
+            "name": version.name,
+            "digest": {"sha256": base64.b64encode(digest).decode()},
+        }
+    )
+    sig = resp.signature
+
+    # Verify the signature locally against the public key from get_public_key.
+    pub = client.get_public_key(request={"name": version.name})
+    assert pub.pem.startswith("-----BEGIN PUBLIC KEY-----")
+    pub_key = serialization.load_pem_public_key(pub.pem.encode())
+    # The digest path signs the caller's digest directly, so the local verify
+    # uses Prehashed.
+    pub_key.verify(sig, digest, ec.ECDSA(Prehashed(hashes.SHA256())))
+
+    # A wrong digest must not verify.
+    with pytest.raises(Exception):
+        pub_key.verify(
+            sig, hashlib.sha256(b"other").digest(), ec.ECDSA(Prehashed(hashes.SHA256()))
+        )
+
+
+def test_kms_sdk_rsa_asymmetric_decrypt_roundtrip(emulator_url):
+    client = _kms_sdk_client(emulator_url)
+    ring = client.create_key_ring(
+        request={"parent": SDK_PARENT, "key_ring_id": "py-sdk-rsa-ring"}
+    )
+    key = client.create_crypto_key(
+        request={
+            "parent": ring.name,
+            "crypto_key_id": "rsa-key",
+            "crypto_key": {"purpose": "ASYMMETRIC_DECRYPT"},
+        }
+    )
+    version = client.create_crypto_key_version(
+        request={
+            "parent": key.name,
+            "crypto_key_version": {"algorithm": "RSA_DECRYPT_OAEP_4096_SHA256"},
+        }
+    )
+
+    pub = client.get_public_key(request={"name": version.name})
+    pub_key = serialization.load_pem_public_key(pub.pem.encode())
+
+    plaintext = b"rsa roundtrip payload"
+    ct = pub_key.encrypt(
+        plaintext,
+        padding.OAEP(
+            mgf=padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None,
+        ),
+    )
+    resp = client.asymmetric_decrypt(
+        request={
+            "name": version.name,
+            "ciphertext": base64.b64encode(ct).decode(),
+        }
+    )
+    assert resp.plaintext == plaintext
+
+
+def test_kms_sdk_sign_accepts_raw_data_path(emulator_url):
+    client = _kms_sdk_client(emulator_url)
+    ring = client.create_key_ring(
+        request={"parent": SDK_PARENT, "key_ring_id": "py-sdk-data-ring"}
+    )
+    key = client.create_crypto_key(
+        request={
+            "parent": ring.name,
+            "crypto_key_id": "data-key",
+            "crypto_key": {"purpose": "ASYMMETRIC_SIGN"},
+        }
+    )
+    version = client.create_crypto_key_version(
+        request={
+            "parent": key.name,
+            "crypto_key_version": {"algorithm": "EC_SIGN_P256_SHA256"},
+        }
+    )
+
+    data = b"raw data sign"
+    resp = client.asymmetric_sign(
+        request={
+            "name": version.name,
+            "data": base64.b64encode(data).decode(),
+        }
+    )
+    assert resp.signature
+
+    pub = client.get_public_key(request={"name": version.name})
+    pub_key = serialization.load_pem_public_key(pub.pem.encode())
+    # The data path hashes the data with the algorithm's hash before signing.
+    pub_key.verify(resp.signature, data, ec.ECDSA(hashes.SHA256()))
