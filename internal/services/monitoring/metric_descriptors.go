@@ -18,7 +18,7 @@ const nsMetricDescriptors = "monitoring/metricDescriptors"
 // path. monitoring.go's HandleV3 owns the routing decision since this
 // file does not edit that file.
 func (s *Service) HandleMetricDescriptors(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 3 || parts[0] != "projects" || parts[2] != "metricDescriptors" {
+	if len(parts) < 3 || parts[0] != segmentProjects || parts[2] != famMetricDescriptors {
 		return false
 	}
 	project := parts[1]
@@ -27,7 +27,7 @@ func (s *Service) HandleMetricDescriptors(w http.ResponseWriter, r *http.Request
 		case http.MethodPost:
 			s.createMetricDescriptor(w, r, project)
 		case http.MethodGet:
-			s.listMetricDescriptors(w, r, project)
+			s.listMetricDescriptors(w, nil, project)
 		default:
 			writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		}
@@ -70,7 +70,7 @@ func (s *Service) createMetricDescriptor(w http.ResponseWriter, r *http.Request,
 		writeErr(w, http.StatusConflict, statusAlreadyExists, "metric descriptor already exists")
 		return
 	} else if !errors.Is(err, state.ErrNotFound) {
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "error reading metric descriptor")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "error reading metric descriptor")
 		return
 	}
 	body["name"] = metricDescriptorKey(project, typeName)
@@ -80,7 +80,7 @@ func (s *Service) createMetricDescriptor(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if err := s.store.Put(nsMetricDescriptors, key, data); err != nil {
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "error writing metric descriptor")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "error writing metric descriptor")
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
@@ -93,22 +93,22 @@ func (s *Service) getMetricDescriptor(w http.ResponseWriter, project, typeName s
 			writeErr(w, http.StatusNotFound, statusNotFound, "metric descriptor not found")
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "error reading metric descriptor")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "error reading metric descriptor")
 		return
 	}
 	var descriptor map[string]any
 	if err := json.Unmarshal(data, &descriptor); err != nil {
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "corrupt metric descriptor")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "corrupt metric descriptor")
 		return
 	}
 	writeJSON(w, http.StatusOK, descriptor)
 }
 
-func (s *Service) listMetricDescriptors(w http.ResponseWriter, r *http.Request, project string) {
+func (s *Service) listMetricDescriptors(w http.ResponseWriter, _ *http.Request, project string) {
 	prefix := fmt.Sprintf("projects/%s/metricDescriptors/", project)
 	all, err := s.store.List(nsMetricDescriptors, prefix)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "error listing metric descriptors")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "error listing metric descriptors")
 		return
 	}
 	out := make([]map[string]any, 0, len(all))
@@ -134,7 +134,7 @@ func (s *Service) deleteMetricDescriptor(w http.ResponseWriter, project, typeNam
 			writeErr(w, http.StatusNotFound, statusNotFound, "metric descriptor not found")
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", "error deleting metric descriptor")
+		writeErr(w, http.StatusInternalServerError, statusInternal, "error deleting metric descriptor")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
