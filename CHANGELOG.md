@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-01
+
+### Changed
+
+- **Firestore lint exclusion.** revive no longer flags findings that name the wire-RPC spelling `ListCollectionIds` under `internal/services/firestore/`. The generated Firestore pb interface fixes that spelling, so interface satisfaction and the naming rule conflict. The exclusion matches only findings that name the generated spelling, so other var-naming violations in the package stay reported. Closes #370.
+
 ## [0.39.0] - 2026-12-01
 
 ### Added
@@ -1349,7 +1355,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.1...HEAD
+[0.39.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.1
 [0.39.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.0
 [0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
 [0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
