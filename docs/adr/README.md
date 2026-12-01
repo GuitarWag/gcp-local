@@ -9,6 +9,7 @@
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | accepted | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
+| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
@@ -33,31 +34,32 @@ graph TD
   n2["Stop an idle opencode-pty daemon that leaks pipes"]
   n3["Count repeated time-limit stops as failed attempts"]
   n4["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n5["Close a stuck team after repeated nudges"]
-  n6["Blocked issues for second PRs, resident pass check"]
-  n7["Longer time limit for review and accept, build queue limit"]
-  n8["CVE dependency remediation for CI dependency scanning"]
-  n9["Remove the FizzBee verify stage"]
-  n10["Nudge the boss of an idle factory team"]
-  n11["Console UI initiative role"]
-  n12["Visible factory agents: herdr runner with resident janitor …"]
-  n13["Holdout acceptance scenarios between review and merge"]
-  n14["CI guardrails: mechanical checks over written rules"]
-  n15["Autonomous agent factory: label state machine, no human gate"]
-  n16["Gemini emulator: config-driven fixture engine, no inference"]
-  n17["Spanner emulator: SQLite per database, buffered read-write …"]
-  n18["Adopt adrlog CLI for architecture decision records"]
-  n10 --> n12
-  n11 --> n15
-  n12 --> n15
-  n13 --> n15
-  n14 --> n15
-  n15 --> n18
-  n17 --> n18
-  n3 --> n7
-  n4 -. supersedes .-> n14
-  n6 --> n15
-  n7 --> n15
-  n9 --> n15
-  style n14 stroke-dasharray: 4
+  n5["bigtable: cluster-less backup storage"]
+  n6["Close a stuck team after repeated nudges"]
+  n7["Blocked issues for second PRs, resident pass check"]
+  n8["Longer time limit for review and accept, build queue limit"]
+  n9["CVE dependency remediation for CI dependency scanning"]
+  n10["Remove the FizzBee verify stage"]
+  n11["Nudge the boss of an idle factory team"]
+  n12["Console UI initiative role"]
+  n13["Visible factory agents: herdr runner with resident janitor …"]
+  n14["Holdout acceptance scenarios between review and merge"]
+  n15["CI guardrails: mechanical checks over written rules"]
+  n16["Autonomous agent factory: label state machine, no human gate"]
+  n17["Gemini emulator: config-driven fixture engine, no inference"]
+  n18["Spanner emulator: SQLite per database, buffered read-write …"]
+  n19["Adopt adrlog CLI for architecture decision records"]
+  n10 --> n16
+  n11 --> n13
+  n12 --> n16
+  n13 --> n16
+  n14 --> n16
+  n15 --> n16
+  n16 --> n19
+  n18 --> n19
+  n3 --> n8
+  n4 -. supersedes .-> n15
+  n7 --> n16
+  n8 --> n16
+  style n15 stroke-dasharray: 4
 ```
