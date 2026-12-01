@@ -43,8 +43,8 @@ func New(store state.Store, cfg *config.Config) (*Service, error) {
 	return &Service{
 		store:   store,
 		project: cfg.Project,
-		// Shared REST client shape; per-call timeout is applied by the
-		// execution runner, not here (executions are issue #98).
+		// Shared REST client; the interpreter applies the per-call
+		// timeout, not here.
 		client: &http.Client{},
 	}, nil
 }
