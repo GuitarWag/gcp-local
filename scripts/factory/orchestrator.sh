@@ -124,15 +124,83 @@ issues_in() {
 
 # A blocked issue waits for the issue in its last blocked-by comment.
 unblock_issues() {
-  local issue dep
+  local issue dep state
   for issue in $(gh issue list -R "$REPO" --state open --label factory:blocked --json number -q '.[].number'); do
     dep=$(gh issue view "$issue" -R "$REPO" --json comments -q '
       [.comments[].body | capture("<!-- factory:blocked-by #(?<n>[0-9]+) -->").n][-1] // ""')
-    if [ -z "$dep" ] || [ "$(gh issue view "$dep" -R "$REPO" --json state -q .state)" = CLOSED ]; then
-      log "unblock #$issue${dep:+ (#$dep is closed)}"
+    state=
+    if [ -n "$dep" ]; then
+      state=$(gh issue view "$dep" -R "$REPO" --json state -q .state 2>/dev/null)
+    fi
+    if [ -z "$dep" ] || [ "$state" = CLOSED ] || [ "$state" = MERGED ]; then
+      log "unblock #$issue${dep:+ (#$dep is done)}"
       [ -n "$DRY" ] || gh issue edit "$issue" -R "$REPO" --remove-label factory:blocked >/dev/null
     fi
   done
+}
+
+# Regression check for the unblock decision. No real gh, no network: the stub reads
+# fixture env vars and records edit calls in STUB_REMOVED.
+selftest() {
+  local name dep state fail expect line r
+  selftest_tmp=$(mktemp -d)
+  trap 'rm -rf "$selftest_tmp"' EXIT
+  cat >"$selftest_tmp/gh" <<'STUB'
+#!/usr/bin/env bash
+# gh stub: fixture data comes from env vars, edits are recorded in STUB_REMOVED.
+if [ "$1" = issue ] && [ "$2" = list ]; then
+  printf '%s\n' "${STUB_BLOCKED:-}" | grep -v '^$' || true
+elif [ "$1" = issue ] && [ "$2" = view ]; then
+  if [[ " $* " == *"--json comments"* ]]; then
+    printf '%s' "${STUB_DEP:-}"
+  elif [[ " $* " == *"--json state"* ]]; then
+    if [ "${STUB_STATE_FAIL:-}" = 1 ]; then exit 1; fi
+    printf '%s' "${STUB_STATE:-}"
+  fi
+elif [ "$1" = issue ] && [ "$2" = edit ]; then
+  echo "$3" >>"$STUB_REMOVED"
+fi
+STUB
+  chmod +x "$selftest_tmp/gh"
+
+  export PATH="$selftest_tmp:$PATH"
+  export DRY=
+  export STUB_REMOVED="$selftest_tmp/removed"
+  : >"$STUB_REMOVED"
+
+  local -a scenarios=(
+    "open issue|10|OPEN|0|keep"
+    "closed issue|10|CLOSED|0|remove"
+    "open PR|10|OPEN|0|keep"
+    "merged PR|10|MERGED|0|remove"
+    "closed unmerged PR|10|CLOSED|0|remove"
+    "no blocked-by comment|||0|remove"
+    "unreadable dependency|10|CLOSED|1|keep"
+  )
+  for line in "${scenarios[@]}"; do
+    name="${line%%|*}"; r="${line#*|}"
+    dep="${r%%|*}"; r="${r#*|}"
+    state="${r%%|*}"; r="${r#*|}"
+    fail="${r%%|*}"
+    expect="${r#*|}"
+    : >"$STUB_REMOVED"
+    export STUB_BLOCKED=42 STUB_DEP="$dep" STUB_STATE="$state" STUB_STATE_FAIL="$fail"
+    unblock_issues
+    if [ "$expect" = remove ]; then
+      grep -qx 42 "$STUB_REMOVED" 2>/dev/null || { echo "selftest FAIL: $name (expected label removed)"; return 1; }
+    else
+      [ -s "$STUB_REMOVED" ] && { echo "selftest FAIL: $name (expected label kept)"; return 1; }
+    fi
+  done
+
+  # Read-only preview: no edit call when DRY is set.
+  : >"$STUB_REMOVED"
+  export DRY=1 STUB_BLOCKED=42 STUB_DEP=10 STUB_STATE=MERGED STUB_STATE_FAIL=0
+  unblock_issues
+  export DRY=
+  [ -s "$STUB_REMOVED" ] && { echo "selftest FAIL: dry-run made an edit"; return 1; }
+
+  echo "selftest ok"
 }
 
 count_label() {
@@ -302,6 +370,8 @@ tick() {
     [.[] | select([.labels[].name] | index("initiative") | not)] | length')
   if [ "${console_open:-$CONSOLE_WIP}" -lt "$CONSOLE_WIP" ]; then interval_role console "$CONSOLE_EVERY"; fi
 }
+
+if [ "${1:-}" = --selftest ]; then selftest; exit $?; fi
 
 while :; do
   if [ -e "$HOME_F/STOP" ]; then log "STOP file found; exit"; exit 0; fi
