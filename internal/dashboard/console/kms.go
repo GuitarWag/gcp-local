@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const apiVersions = "versions"
+
 const kmsPageJS = `
 window.__page = function () {
   var ringsEl = document.getElementById('rings');
@@ -136,7 +138,7 @@ func (s *Service) apiKMS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"cryptoKeys": keys})
-	case "versions":
+	case apiVersions:
 		key := r.URL.Query().Get("key")
 		if key == "" {
 			writeErr(w, http.StatusBadRequest, "key required")
@@ -147,7 +149,7 @@ func (s *Service) apiKMS(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"versions": rows})
+		writeJSON(w, http.StatusOK, map[string]any{apiVersions: rows})
 	case "encrypt":
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
