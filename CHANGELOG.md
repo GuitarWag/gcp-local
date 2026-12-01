@@ -8,6 +8,16 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-01
+
+### Added
+
+- **Tasklytics TypeScript scenario.** New TypeScript scenario test for the
+  fictional product "Tasklytics", a small SaaS backend. Its Cloud Run signup
+  handler reads a JWT signing secret from Secret Manager, writes the user to
+  Firestore and queues a welcome-email task in Cloud Tasks. The test runs in
+  the normal TypeScript vitest suite. Closes #403.
+
 ## [0.34.0] - 2026-12-01
 
 ### Added
@@ -1229,7 +1239,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0
 [0.34.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.34.0
 [0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
 [0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
