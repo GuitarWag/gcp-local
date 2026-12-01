@@ -862,6 +862,101 @@ func TestConsoleBigtableAPI(t *testing.T) {
 	})
 }
 
+// TestConsoleBigtableRestoreOrder verifies that a restored table keeps a
+// family order counter past its copied families: a family created after
+// the restore must be last in the console bootstrap, not collide with a
+// restored family's order.
+func TestConsoleBigtableRestoreOrder(t *testing.T) {
+	_, admin := bigtableClients(t)
+	base := "http://" + bigtableConsoleHost(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	conf := &bigtable.TableConf{
+		TableID: "restore-order",
+		ColumnFamilies: map[string]bigtable.Family{
+			"f1": {},
+			"f2": {},
+		},
+	}
+	if err := admin.CreateTableFromConf(ctx, conf); err != nil {
+		t.Fatalf("CreateTableFromConf: %v", err)
+	}
+	if err := admin.CreateBackup(ctx, "restore-order", "cluster-order", "bkp-order", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if err := admin.RestoreTable(ctx, "restored-order", "cluster-order", "bkp-order"); err != nil {
+		t.Fatalf("RestoreTable: %v", err)
+	}
+	if err := admin.CreateColumnFamily(ctx, "restored-order", "f3"); err != nil {
+		t.Fatalf("CreateColumnFamily(f3): %v", err)
+	}
+
+	resp, body := bigtableGet(t, base+"/console/bigtable")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	const bootOpen = `<script type="application/json" id="bigtable-bootstrap">`
+	const bootClose = `</script>`
+	start := strings.Index(string(body), bootOpen)
+	if start < 0 {
+		t.Fatalf("page body missing %q", bootOpen)
+	}
+	payload := string(body[start+len(bootOpen):])
+	end := strings.Index(payload, bootClose)
+	if end < 0 {
+		t.Fatalf("page body missing %q after %q", bootClose, bootOpen)
+	}
+	payload = payload[:end]
+	var boot struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			Families []struct {
+				ID    string `json:"id"`
+				Order uint64 `json:"order"`
+			} `json:"families"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(payload), &boot); err != nil {
+		t.Fatalf("decode bootstrap: %v (%s)", err, payload)
+	}
+	fullName := "projects/testproj/instances/testinst/tables/restored-order"
+	var families []struct {
+		ID    string
+		Order uint64
+	}
+	found := false
+	for _, tb := range boot.Tables {
+		if tb.Name != fullName {
+			continue
+		}
+		found = true
+		for _, f := range tb.Families {
+			families = append(families, struct {
+				ID    string
+				Order uint64
+			}{f.ID, f.Order})
+		}
+	}
+	if !found {
+		t.Fatalf("bootstrap missing restored table %q (%s)", fullName, payload)
+	}
+	if len(families) != 3 {
+		t.Fatalf("restored table families = %d, want 3 (%s)", len(families), payload)
+	}
+	seen := map[uint64]string{}
+	for _, f := range families {
+		if prev, ok := seen[f.Order]; ok {
+			t.Errorf("families %q and %q share order %d", prev, f.ID, f.Order)
+		}
+		seen[f.Order] = f.ID
+	}
+	if families[len(families)-1].ID != "f3" {
+		t.Errorf("last family = %q, want f3 (%v)", families[len(families)-1].ID, families)
+	}
+}
+
 // TestConsoleSpannerAPI seeds a database and tables through the real
 // Spanner admin and data SDKs, creates a session over raw gRPC, then
 // verifies the console page chrome and each /console/api/spanner endpoint.
