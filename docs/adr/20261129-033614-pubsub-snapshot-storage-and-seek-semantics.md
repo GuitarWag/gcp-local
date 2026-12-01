@@ -31,19 +31,23 @@ a durable history.
    subscription's sequence counter at CreateSnapshot time. The record lives
    in the `pubsub/snapshots` namespace of `state.Store`. expireTime is
    stored and echoed; the emulator does not enforce expiry.
-2. The per-subscription backlog and its sequence counter stay in memory.
-   Both are lost on restart. Snapshots reference offsets into that backlog,
-   so they are also lost on restart. The emulator does not persist or
-   restore any of them.
+2. The per-subscription backlog, its seek history and its sequence counter
+   stay in memory. All three are lost on restart. The snapshot record
+   itself lives in the `pubsub/snapshots` namespace of `state.Store` and
+   survives a restart like the topic and subscription records it
+   references, but the offset it stores points into the in-memory backlog.
 3. Each backlog entry carries the sequence-counter value assigned when the
    message entered the queue. CreateSnapshot stores that counter value; seek
    compares it against entries.
-4. Seek to a time drops every backlog entry older than that time, as if the
-   messages were acked. Seek to a snapshot drops every backlog entry whose
-   sequence value is at or below the snapshot offset, as if the messages
-   were acked. Seek never restores messages that the backlog already
-   expunged (acked or delivered past retention). Messages published after
-   the offset or the seek time stay visible.
+4. Seek to a time drops every backlog entry published at or before that
+   time, as if the messages were acked. Seek to a snapshot drops every
+   backlog entry whose sequence value is at or below the snapshot offset,
+   as if the messages were acked. A time seek replays the ack history:
+   every history entry published after the seek time rejoins the backlog
+   unacknowledged, with its original sequence value. History entries
+   published at or before the seek time stay in history. Entries a seek
+   dropped are gone; no seek restores them. Messages published after the
+   offset or the seek time stay visible.
 
 ## Alternatives considered
 
@@ -57,12 +61,15 @@ a durable history.
 
 ## Consequences
 
-- Snapshots and seeks are best-effort within one emulator process. A
-  restart clears topics' backlogs, subscriptions, and snapshots alike,
-  which matches the existing backlog behaviour.
-- Seek is destructive: messages at or below the seek point leave the
-  backlog permanently. Tests must republish if they need to observe a
-  message after a seek.
+- Backlogs, seek history and sequence counters are best-effort within one
+  emulator process: a restart clears them. Snapshot, topic and
+  subscription records survive a restart in state.Store. A snapshot that
+  outlives its backlog keeps its record, but its offset no longer points
+  at a live backlog.
+- Seek is destructive for entries it drops: messages at or below the seek
+  point, and entries an earlier seek dropped, leave the backlog
+  permanently. Acked messages return when a time seek rewinds past their
+  publish time (decision 4).
 - expireTime is stored and echoed but not enforced: snapshots stay
   listed and readable whatever expireTime says. The emulator does not
   emulate the 7-day default expiry of unused snapshots.
