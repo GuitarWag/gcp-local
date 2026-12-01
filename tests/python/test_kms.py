@@ -1,5 +1,7 @@
 import base64
 import hashlib
+
+import pytest
 import requests
 
 from cryptography.hazmat.primitives import hashes, serialization
