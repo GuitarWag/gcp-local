@@ -374,10 +374,6 @@ func (s *Service) dispatchHTTP(t taskResource) {
 	if t.HTTPRequest.Body != "" {
 		body, _ = base64.StdEncoding.DecodeString(t.HTTPRequest.Body)
 	}
-	// Task deletion happens after success or after exhausting retries; either
-	// way we delete on return so it doesn't linger.
-	defer func() { _ = s.store.Delete(nsTasks, t.Name) }()
-
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if s.ctx.Err() != nil {
 			return
