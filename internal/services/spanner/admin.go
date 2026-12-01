@@ -3,9 +3,10 @@ package spanner
 // admin.go: google.spanner.database.v1 DatabaseAdmin surface. Only what
 // client libraries need to provision databases is implemented:
 // CreateDatabase / UpdateDatabase / UpdateDatabaseDdl / DropDatabase /
-// GetDatabase / GetDatabaseDdl / ListDatabases / ListDatabaseRoles. The
-// LRO-returning calls respond with already-complete operations so clients
-// never need an Operations server to poll.
+// GetDatabase / GetDatabaseDdl / ListDatabases / ListDatabaseRoles /
+// ListDatabaseOperations / ListBackupOperations. The LRO-returning calls
+// respond with already-complete operations so clients never need an
+// Operations server to poll.
 
 import (
 	"context"
@@ -156,6 +157,14 @@ func (a *adminServer) ListDatabaseRoles(_ context.Context, req *adminpb.ListData
 	out := make([]*adminpb.DatabaseRole, 0, len(page))
 	out = append(out, page...)
 	return &adminpb.ListDatabaseRolesResponse{DatabaseRoles: out, NextPageToken: next}, nil
+}
+
+func (a *adminServer) ListDatabaseOperations(ctx context.Context, req *adminpb.ListDatabaseOperationsRequest) (*adminpb.ListDatabaseOperationsResponse, error) {
+	return a.svc.ListDatabaseOperations(req.GetParent(), req.GetFilter(), req.GetPageSize(), req.GetPageToken())
+}
+
+func (a *adminServer) ListBackupOperations(ctx context.Context, req *adminpb.ListBackupOperationsRequest) (*adminpb.ListBackupOperationsResponse, error) {
+	return a.svc.ListBackupOperations(req.GetParent(), req.GetFilter(), req.GetPageSize(), req.GetPageToken())
 }
 
 // isInstanceParent reports whether s is projects/<project>/instances/<instance>.
