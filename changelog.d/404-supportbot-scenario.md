@@ -6,4 +6,7 @@ Added minor
   reply after one injected 429 and a retry, streamGenerateContent returns
   chunked replies, and countTokens returns the fixture token count. One
   structured log entry is then written and read back through the official
-  logging SDK's REST client. Closes #404.
+  high-level logging client. The emulator now serves the logging v2 gRPC
+  surface (`WriteLogEntries`, `ListLogEntries`), so real
+  `cloud.google.com/go/logging` clients work for log write and read-back.
+  Closes #404.
