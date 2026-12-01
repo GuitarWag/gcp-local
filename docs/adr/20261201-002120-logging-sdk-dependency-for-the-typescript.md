@@ -19,11 +19,11 @@ tags: [logging]
 The TypeScript integration suite needs `@google-cloud/logging` to exercise
 the project-scope Logging surface through the real SDK. The Go suite needs
 no new dependency: `google.golang.org/api/logging/v2` is already available
-through `tests/go/go.mod`. The Python suite needs no new dependency either:
-it drives plain HTTP against the emulator and `tests/python/requirements.txt`
-carries no logging client (the old ADR's plan to add `google-cloud-logging`
-there is superseded by this record). The emulator serves plaintext REST
-only — no gRPC, no TLS.
+through `tests/go/go.mod`. The Python suite uses the REST discovery client
+(`google-api-python-client`) for the new project-scope tests;
+`tests/python/requirements.txt` carries no logging-specific client
+(`google-cloud-logging` stays superseded). The emulator serves plaintext
+REST only — no gRPC, no TLS.
 
 ## Decision
 
@@ -32,7 +32,9 @@ only — no gRPC, no TLS.
 2. The TypeScript client uses the REST fallback transport —
    `fallback: true`, `protocol: 'http'`, an explicit port and anonymous
    auth pointed at the emulator — not gRPC.
-3. No Python or Go dependency changes.
+3. `tests/python/requirements.txt` gains `google-api-python-client`
+   (test-only), used with `static_discovery=True` and
+   `AnonymousCredentials`; Go needs no change.
 
 ## Alternatives considered
 
@@ -45,8 +47,8 @@ only — no gRPC, no TLS.
 ## Consequences
 
 - The TypeScript suite gains one dependency.
-- Metric and exclusion coverage comes from the Go suite (the real TS SDK
-  has no metric or exclusion surface); the Python suite drives plain HTTP
-  and covers no logging client either.
+- Metric and exclusion coverage comes from the Go and Python suites (the
+  real TS SDK has no metric or exclusion surface).
+- The Python suite gains one test-only dependency.
 - Issue #160's planned `requirements.txt` change (`google-cloud-logging`
   for Python) is dropped as superseded.
