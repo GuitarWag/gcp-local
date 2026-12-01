@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
@@ -19,6 +20,21 @@ type Service struct {
 
 	mu     sync.Mutex
 	queues map[string][]storedMessage // subscription name -> messages
+
+	// history holds delivered-and-acked messages so seek-to-time can
+	// re-mark them unacknowledged when the target precedes their publish
+	// time. Snapshot seek ignores it (ADR 20261129-033614: in-memory).
+	history map[string][]storedMessage
+
+	// subSeq assigns each backlog entry a per-subscription sequence value
+	// when it enters the queue. CreateSnapshot captures the current value
+	// as the snapshot offset; seek compares it against entry Seq values.
+	// In memory only — lost on restart with the backlog (ADR 20261129-033614).
+	subSeq map[string]uint64
+
+	// snapSeq numbers generated snapshot names; a plain counter matches
+	// the snap-<n> form the tests can predict.
+	snapSeq atomic.Uint64
 
 	msgSeq uint64
 	ackSeq uint64
@@ -41,6 +57,8 @@ func New(store state.Store, cfg *config.Config) (*Service, error) {
 		store:      store,
 		project:    cfg.Project,
 		queues:     map[string][]storedMessage{},
+		history:    map[string][]storedMessage{},
+		subSeq:     map[string]uint64{},
 		pushClient: &http.Client{Timeout: 5 * time.Second},
 		ctx:        ctx,
 		cancel:     cancel,
@@ -89,15 +107,29 @@ func (s *Service) Register(_ *http.ServeMux) {
 	// V1 routes are dispatched centrally by the gateway via HandleV1.
 }
 
-// HandleV1 handles /v1/projects/{p}/(topics|subscriptions)/... segments.
+// HandleV1 handles /v1/projects/{p}/(topics|subscriptions|snapshots)/...
 // `parts` is the path split at "/", starting with "projects".
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 4 {
+	if len(parts) < 3 {
 		return false
 	}
-	kind := parts[2]
-	if kind != "topics" && kind != "subscriptions" {
+	switch parts[2] {
+	case fieldTopics, fieldSubscriptions, fieldSnapshots:
+	default:
 		return false
+	}
+	// Collection routes. Topics and subscriptions list on GET; snapshots
+	// take the collection route for every method and dispatch inside.
+	if len(parts) == 3 {
+		switch parts[2] {
+		case fieldTopics:
+			s.handleTopicsList(w, r, parts[1])
+		case fieldSubscriptions:
+			s.handleSubscriptionsList(w, r, parts[1])
+		case fieldSnapshots:
+			s.handleSnapshots(w, r, parts[1], "", "")
+		}
+		return true
 	}
 	s.dispatch(w, r)
 	return true
@@ -113,7 +145,7 @@ func (s *Service) writeErr(w http.ResponseWriter, code int, msg string) {
 	})
 }
 
-// dispatch routes /v1/projects/{project}/{topics|subscriptions}/{name}[:action]
+// dispatch routes /v1/projects/{project}/{topics|subscriptions|snapshots}/{name}[:action]
 func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
 	parts := strings.SplitN(path, "/", 4)
@@ -121,24 +153,23 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	// parts: ["projects", "{project}", "topics|subscriptions", "{name}[:action]"]
+	// parts: ["projects", "{project}", "topics|subscriptions|snapshots", "{name}[:action]"]
 	kind := parts[2]
-	resourceFull := fmt.Sprintf("%s/%s/%s/%s", parts[0], parts[1], parts[2], parts[3])
-
-	// strip :action suffix
-	resourceName := resourceFull
+	name := parts[3]
 	action := ""
 	if idx := strings.LastIndex(parts[3], ":"); idx >= 0 {
 		action = parts[3][idx+1:]
-		name := parts[3][:idx]
-		resourceName = fmt.Sprintf("%s/%s/%s/%s", parts[0], parts[1], parts[2], name)
+		name = parts[3][:idx]
 	}
+	resourceName := fmt.Sprintf("%s/%s/%s/%s", parts[0], parts[1], parts[2], name)
 
 	switch kind {
-	case "topics":
+	case fieldTopics:
 		s.handleTopic(w, r, resourceName, action)
-	case "subscriptions":
+	case fieldSubscriptions:
 		s.handleSubscription(w, r, resourceName, action)
+	case fieldSnapshots:
+		s.handleSnapshots(w, r, parts[1], name, action)
 	default:
 		s.writeErr(w, http.StatusNotFound, "unknown resource: "+kind)
 	}

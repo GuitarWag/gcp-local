@@ -3,8 +3,11 @@ package pubsub
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -13,6 +16,14 @@ type Received struct {
 	AckID   string
 	Message Message
 }
+
+// Sentinel errors shared by the pure-Go API and the REST/gRPC layers.
+var (
+	ErrInvalidMask      = errors.New("invalid field mask")
+	ErrSnapshotMissing  = errors.New("snapshot missing")
+	ErrAlreadyDetached  = errors.New("subscription already detached")
+	ErrInvalidSeekState = errors.New("seek requires exactly one of time or snapshot")
+)
 
 func (s *Service) CreateSubscription(name, topic string, ackDeadline int, pushURL string) error {
 	if _, err := s.store.Get(nsTopics, topic); err != nil {
@@ -58,6 +69,7 @@ func (s *Service) DeleteSubscription(name string) error {
 	s.stopPusher(name)
 	s.mu.Lock()
 	delete(s.queues, name)
+	delete(s.history, name)
 	s.mu.Unlock()
 	return nil
 }
@@ -126,6 +138,11 @@ func (s *Service) Acknowledge(subName string, ackIDs []string) error {
 	kept := q[:0]
 	for _, m := range q {
 		if _, ok := set[m.AckID]; ok && m.Inflight {
+			// Keep the message for seek-to-time replay; only the ack
+			// state changes. Pull never sees history entries.
+			m.Inflight = false
+			m.Deadline = time.Time{}
+			s.history[subName] = append(s.history[subName], m)
 			continue
 		}
 		kept = append(kept, m)
@@ -166,15 +183,109 @@ func (s *Service) ModifyAckDeadline(subName string, ackIDs []string, sec int) er
 }
 
 func (s *Service) ListSubscriptions(projectPrefix string) ([]string, error) {
+	subs, err := s.listSubscriptionResources(projectPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(subs))
+	for _, sub := range subs {
+		out = append(out, sub.Name)
+	}
+	return out, nil
+}
+
+// listSubscriptionResources decodes every subscription under projectPrefix.
+// The result is sorted by name so list output is stable across calls.
+func (s *Service) listSubscriptionResources(projectPrefix string) ([]subscriptionResource, error) {
 	all, err := s.store.List(nsSubscriptions, projectPrefix)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(all))
-	for k := range all {
-		out = append(out, k)
+	out := make([]subscriptionResource, 0, len(all))
+	for _, v := range all {
+		var sub subscriptionResource
+		if json.Unmarshal(v, &sub) != nil {
+			continue
+		}
+		out = append(out, sub)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// subscriptionJSON maps a stored subscription onto the REST list shape.
+func subscriptionJSON(sub subscriptionResource) map[string]any {
+	out := map[string]any{
+		fieldName:            sub.Name,
+		fieldTopic:           sub.Topic,
+		"ackDeadlineSeconds": sub.AckDeadlineSeconds,
+	}
+	if sub.PushConfig != nil {
+		out["pushConfig"] = sub.PushConfig
+	}
+	if len(sub.Labels) > 0 {
+		out[fieldLabels] = sub.Labels
+	}
+	if sub.MessageRetentionDuration != "" {
+		out["messageRetentionDuration"] = sub.MessageRetentionDuration
+	}
+	return out
+}
+
+type subscriptionsListResponse struct {
+	Subscriptions []map[string]any `json:"subscriptions"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+}
+
+// handleSubscriptionsList serves GET /v1/projects/{project}/subscriptions.
+// Tokens are integer offsets, matching the topics list handler.
+func (s *Service) handleSubscriptionsList(w http.ResponseWriter, r *http.Request, project string) {
+	if r.Method != http.MethodGet {
+		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	pageSize := 50
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 1000 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageSize: %q.", v))
+			return
+		}
+		if n > 0 {
+			pageSize = n
+		}
+	}
+	offset := 0
+	if v := r.URL.Query().Get("pageToken"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", v))
+			return
+		}
+		offset = n
+	}
+	prefix := fmt.Sprintf("projects/%s/subscriptions/", project)
+	subs, err := s.listSubscriptionResources(prefix)
+	if err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if offset > len(subs) {
+		s.writeErr(w, http.StatusBadRequest, fmt.Sprintf("Invalid pageToken: %q.", r.URL.Query().Get("pageToken")))
+		return
+	}
+	page := []map[string]any{}
+	next := ""
+	if offset < len(subs) {
+		end := min(offset+pageSize, len(subs))
+		for _, sub := range subs[offset:end] {
+			page = append(page, subscriptionJSON(sub))
+		}
+		if end < len(subs) {
+			next = strconv.Itoa(end)
+		}
+	}
+	s.writeJSON(w, http.StatusOK, subscriptionsListResponse{Subscriptions: page, NextPageToken: next})
 }
 
 func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, name, action string) {
@@ -225,6 +336,7 @@ func (s *Service) handleSubscription(w http.ResponseWriter, r *http.Request, nam
 		s.stopPusher(name)
 		s.mu.Lock()
 		delete(s.queues, name)
+		delete(s.history, name)
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	default:
