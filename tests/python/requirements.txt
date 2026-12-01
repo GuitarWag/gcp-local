@@ -11,3 +11,7 @@ mysql-connector-python>=8.0
 google-genai>=1.0
 google-cloud-secret-manager>=2.20
 google-cloud-iam>=2.20
+google-cloud-scheduler>=2.0
+google-cloud-tasks>=2.11
+google-cloud-bigquery>=3.0
+google-cloud-logging>=3.0
