@@ -137,5 +137,5 @@ func (s *Service) deleteMetricDescriptor(w http.ResponseWriter, project, typeNam
 		writeErr(w, http.StatusInternalServerError, statusInternal, "error deleting metric descriptor")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	w.WriteHeader(http.StatusNoContent)
 }

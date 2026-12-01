@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -139,6 +140,25 @@ func TestMonitoringMetricDescriptors(t *testing.T) {
 	_, err = client.Projects.MetricDescriptors.Create("projects/"+project, &monitoring.MetricDescriptor{Type: typeName}).Context(ctx).Do()
 	if !errorIsCode(err, http.StatusConflict) {
 		t.Fatalf("duplicate create: want 409, got %v", err)
+	}
+
+	secondType := "custom.googleapis.com/go/test-second-descriptor"
+	second, err := client.Projects.MetricDescriptors.Create("projects/"+project, &monitoring.MetricDescriptor{
+		Type:        secondType,
+		MetricKind:  "GAUGE",
+		ValueType:   "DOUBLE",
+		DisplayName: "Go metric descriptor raw delete",
+	}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create second metric descriptor: %v", err)
+	}
+	resp, _ := doJSON(t, http.MethodDelete, "http://"+em.Host+"/v3/projects/"+project+"/metricDescriptors/"+url.PathEscape(secondType), nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("raw delete status: %d, want 204", resp.StatusCode)
+	}
+	_, err = client.Projects.MetricDescriptors.Get(second.Name).Context(ctx).Do()
+	if !errorIsCode(err, http.StatusNotFound) {
+		t.Errorf("get after raw delete: want 404, got %v", err)
 	}
 
 	_, err = client.Projects.MetricDescriptors.Delete(created.Name).Context(ctx).Do()
