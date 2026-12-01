@@ -8,6 +8,74 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-01
+
+### Added
+
+- **KMS MAC sign and verify.** The kms service serves macSign and macVerify
+  on crypto key versions, with HMAC_SHA256, HMAC_SHA384, HMAC_SHA512,
+  HMAC_SHA224 and HMAC_SHA1 versions that hold a generated HMAC secret.
+  HMAC_SHA224 tags use the SHA-224 hash and are 28 bytes, matching the real
+  API. Closes #428.
+
+- **Monitoring page Last Value column.** The console monitoring page (/console/monitoring) now shows a "Last Value" column with the most recent point's value for each time series. Closes #448.
+
+### Changed
+
+- Refresh README test counts: 252 Go, 105 Python, 89 TypeScript, 446 total. Closes #494.
+- Accept the `bigtable: cluster-less backup storage` ADR: its implementation (table admin with backups and restore) merged in #390.
+
+## [0.36.0] - 2026-12-01
+
+### Added
+
+- **Bigtable table admin surface.** ModifyColumnFamilies creates, updates and deletes column families. UpdateTable sets deletion protection, change stream config and row key schema through the update mask. GenerateConsistencyToken and CheckConsistency support replication consistency checks. The backup surface — CreateBackup, GetBackup, ListBackups, UpdateBackup, DeleteBackup, CopyBackup and RestoreTable — creates and restores backups with backup metadata. GetIamPolicy, SetIamPolicy and TestIamPermissions round-trip policies on tables and backups; deleting a table or backup deletes its policy. Closes #302.
+
+- **CI recipe job.** A new ci-recipe workflow runs the README CI recipe
+  on ubuntu and macOS against the commit under test: it installs gcp-local
+  from the checkout, starts the emulator with the recipe's commands, and
+  runs the tests/ci-recipe scenario tests with the recipe's env vars.
+  Closes #405.
+
+- **Workflow expression engine.** The expression dialect for workflow
+  steps now evaluates to real runtime values: `${...}` interpolation
+  inside strings with typed exact-interpolation (a string that is
+  exactly `${...}` keeps the value's type, while surrounding text
+  makes it a string template), arithmetic (`+ - * / %`) and comparison
+  operators (`== != < <= > >=`), boolean logic (`and`/`or`/`not` and
+  `&&`/`||`/`!`), typed literals (numbers, quoted strings,
+  `true`/`false`/`null`, lists, maps), access on variables and nested
+  dicts and lists (`var`, `dict.key`, `dict["key"]`, `list[i]`),
+  `range(a, b)`, and `main` resolved from the environment (the parsed
+  argument; binding to it lands with the executions interpreter).
+
+### Changed
+
+- Refresh README test counts: 233 Go, 76 Python, 64 TypeScript, 373 total. Closes #488.
+
+## [0.35.0] - 2026-12-01
+
+### Added
+
+- **Tasklytics TypeScript scenario.** New TypeScript scenario test for the
+  fictional product "Tasklytics", a small SaaS backend. Its Cloud Run signup
+  handler reads a JWT signing secret from Secret Manager, writes the user to
+  Firestore and queues a welcome-email task in Cloud Tasks. The test runs in
+  the normal TypeScript vitest suite. Closes #403.
+
+## [0.34.0] - 2026-12-01
+
+### Added
+
+- **CI recipe module.** A new standalone Go module tests/ci-recipe with one
+  scenario test per service env var in the README CI recipe (Storage, Pub/Sub,
+  Firestore), driving the Bluepeak Robotics order dispatch app with the real
+  SDK clients and no mocks.
+
+### Changed
+
+- Refresh README test counts: 233 Go, 76 Python, 63 TypeScript, 372 total. Closes #464.
+
 ## [0.33.2] - 2026-12-01
 
 ### Fixed
@@ -1216,7 +1284,11 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
+[0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
+[0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0
+[0.34.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.34.0
 [0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
 [0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
 [0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
