@@ -4,11 +4,13 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | accepted | 2026-11-30 |  |
 | [Delete test binaries after the run and sweep old ones](20261130-124116-delete-test-binaries-after-the-run.md) | accepted | 2026-11-30 |  |
 | [Stop an idle opencode-pty daemon that leaks pipes](20261130-113651-stop-an-idle-opencode-pty-daemon.md) | accepted | 2026-11-30 |  |
 | [Count repeated time-limit stops as failed attempts](20261130-095756-count-repeated-time-limit-stops-as.md) | accepted | 2026-11-30 |  |
 | [Max diff cap counts non-test lines (tests excluded like lockfiles)](20261130-051528-max-diff-cap-counts-non-test.md) | accepted | 2026-11-30 |  |
+| [bigtable: cluster-less backup storage](20261130-032100-bigtable-cluster-less-backup-storage.md) | proposed | 2026-11-30 |  |
 | [Close a stuck team after repeated nudges](20261129-113345-close-a-stuck-team-after-repeated.md) | accepted | 2026-11-29 |  |
 | [Blocked issues for second PRs, resident pass check](20261128-215301-blocked-issues-for-second-prs-resident.md) | accepted | 2026-11-28 | process, factory |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
@@ -28,36 +30,39 @@
 
 ```mermaid
 graph TD
-  n0["Close a resident that works on one pass too long"]
-  n1["Delete test binaries after the run and sweep old ones"]
-  n2["Stop an idle opencode-pty daemon that leaks pipes"]
-  n3["Count repeated time-limit stops as failed attempts"]
-  n4["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n5["Close a stuck team after repeated nudges"]
-  n6["Blocked issues for second PRs, resident pass check"]
-  n7["Longer time limit for review and accept, build queue limit"]
-  n8["CVE dependency remediation for CI dependency scanning"]
-  n9["Remove the FizzBee verify stage"]
-  n10["Nudge the boss of an idle factory team"]
-  n11["Console UI initiative role"]
-  n12["Visible factory agents: herdr runner with resident janitor …"]
-  n13["Holdout acceptance scenarios between review and merge"]
-  n14["CI guardrails: mechanical checks over written rules"]
-  n15["Autonomous agent factory: label state machine, no human gate"]
-  n16["Gemini emulator: config-driven fixture engine, no inference"]
-  n17["Spanner emulator: SQLite per database, buffered read-write …"]
-  n18["Adopt adrlog CLI for architecture decision records"]
-  n10 --> n12
-  n11 --> n15
-  n12 --> n15
-  n13 --> n15
-  n14 --> n15
-  n15 --> n18
-  n17 --> n18
-  n3 --> n7
-  n4 -. supersedes .-> n14
-  n6 --> n15
-  n7 --> n15
-  n9 --> n15
-  style n14 stroke-dasharray: 4
+  n0["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n1["Close a resident that works on one pass too long"]
+  n2["Delete test binaries after the run and sweep old ones"]
+  n3["Stop an idle opencode-pty daemon that leaks pipes"]
+  n4["Count repeated time-limit stops as failed attempts"]
+  n5["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n6["bigtable: cluster-less backup storage"]
+  n7["Close a stuck team after repeated nudges"]
+  n8["Blocked issues for second PRs, resident pass check"]
+  n9["Longer time limit for review and accept, build queue limit"]
+  n10["CVE dependency remediation for CI dependency scanning"]
+  n11["Remove the FizzBee verify stage"]
+  n12["Nudge the boss of an idle factory team"]
+  n13["Console UI initiative role"]
+  n14["Visible factory agents: herdr runner with resident janitor …"]
+  n15["Holdout acceptance scenarios between review and merge"]
+  n16["CI guardrails: mechanical checks over written rules"]
+  n17["Autonomous agent factory: label state machine, no human gate"]
+  n18["Gemini emulator: config-driven fixture engine, no inference"]
+  n19["Spanner emulator: SQLite per database, buffered read-write …"]
+  n20["Adopt adrlog CLI for architecture decision records"]
+  n0 --> n16
+  n11 --> n17
+  n12 --> n14
+  n13 --> n17
+  n14 --> n17
+  n15 --> n17
+  n16 --> n17
+  n17 --> n20
+  n19 --> n20
+  n4 --> n9
+  n5 -. supersedes .-> n16
+  n8 --> n17
+  n9 --> n17
+  style n16 stroke-dasharray: 4
 ```
