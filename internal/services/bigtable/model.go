@@ -6,6 +6,7 @@
 package bigtable
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"sort"
@@ -399,12 +400,16 @@ func rmwValue(rule *btpb.ReadModifyWriteRule, latest *cell) ([]byte, error) {
 			if len(latest.Value) != 8 {
 				return nil, errInvalidArgument("increment on non-64-bit value")
 			}
-			val = int64(binary.BigEndian.Uint64(latest.Value))
+			if err := binary.Read(bytes.NewReader(latest.Value), binary.BigEndian, &val); err != nil {
+				return nil, errInvalidArgument("increment on non-64-bit value")
+			}
 		}
 		val += v.IncrementAmount
-		out := make([]byte, 8)
-		binary.BigEndian.PutUint64(out, uint64(val))
-		return out, nil
+		buf := new(bytes.Buffer)
+		if err := binary.Write(buf, binary.BigEndian, val); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
 	default:
 		return nil, errInvalidArgument("rule is empty")
 	}
