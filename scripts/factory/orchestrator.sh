@@ -346,6 +346,13 @@ tick() {
   close_finished_teams
   unblock_issues
 
+  # The owner wants the machine; let running jobs finish.
+  if [ -e "$HOME_F/PAUSE" ]; then
+    log "PAUSE file found; start nothing new"
+    "$ROOT/scripts/factory/release.sh" merge
+    return
+  fi
+
   local role issue wip max_jobs=$MAX_JOBS max_teams=$MAX_TEAMS free
   free=$(free_mem_pct)
   if [ -n "$free" ] && [ "$free" -lt "$MIN_FREE_MEM" ]; then

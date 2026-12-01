@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | proposed | 2026-12-01 | factory |
 | [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | proposed | 2026-12-01 | factory |
 | [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | proposed | 2026-12-01 | factory |
 | [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
@@ -33,42 +34,43 @@
 
 ```mermaid
 graph TD
-  n0["Start no new jobs when free memory is low"]
-  n1["Refresh the README test counts in the release cut"]
-  n2["Ratchet exceptions file for review-adjudicated guardrail gr…"]
-  n3["Logging gRPC surface reuses the SDK loggingpb package"]
-  n4["Close a resident that works on one pass too long"]
-  n5["Delete test binaries after the run and sweep old ones"]
-  n6["Stop an idle opencode-pty daemon that leaks pipes"]
-  n7["Count repeated time-limit stops as failed attempts"]
-  n8["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n9["bigtable: cluster-less backup storage"]
-  n10["Close a stuck team after repeated nudges"]
-  n11["Blocked issues for second PRs, resident pass check"]
-  n12["Longer time limit for review and accept, build queue limit"]
-  n13["CVE dependency remediation for CI dependency scanning"]
-  n14["Remove the FizzBee verify stage"]
-  n15["Nudge the boss of an idle factory team"]
-  n16["Console UI initiative role"]
-  n17["Visible factory agents: herdr runner with resident janitor …"]
-  n18["Holdout acceptance scenarios between review and merge"]
-  n19["CI guardrails: mechanical checks over written rules"]
-  n20["Autonomous agent factory: label state machine, no human gate"]
-  n21["Gemini emulator: config-driven fixture engine, no inference"]
-  n22["Spanner emulator: SQLite per database, buffered read-write …"]
-  n23["Adopt adrlog CLI for architecture decision records"]
-  n11 --> n20
-  n12 --> n20
-  n14 --> n20
-  n15 --> n17
-  n16 --> n20
-  n17 --> n20
-  n18 --> n20
-  n19 --> n20
-  n2 --> n19
-  n20 --> n23
-  n22 --> n23
-  n7 --> n12
-  n8 -. supersedes .-> n19
-  style n19 stroke-dasharray: 4
+  n0["Pause the factory with a PAUSE file"]
+  n1["Start no new jobs when free memory is low"]
+  n2["Refresh the README test counts in the release cut"]
+  n3["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n4["Logging gRPC surface reuses the SDK loggingpb package"]
+  n5["Close a resident that works on one pass too long"]
+  n6["Delete test binaries after the run and sweep old ones"]
+  n7["Stop an idle opencode-pty daemon that leaks pipes"]
+  n8["Count repeated time-limit stops as failed attempts"]
+  n9["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n10["bigtable: cluster-less backup storage"]
+  n11["Close a stuck team after repeated nudges"]
+  n12["Blocked issues for second PRs, resident pass check"]
+  n13["Longer time limit for review and accept, build queue limit"]
+  n14["CVE dependency remediation for CI dependency scanning"]
+  n15["Remove the FizzBee verify stage"]
+  n16["Nudge the boss of an idle factory team"]
+  n17["Console UI initiative role"]
+  n18["Visible factory agents: herdr runner with resident janitor …"]
+  n19["Holdout acceptance scenarios between review and merge"]
+  n20["CI guardrails: mechanical checks over written rules"]
+  n21["Autonomous agent factory: label state machine, no human gate"]
+  n22["Gemini emulator: config-driven fixture engine, no inference"]
+  n23["Spanner emulator: SQLite per database, buffered read-write …"]
+  n24["Adopt adrlog CLI for architecture decision records"]
+  n12 --> n21
+  n13 --> n21
+  n15 --> n21
+  n16 --> n18
+  n17 --> n21
+  n18 --> n21
+  n19 --> n21
+  n20 --> n21
+  n21 --> n24
+  n23 --> n24
+  n3 --> n20
+  n8 --> n13
+  n9 -. supersedes .-> n20
+  style n20 stroke-dasharray: 4
 ```
