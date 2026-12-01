@@ -8,6 +8,23 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-01
+
+### Added
+
+- **KMS MAC sign and verify.** The kms service serves macSign and macVerify
+  on crypto key versions, with HMAC_SHA256, HMAC_SHA384, HMAC_SHA512,
+  HMAC_SHA224 and HMAC_SHA1 versions that hold a generated HMAC secret.
+  HMAC_SHA224 tags use the SHA-224 hash and are 28 bytes, matching the real
+  API. Closes #428.
+
+- **Monitoring page Last Value column.** The console monitoring page (/console/monitoring) now shows a "Last Value" column with the most recent point's value for each time series. Closes #448.
+
+### Changed
+
+- Refresh README test counts: 252 Go, 105 Python, 89 TypeScript, 446 total. Closes #494.
+- Accept the `bigtable: cluster-less backup storage` ADR: its implementation (table admin with backups and restore) merged in #390.
+
 ## [0.36.0] - 2026-12-01
 
 ### Added
@@ -1267,7 +1284,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
 [0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
 [0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0
 [0.34.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.34.0
