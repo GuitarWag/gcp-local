@@ -8,6 +8,16 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-01
+
+### Fixed
+
+- **Test harness readiness window.** The Go test harness now waits up to
+  30s for the emulator to report ready, up from 10s. `TestDashboardStateAPI`
+  flaked once under `-race -shuffle=on` load because the emulator missed
+  the old window; it passed standalone and on rerun. The poll interval
+  stays at 50ms, so the normal path is unchanged.
+
 ## [0.33.1] - 2026-12-01
 
 ### Changed
@@ -1206,7 +1216,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.2...HEAD
+[0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
 [0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
 [0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
 [0.32.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.32.0
