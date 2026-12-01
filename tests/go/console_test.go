@@ -182,6 +182,27 @@ func TestConsoleStorageAPI(t *testing.T) {
 		t.Fatalf("xml put status = %d", r.StatusCode)
 	}
 
+	// Page: renders the console chrome and references the three API endpoints.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	for _, endpoint := range []string{"/console/api/storage/buckets", "/console/api/storage/objects", "/console/api/storage/preview"} {
+		if !strings.Contains(html, endpoint) {
+			t.Errorf("page body missing %q", endpoint)
+		}
+	}
+
+	// Buckets: every row carries name, class, location and created; created parses as a time.
 	r2, err := http.Get(em.URL("/console/api/storage/buckets"))
 	if err != nil {
 		t.Fatalf("buckets: %v", err)
@@ -194,7 +215,21 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(bResp.Buckets) == 0 {
 		t.Fatalf("no buckets returned")
 	}
+	for _, b := range bResp.Buckets {
+		name, _ := b["name"].(string)
+		for _, field := range []string{"name", "class", "location", "created"} {
+			if v, _ := b[field].(string); v == "" {
+				t.Errorf("bucket %q missing non-empty %q", name, field)
+			}
+		}
+		if created, _ := b["created"].(string); created != "" {
+			if _, err := time.Parse(time.RFC3339, created); err != nil {
+				t.Errorf("bucket %q created %q not a time: %v", name, created, err)
+			}
+		}
+	}
 
+	// Objects: every row carries name, size, contentType, updated and md5; updated parses as RFC3339.
 	r3, err := http.Get(em.URL("/console/api/storage/objects?bucket=ui-bucket"))
 	if err != nil {
 		t.Fatalf("objects: %v", err)
@@ -207,19 +242,55 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(oResp.Objects) == 0 {
 		t.Fatalf("no objects returned")
 	}
+	for _, o := range oResp.Objects {
+		name, _ := o["name"].(string)
+		for _, field := range []string{"name", "size", "contentType", "updated", "md5"} {
+			if v, _ := o[field].(string); v == "" {
+				t.Errorf("object %q missing non-empty %q", name, field)
+			}
+		}
+		if updated, _ := o["updated"].(string); updated != "" {
+			if _, err := time.Parse(time.RFC3339, updated); err != nil {
+				t.Errorf("object %q updated %q not RFC3339: %v", name, updated, err)
+			}
+		}
+	}
 
+	// Preview: the record carries body, isText, contentType, size, updated and md5.
 	r4, err := http.Get(em.URL("/console/api/storage/preview?bucket=ui-bucket&object=hello.txt"))
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	defer r4.Body.Close()
 	var pResp struct {
-		Body   string `json:"body"`
-		IsText bool   `json:"isText"`
+		Body        string `json:"body"`
+		IsText      bool   `json:"isText"`
+		ContentType string `json:"contentType"`
+		Size        string `json:"size"`
+		Updated     string `json:"updated"`
+		MD5         string `json:"md5"`
 	}
 	_ = json.NewDecoder(r4.Body).Decode(&pResp)
 	if !pResp.IsText || pResp.Body != "hello console" {
 		t.Errorf("preview = %+v", pResp)
+	}
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{"contentType", pResp.ContentType},
+		{"size", pResp.Size},
+		{"updated", pResp.Updated},
+		{"md5", pResp.MD5},
+	} {
+		if field.value == "" {
+			t.Errorf("preview missing non-empty %s", field.name)
+		}
+	}
+	if pResp.Updated != "" {
+		if _, err := time.Parse(time.RFC3339, pResp.Updated); err != nil {
+			t.Errorf("preview updated %q not RFC3339: %v", pResp.Updated, err)
+		}
 	}
 }
 
