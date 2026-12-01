@@ -13,14 +13,26 @@ import (
 	"time"
 )
 
-// httpCallTimeout bounds one HTTP call. Shared across executions; each call
-// applies it with a fresh context.
+// httpCallTimeout bounds one HTTP call; each call applies it with a fresh context.
 const httpCallTimeout = 10 * time.Second
 
-// evalField evaluates a YAML scalar as a value: strings go through ${...}
-// interpolation (an exact span keeps the value's type; an embedded span
-// interpolates to a string; a plain string passes through untouched), and
-// non-strings pass through as literals.
+// Construct and connector identifiers shared by the interpreter and the construct evaluation.
+const (
+	keyAssign = "assign"
+	keySwitch = "switch"
+	keyFor    = "for"
+	keyCall   = "call"
+	keyReturn = "return"
+	keySteps  = "steps"
+	keyArgs   = "args"
+	keyResult = "result"
+	keyMethod = "method"
+
+	connectorGet  = "http.get"
+	connectorPost = "http.post"
+	connectorCall = "http.call"
+)
+
 func evalField(v any, env *env) (any, error) {
 	s, ok := v.(string)
 	if !ok {
@@ -34,10 +46,6 @@ func evalField(v any, env *env) (any, error) {
 	}
 	return s, nil
 }
-
-// evalExpr evaluates a YAML scalar as an expression. Strings go through
-// ${...} interpolation as in evalField; a bare string is evaluated as an
-// expression by the engine.
 func evalExpr(v any, env *env) (any, error) {
 	s, ok := v.(string)
 	if !ok {
@@ -51,9 +59,6 @@ func evalExpr(v any, env *env) (any, error) {
 	}
 	return evaluateExpr(s, env)
 }
-
-// evalAssign assigns each single-key entry. Later assignments overwrite
-// earlier ones, matching the real Workflows sequential semantics.
 func (st *runState) evalAssign(payload any) error {
 	entries, ok := payload.([]any)
 	if !ok {
@@ -77,57 +82,64 @@ func (st *runState) evalAssign(payload any) error {
 	}
 	return nil
 }
-
+func switchEntry(raw any) (map[string]any, error) {
+	entry, ok := raw.(map[string]any)
+	if !ok {
+		return nil, executionError("switch: expected a condition entry")
+	}
+	for k := range entry {
+		if k != "condition" && k != keySteps && k != keyReturn {
+			return nil, executionError(fmt.Sprintf("switch: unsupported key: %s", k))
+		}
+	}
+	if _, ok := entry["condition"]; !ok {
+		return nil, executionError("switch: entry is missing a condition")
+	}
+	return entry, nil
+}
+func (st *runState) runSwitchBody(m map[string]any) error {
+	retRaw, hasReturn := m[keyReturn]
+	stepsRaw, hasSteps := m[keySteps]
+	if hasReturn && hasSteps {
+		return executionError("switch: an entry cannot have both steps and return")
+	}
+	if hasReturn {
+		ret, err := evalExpr(retRaw, st.env)
+		if err != nil {
+			return executionError(fmt.Sprintf("switch: return: %s", err))
+		}
+		return &returnSignal{ret}
+	}
+	if hasSteps {
+		list, ok := stepsRaw.([]any)
+		if !ok {
+			return executionError("switch: steps must be a list")
+		}
+		return st.runSteps(list)
+	}
+	return executionError("switch: an entry must have steps or return")
+}
 func (st *runState) evalSwitch(payload any) error {
 	entries, ok := payload.([]any)
 	if !ok {
 		return executionError("switch: expected a list of condition entries")
 	}
-	for _, entry := range entries {
-		m, ok := entry.(map[string]any)
-		if !ok {
-			return executionError("switch: expected a condition entry")
+	for _, raw := range entries {
+		m, err := switchEntry(raw)
+		if err != nil {
+			return err
 		}
-		for k := range m {
-			if k != "condition" && k != "steps" && k != "return" {
-				return executionError(fmt.Sprintf("switch: unsupported key: %s", k))
-			}
-		}
-		condRaw, ok := m["condition"]
-		if !ok {
-			return executionError("switch: entry is missing a condition")
-		}
-		cond, err := evalExpr(condRaw, st.env)
+		cond, err := evalExpr(m["condition"], st.env)
 		if err != nil {
 			return executionError(fmt.Sprintf("switch: condition: %s", err))
 		}
 		if !truthy(cond) {
 			continue
 		}
-		retRaw, hasReturn := m["return"]
-		stepsRaw, hasSteps := m["steps"]
-		if hasReturn && hasSteps {
-			return executionError("switch: an entry cannot have both steps and return")
-		}
-		if hasReturn {
-			ret, err := evalExpr(retRaw, st.env)
-			if err != nil {
-				return executionError(fmt.Sprintf("switch: return: %s", err))
-			}
-			return &returnSignal{ret}
-		}
-		if hasSteps {
-			list, ok := stepsRaw.([]any)
-			if !ok {
-				return executionError("switch: steps must be a list")
-			}
-			return st.runSteps(list)
-		}
-		return executionError("switch: an entry must have steps or return")
+		return st.runSwitchBody(m)
 	}
 	return nil
 }
-
 func (st *runState) evalFor(payload any) error {
 	m, ok := payload.(map[string]any)
 	if !ok {
@@ -135,7 +147,7 @@ func (st *runState) evalFor(payload any) error {
 	}
 	for k := range m {
 		switch k {
-		case "value", "in", "steps":
+		case "value", "in", keySteps:
 		case "at", "while":
 			return executionError(fmt.Sprintf("unsupported construct: for %s", k))
 		default:
@@ -162,7 +174,7 @@ func (st *runState) evalFor(payload any) error {
 	if !ok {
 		return executionError(fmt.Sprintf("for: in: expected a list, got %s", typeName(in)))
 	}
-	stepsRaw, ok := m["steps"]
+	stepsRaw, ok := m[keySteps]
 	if !ok {
 		return executionError("for: missing steps")
 	}
@@ -178,7 +190,6 @@ func (st *runState) evalFor(payload any) error {
 	}
 	return nil
 }
-
 func (st *runState) evalReturn(payload any) error {
 	v, err := evalExpr(payload, st.env)
 	if err != nil {
@@ -187,43 +198,99 @@ func (st *runState) evalReturn(payload any) error {
 	return &returnSignal{v}
 }
 
-func (st *runState) evalCall(m map[string]any) error {
-	connectorRaw, ok := m["call"]
+// callSpec is the evaluated shape of a call step's args, ready to send.
+type callSpec struct {
+	method      string
+	url         string
+	headers     http.Header
+	body        *bytes.Reader
+	contentType string
+	resultName  string
+}
+
+func parseCallShape(m map[string]any) (connector string, args map[string]any, resultName string, err error) {
+	connectorRaw, ok := m[keyCall]
 	if !ok {
-		return executionError("call: expected a call connector")
+		return "", nil, "", executionError("call: expected a call connector")
 	}
-	connector, ok := connectorRaw.(string)
+	connector, ok = connectorRaw.(string)
 	if !ok {
-		return executionError("call: connector must be a string")
+		return "", nil, "", executionError("call: connector must be a string")
 	}
-	if connector != "http.get" && connector != "http.post" && connector != "http.call" {
-		return executionError(fmt.Sprintf("unsupported construct: call %s", connector))
+	if connector != connectorGet && connector != connectorPost && connector != connectorCall {
+		return "", nil, "", executionError(fmt.Sprintf("unsupported construct: call %s", connector))
 	}
-	rawArgs, hasArgs := m["args"]
-	args := map[string]any{}
+	rawArgs, hasArgs := m[keyArgs]
+	args = map[string]any{}
 	if hasArgs {
 		args, ok = rawArgs.(map[string]any)
 		if !ok {
-			return executionError("call: args must be a map")
+			return "", nil, "", executionError("call: args must be a map")
 		}
 	}
 	for k := range args {
-		if k != "url" && k != "method" && k != "headers" && k != "query" && k != "body" {
-			return executionError(fmt.Sprintf("call: unsupported args key: %s", k))
+		if k != "url" && k != keyMethod && k != "headers" && k != "query" && k != "body" {
+			return "", nil, "", executionError(fmt.Sprintf("call: unsupported args key: %s", k))
 		}
 	}
-	if connector != "http.call" {
-		if _, ok := args["method"]; ok {
-			return executionError(fmt.Sprintf("call: %s: method is only supported by http.call", connector))
+	if connector != connectorCall {
+		if _, ok := args[keyMethod]; ok {
+			return "", nil, "", executionError(fmt.Sprintf("call: %s: method is only supported by http.call", connector))
 		}
 	}
-	resultName := ""
-	if raw, ok := m["result"]; ok {
+	if raw, ok := m[keyResult]; ok {
 		rn, ok := raw.(string)
 		if !ok || rn == "" {
-			return executionError("call: result must be a string")
+			return "", nil, "", executionError("call: result must be a string")
 		}
 		resultName = rn
+	}
+	return connector, args, resultName, nil
+}
+func callMethod(connector string, args map[string]any, env *env) (string, error) {
+	switch connector {
+	case connectorPost:
+		return "POST", nil
+	case connectorCall:
+		raw, ok := args[keyMethod]
+		if !ok {
+			return "GET", nil
+		}
+		mv, err := evalField(raw, env)
+		if err != nil {
+			return "", executionError(fmt.Sprintf("call: %s: method: %s", connector, err))
+		}
+		ms, ok := mv.(string)
+		if !ok || ms == "" {
+			return "", executionError(fmt.Sprintf("call: %s: method must be a string", connector))
+		}
+		return strings.ToUpper(ms), nil
+	}
+	return "GET", nil
+}
+func buildCallSpec(connector string, method string, urlStr string, args map[string]any, env *env) (*callSpec, error) {
+	headers, err := buildHeaders(args["headers"], env, connector)
+	if err != nil {
+		return nil, err
+	}
+	query, err := buildQuery(args["query"], env, connector)
+	if err != nil {
+		return nil, err
+	}
+	fullURL, err := buildURL(urlStr, query)
+	if err != nil {
+		return nil, executionError(fmt.Sprintf("call: %s: %s", connector, err))
+	}
+	bodyReader, contentType, err := buildBody(args["body"], env, connector)
+	if err != nil {
+		return nil, err
+	}
+	return &callSpec{method: method, url: fullURL.String(), headers: headers, body: bodyReader, contentType: contentType}, nil
+}
+func (st *runState) evalCall(m map[string]any) error {
+	connector, args, resultName, err := parseCallShape(m)
+	if err != nil {
+		return err
 	}
 	urlRaw, ok := args["url"]
 	if !ok || urlRaw == nil {
@@ -237,68 +304,47 @@ func (st *runState) evalCall(m map[string]any) error {
 	if !ok {
 		return executionError(fmt.Sprintf("call: %s: url must be a string", connector))
 	}
-	method := "GET"
-	if connector == "http.post" {
-		method = "POST"
-	} else if connector == "http.call" {
-		if raw, ok := args["method"]; ok {
-			mv, err := evalField(raw, st.env)
-			if err != nil {
-				return executionError(fmt.Sprintf("call: %s: method: %s", connector, err))
-			}
-			ms, ok := mv.(string)
-			if !ok || ms == "" {
-				return executionError(fmt.Sprintf("call: %s: method must be a string", connector))
-			}
-			method = strings.ToUpper(ms)
-		}
-	}
-	headers, err := buildHeaders(args["headers"], st.env, connector)
+	method, err := callMethod(connector, args, st.env)
 	if err != nil {
 		return err
 	}
-	query, err := buildQuery(args["query"], st.env, connector)
+	spec, err := buildCallSpec(connector, method, urlStr, args, st.env)
 	if err != nil {
 		return err
 	}
-	fullURL, err := buildURL(urlStr, query)
-	if err != nil {
-		return executionError(fmt.Sprintf("call: %s: %s", connector, err))
-	}
-	bodyReader, contentType, err := buildBody(args["body"], st.env, connector)
-	if err != nil {
-		return err
-	}
-	if contentType != "" && headers.Get("Content-Type") == "" {
-		headers.Set("Content-Type", contentType)
+	spec.resultName = resultName
+	return st.performCall(connector, spec)
+}
+func (st *runState) performCall(connector string, spec *callSpec) error {
+	if spec.contentType != "" && spec.headers.Get("Content-Type") == "" {
+		spec.headers.Set("Content-Type", spec.contentType)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), httpCallTimeout)
 	defer cancel()
-	var req *http.Request
-	if bodyReader != nil {
-		req, err = http.NewRequestWithContext(ctx, method, fullURL.String(), bodyReader)
-	} else {
-		req, err = http.NewRequestWithContext(ctx, method, fullURL.String(), nil)
+	var body io.Reader
+	if spec.body != nil {
+		body = spec.body
 	}
+	req, err := http.NewRequestWithContext(ctx, spec.method, spec.url, body)
 	if err != nil {
 		return executionError(fmt.Sprintf("call: %s: %s", connector, err))
 	}
-	req.Header = headers
+	req.Header = spec.headers
 	resp, err := st.client.Do(req)
 	if err != nil {
-		if isTimeout(err) {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return executionError(fmt.Sprintf("call: %s: request timed out", connector))
 		}
 		return executionError(fmt.Sprintf("call: %s: connection failed: %s", connector, err))
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	status := resp.StatusCode
 	if status < 200 || status >= 300 {
 		return httpError(connector, status)
 	}
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		if isTimeout(err) {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return executionError(fmt.Sprintf("call: %s: request timed out", connector))
 		}
 		return executionError(fmt.Sprintf("call: %s: read response: %s", connector, err))
@@ -308,18 +354,11 @@ func (st *runState) evalCall(m map[string]any) error {
 		"body":    parseBody(bodyBytes),
 		"headers": resultHeaders(resp.Header),
 	}
-	if resultName != "" {
-		st.env.vars[resultName] = result
+	if spec.resultName != "" {
+		st.env.vars[spec.resultName] = result
 	}
 	return nil
 }
-
-func isTimeout(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded)
-}
-
-// buildHeaders evaluates each header value. Keys are used as-is; values must
-// be strings.
 func buildHeaders(raw any, env *env, connector string) (http.Header, error) {
 	headers := http.Header{}
 	if raw == nil {
@@ -345,7 +384,6 @@ func buildHeaders(raw any, env *env, connector string) (http.Header, error) {
 	}
 	return headers, nil
 }
-
 func validHeaderKey(key string) bool {
 	if key == "" {
 		return false
@@ -359,9 +397,6 @@ func validHeaderKey(key string) bool {
 	}
 	return true
 }
-
-// buildQuery evaluates the query map and returns URL-encoded parameter
-// values. Scalar values are used as-is; lists expand to one parameter each.
 func buildQuery(raw any, env *env, connector string) (url.Values, error) {
 	values := url.Values{}
 	if raw == nil {
@@ -390,11 +425,10 @@ func buildQuery(raw any, env *env, connector string) (url.Values, error) {
 	}
 	return values, nil
 }
-
 func scalarToString(v any) (string, bool) {
-	switch v.(type) {
+	switch v := v.(type) {
 	case string:
-		return v.(string), true
+		return v, true
 	case bool:
 		return stringForm(v), true
 	}
@@ -403,9 +437,6 @@ func scalarToString(v any) (string, bool) {
 	}
 	return "", false
 }
-
-// buildBody returns the request body reader and the content type. A plain
-// string body is sent as-is; anything else is JSON-encoded.
 func buildBody(raw any, env *env, connector string) (*bytes.Reader, string, error) {
 	if raw == nil {
 		return nil, "", nil
@@ -423,18 +454,15 @@ func buildBody(raw any, env *env, connector string) (*bytes.Reader, string, erro
 	}
 	return bytes.NewReader(data), "application/json", nil
 }
-
-// buildURL parses the URL and merges the query values. A schemeless URL
-// defaults to https, matching the real Workflows.
 func buildURL(raw string, query url.Values) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid url: %s", err)
+		return nil, fmt.Errorf("invalid url: %w", err)
 	}
 	if u.Scheme == "" {
 		u, err = url.Parse("https://" + raw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid url: %s", err)
+			return nil, fmt.Errorf("invalid url: %w", err)
 		}
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
@@ -452,9 +480,6 @@ func buildURL(raw string, query url.Values) (*url.URL, error) {
 	u.RawQuery = existing.Encode()
 	return u, nil
 }
-
-// parseBody returns the response body parsed as JSON when it parses as JSON,
-// otherwise as the raw string.
 func parseBody(b []byte) any {
 	var v any
 	if err := json.Unmarshal(b, &v); err == nil {
@@ -462,8 +487,6 @@ func parseBody(b []byte) any {
 	}
 	return string(b)
 }
-
-// resultHeaders flattens the response headers to their first value each.
 func resultHeaders(headers http.Header) map[string]string {
 	result := map[string]string{}
 	for name, vals := range headers {

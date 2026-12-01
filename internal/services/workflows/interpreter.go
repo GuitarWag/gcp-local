@@ -168,44 +168,44 @@ func (st *runState) execStep(raw any) error {
 	auxs := map[string]bool{}
 	for k, v := range bodyMap {
 		switch k {
-		case "assign", "switch", "for", "call", "return", "steps":
+		case keyAssign, keySwitch, keyFor, keyCall, keyReturn, keySteps:
 			if construct != "" {
 				return executionError(fmt.Sprintf("step %s: expected a single construct body", name))
 			}
 			construct, payload = k, v
-		case "args", "result":
+		case keyArgs, keyResult:
 			auxs[k] = true
 		default:
 			return executionError(fmt.Sprintf("unsupported construct: %s", k))
 		}
 	}
 	if construct == "" {
-		if auxs["result"] {
+		if auxs[keyResult] {
 			return executionError("unsupported construct: result")
 		}
-		if auxs["args"] {
+		if auxs[keyArgs] {
 			return executionError("unsupported construct: args")
 		}
 		return executionError(fmt.Sprintf("step %s: expected a construct", name))
 	}
-	if construct != "call" && (auxs["args"] || auxs["result"]) {
-		if auxs["result"] {
+	if construct != keyCall && (auxs[keyArgs] || auxs[keyResult]) {
+		if auxs[keyResult] {
 			return executionError("unsupported construct: result")
 		}
 		return executionError("unsupported construct: args")
 	}
 	switch construct {
-	case "assign":
+	case keyAssign:
 		return st.evalAssign(payload)
-	case "switch":
+	case keySwitch:
 		return st.evalSwitch(payload)
-	case "for":
+	case keyFor:
 		return st.evalFor(payload)
-	case "call":
+	case keyCall:
 		return st.evalCall(bodyMap)
-	case "return":
+	case keyReturn:
 		return st.evalReturn(payload)
-	case "steps":
+	case keySteps:
 		return st.evalStepsBlock(payload)
 	}
 	return executionError(fmt.Sprintf("unsupported construct: %s", construct))
