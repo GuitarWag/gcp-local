@@ -196,7 +196,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Bigtable.Enabled {
-		svc, err := bigtable.New(store, cfg)
+		svc, err := bigtable.New(store, cfg, g.iam)
 		if err != nil {
 			return nil, fmt.Errorf("init bigtable: %w", err)
 		}
@@ -352,6 +352,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		}
 		if g.csql != nil {
 			copts.CloudSQL = g.csql
+		}
+		if g.svcu != nil {
+			copts.ServiceUsage = g.svcu
 		}
 		if g.wf != nil {
 			copts.Workflows = g.wf
