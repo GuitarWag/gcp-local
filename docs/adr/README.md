@@ -4,7 +4,8 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
-| [Logging SDK dependencies for Python and TypeScript test suites](20261128-154614-logging-sdk-dependencies-for-python-and.md) | accepted | 2026-11-28 | logging, dependencies, tests |
+| [Logging SDK dependency for the TypeScript test suite](20261201-002120-logging-sdk-dependency-for-the-typescript.md) | accepted | 2026-12-01 | logging |
+| [Logging SDK dependencies for Python and TypeScript test suites](20261128-154614-logging-sdk-dependencies-for-python-and.md) | superseded | 2026-11-28 | logging, dependencies, tests |
 | [Longer time limit for review and accept, build queue limit](20261128-094405-longer-time-limit-for-review-and.md) | accepted | 2026-11-28 | process, factory |
 | [Remove the FizzBee verify stage](20261127-210523-remove-the-fizzbee-verify-stage.md) | accepted | 2026-11-27 | process, factory |
 | [Nudge the boss of an idle factory team](20261127-201615-nudge-the-boss-of-an-idle.md) | accepted | 2026-11-27 | process, factory, herdr |
@@ -20,24 +21,27 @@
 
 ```mermaid
 graph TD
-  n0["Logging SDK dependencies for Python and TypeScript test sui…"]
-  n1["Longer time limit for review and accept, build queue limit"]
-  n2["Remove the FizzBee verify stage"]
-  n3["Nudge the boss of an idle factory team"]
-  n4["Console UI initiative role"]
-  n5["Visible factory agents: herdr runner with resident janitor …"]
-  n6["Holdout acceptance scenarios between review and merge"]
-  n7["CI guardrails: mechanical checks over written rules"]
-  n8["Autonomous agent factory: label state machine, no human gate"]
-  n9["Spanner emulator: SQLite per database, buffered read-write …"]
-  n10["Adopt adrlog CLI for architecture decision records"]
-  n1 --> n8
-  n2 --> n8
-  n3 --> n5
-  n4 --> n8
-  n5 --> n8
-  n6 --> n8
-  n7 --> n8
-  n8 --> n10
-  n9 --> n10
+  n0["Logging SDK dependency for the TypeScript test suite"]
+  n1["Logging SDK dependencies for Python and TypeScript test sui…"]
+  n2["Longer time limit for review and accept, build queue limit"]
+  n3["Remove the FizzBee verify stage"]
+  n4["Nudge the boss of an idle factory team"]
+  n5["Console UI initiative role"]
+  n6["Visible factory agents: herdr runner with resident janitor …"]
+  n7["Holdout acceptance scenarios between review and merge"]
+  n8["CI guardrails: mechanical checks over written rules"]
+  n9["Autonomous agent factory: label state machine, no human gate"]
+  n10["Spanner emulator: SQLite per database, buffered read-write …"]
+  n11["Adopt adrlog CLI for architecture decision records"]
+  n0 -. supersedes .-> n1
+  n10 --> n11
+  n2 --> n9
+  n3 --> n9
+  n4 --> n6
+  n5 --> n9
+  n6 --> n9
+  n7 --> n9
+  n8 --> n9
+  n9 --> n11
+  style n1 stroke-dasharray: 4
 ```

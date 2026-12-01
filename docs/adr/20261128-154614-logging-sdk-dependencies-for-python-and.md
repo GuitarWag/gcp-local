@@ -1,7 +1,7 @@
 ---
 id: 20261128-154614-logging-sdk-dependencies-for-python-and
 title: Logging SDK dependencies for Python and TypeScript test suites
-status: accepted
+status: superseded
 date: 2026-11-28
 branch: factory/135
 worktree: f135
@@ -9,7 +9,7 @@ affects:
   - tests/python/requirements.txt
   - tests/typescript/package.json
 supersedes: []
-superseded_by: []
+superseded_by: [20261201-002120-logging-sdk-dependency-for-the-typescript]
 depends_on: []
 journal_refs: []
 tags: [logging, dependencies, tests]
