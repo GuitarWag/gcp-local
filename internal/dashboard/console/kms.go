@@ -29,7 +29,7 @@ window.__page = function () {
   function clearVersions() {
     var tbody = versionsTbody();
     if (tbody) tbody.innerHTML = '';
-    if (versionsEmpty) versionsEmpty.hidden = false;
+    if (versionsEmpty) versionsEmpty.hidden = true;
   }
 
   function setActive(ul, key) {
@@ -75,7 +75,7 @@ window.__page = function () {
           tr.appendChild(gcp.el('td', { text: v.protectionLevel || '' }));
           tr.appendChild(gcp.el('td', { text: v.createTime || '' }));
           tr.appendChild(gcp.el('td', { text: v.generateTime || '' }));
-          if (v.destroyTime) tr.appendChild(gcp.el('td', { text: v.destroyTime }));
+          tr.appendChild(gcp.el('td', { text: v.destroyTime || '' }));
           tbody.appendChild(tr);
         });
       }
