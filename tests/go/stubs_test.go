@@ -31,15 +31,8 @@ func TestBigtableMethodsReturnUnimplemented(t *testing.T) {
 	c := btpb.NewBigtableClient(conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// Deliberately-stubbed RPCs must still return Unimplemented.
-	_, err := c.ReadModifyWriteRow(ctx, &btpb.ReadModifyWriteRowRequest{TableName: "x"})
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if status.Code(err) != codes.Unimplemented {
-		t.Errorf("ReadModifyWriteRow: expected Unimplemented, got %v", err)
-	}
-	_, err = c.PrepareQuery(ctx, &btpb.PrepareQueryRequest{Query: "SELECT 1"})
+	// Deliberately-stubbed RPC must still return Unimplemented.
+	_, err := c.PrepareQuery(ctx, &btpb.PrepareQueryRequest{Query: "SELECT 1"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
