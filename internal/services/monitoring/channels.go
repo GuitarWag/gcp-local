@@ -16,6 +16,10 @@ import (
 
 const nsNotificationChannels = "monitoring/notificationChannels"
 
+const mutationRecordKey = "mutateTime"
+
+const mutationRecordMutatedByKey = "mutatedBy"
+
 var mutableChannelFields = map[string]bool{
 	"displayName": true,
 	"description": true,
@@ -37,7 +41,7 @@ var readOnlyChannelFields = map[string]bool{
 // not a notificationChannels path; monitoring.go's HandleV3 owns the routing
 // decision since this file does not edit that file.
 func (s *Service) HandleNotificationChannels(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 3 || parts[0] != "projects" || parts[2] != "notificationChannels" {
+	if len(parts) < 3 || parts[0] != segmentProjects || parts[2] != famNotificationChannels {
 		return false
 	}
 	switch len(parts) {
@@ -73,11 +77,11 @@ func (s *Service) HandleNotificationChannels(w http.ResponseWriter, r *http.Requ
 }
 
 func channelKey(project, id string) string {
-	return "projects/" + project + "/notificationChannels/" + id
+	return segmentProjects + "/" + project + "/" + famNotificationChannels + "/" + id
 }
 
 func channelRecord(now string) map[string]any {
-	return map[string]any{"mutateTime": now, "mutatedBy": "gcp-local"}
+	return map[string]any{mutationRecordKey: now, mutationRecordMutatedByKey: mutatedBy}
 }
 
 func (s *Service) createNotificationChannel(w http.ResponseWriter, r *http.Request, project string) {
@@ -132,7 +136,7 @@ type channelListEntry struct {
 }
 
 func (s *Service) listNotificationChannels(w http.ResponseWriter, project string) {
-	prefix := "projects/" + project + "/notificationChannels/"
+	prefix := segmentProjects + "/" + project + "/" + famNotificationChannels + "/"
 	all, err := s.store.List(nsNotificationChannels, prefix)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
@@ -156,8 +160,8 @@ func (s *Service) listNotificationChannels(w http.ResponseWriter, project string
 		channels = append(channels, e.raw)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"notificationChannels": channels,
-		"totalSize":            len(channels),
+		famNotificationChannels: channels,
+		"totalSize":             len(channels),
 	})
 }
 
@@ -174,6 +178,41 @@ func isEmptyValue(v any) bool {
 	default:
 		return false
 	}
+}
+
+// parseUpdateMask returns the validated mask fields and, on failure, a
+// non-empty error message. An empty error message signals success.
+func parseUpdateMask(mask string) ([]string, string) {
+	fields := []string{}
+	for _, segment := range strings.Split(mask, ",") {
+		field := strings.TrimSpace(segment)
+		if field == "" {
+			continue
+		}
+		if !mutableChannelFields[field] {
+			return nil, fmt.Sprintf("unknown updateMask field %q", field)
+		}
+		fields = append(fields, field)
+	}
+	return fields, ""
+}
+
+// applyFields copies non-empty, non-read-only body fields into the channel.
+func applyFields(channel, body map[string]any) {
+	for k, v := range body {
+		if readOnlyChannelFields[k] || isEmptyValue(v) {
+			continue
+		}
+		channel[k] = v
+	}
+}
+
+func appendMutationRecord(channel map[string]any, now string) {
+	var records []any
+	if existing, ok := channel["mutationRecords"].([]any); ok {
+		records = existing
+	}
+	channel["mutationRecords"] = append(records, channelRecord(now))
 }
 
 func (s *Service) patchNotificationChannel(w http.ResponseWriter, r *http.Request, project, id string) {
@@ -199,36 +238,20 @@ func (s *Service) patchNotificationChannel(w http.ResponseWriter, r *http.Reques
 	}
 	mask := strings.TrimSpace(r.URL.Query().Get("updateMask"))
 	if mask != "" {
-		for _, segment := range strings.Split(mask, ",") {
-			field := strings.TrimSpace(segment)
-			if field == "" {
-				continue
-			}
-			if !mutableChannelFields[field] {
-				writeErr(w, http.StatusBadRequest, statusInvalidArgument, fmt.Sprintf("unknown updateMask field %q", field))
-				return
-			}
+		fields, errMsg := parseUpdateMask(mask)
+		if errMsg != "" {
+			writeErr(w, http.StatusBadRequest, statusInvalidArgument, errMsg)
+			return
+		}
+		for _, field := range fields {
 			if val, ok := body[field]; ok {
 				channel[field] = val
 			}
 		}
 	} else {
-		for k, v := range body {
-			if readOnlyChannelFields[k] {
-				continue
-			}
-			if isEmptyValue(v) {
-				continue
-			}
-			channel[k] = v
-		}
+		applyFields(channel, body)
 	}
-	var records []any
-	if existing, ok := channel["mutationRecords"].([]any); ok {
-		records = existing
-	}
-	now := time.Now().Format(time.RFC3339Nano)
-	channel["mutationRecords"] = append(records, channelRecord(now))
+	appendMutationRecord(channel, time.Now().Format(time.RFC3339Nano))
 	out, _ := json.Marshal(channel)
 	if err := s.store.Put(nsNotificationChannels, key, out); err != nil {
 		writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
@@ -247,12 +270,58 @@ func policyName(p map[string]any, key, project string) string {
 		return n
 	}
 	id := key[strings.LastIndex(key, "/")+1:]
-	return "projects/" + project + "/alertPolicies/" + id
+	return segmentProjects + "/" + project + "/" + famAlertPolicies + "/" + id
 }
 
 type referencingPolicy struct {
 	policy map[string]any
 	key    string
+}
+
+func findReferencingPolicies(policies map[string][]byte, channelName string) []referencingPolicy {
+	var out []referencingPolicy
+	for key, data := range policies {
+		var p map[string]any
+		if json.Unmarshal(data, &p) != nil {
+			continue
+		}
+		nc, ok := p["notificationChannels"].([]any)
+		if !ok {
+			continue
+		}
+		for _, c := range nc {
+			if s, ok := c.(string); ok && s == channelName {
+				out = append(out, referencingPolicy{policy: p, key: key})
+				break
+			}
+		}
+	}
+	return out
+}
+
+func referencingMessage(channelName string, referenced []referencingPolicy, project string) string {
+	names := make([]string, 0, len(referenced))
+	for _, ref := range referenced {
+		names = append(names, policyName(ref.policy, ref.key, project))
+	}
+	return fmt.Sprintf("notification channel %s is referenced by alert policy %s", channelName, strings.Join(names, ", "))
+}
+
+func (s *Service) stripChannelRef(ref referencingPolicy, channelName string) error {
+	refs, ok := ref.policy["notificationChannels"].([]any)
+	if !ok {
+		return nil
+	}
+	filtered := make([]any, 0, len(refs))
+	for _, c := range refs {
+		if s, ok := c.(string); ok && s == channelName {
+			continue
+		}
+		filtered = append(filtered, c)
+	}
+	ref.policy["notificationChannels"] = filtered
+	data, _ := json.Marshal(ref.policy)
+	return s.store.Put(nsAlertPolicies, ref.key, data)
 }
 
 func (s *Service) deleteNotificationChannel(w http.ResponseWriter, r *http.Request, project, id string) {
@@ -267,47 +336,20 @@ func (s *Service) deleteNotificationChannel(w http.ResponseWriter, r *http.Reque
 	}
 	channelName := channelKey(project, id)
 	force := parseForce(r.URL.Query().Get("force"))
-	prefix := "projects/" + project + "/alertPolicies/"
+	prefix := segmentProjects + "/" + project + "/" + famAlertPolicies + "/"
 	policies, err := s.store.List(nsAlertPolicies, prefix)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
 		return
 	}
-	var referenced []referencingPolicy
-	for pk, pv := range policies {
-		var p map[string]any
-		if json.Unmarshal(pv, &p) != nil {
-			continue
-		}
-		nc, _ := p["notificationChannels"].([]any)
-		for _, c := range nc {
-			if s, ok := c.(string); ok && s == channelName {
-				referenced = append(referenced, referencingPolicy{policy: p, key: pk})
-				break
-			}
-		}
-	}
+	referenced := findReferencingPolicies(policies, channelName)
 	if len(referenced) > 0 && !force {
-		names := make([]string, 0, len(referenced))
-		for _, ref := range referenced {
-			names = append(names, policyName(ref.policy, ref.key, project))
-		}
-		writeErr(w, http.StatusBadRequest, statusFailedPrecondition,
-			fmt.Sprintf("notification channel %s is referenced by alert policy %s", channelName, strings.Join(names, ", ")))
+		writeErr(w, http.StatusBadRequest, statusFailedPrecondition, referencingMessage(channelName, referenced, project))
 		return
 	}
 	if len(referenced) > 0 && force {
 		for _, ref := range referenced {
-			filtered := make([]any, 0, len(ref.policy["notificationChannels"].([]any)))
-			for _, c := range ref.policy["notificationChannels"].([]any) {
-				if s, ok := c.(string); ok && s == channelName {
-					continue
-				}
-				filtered = append(filtered, c)
-			}
-			ref.policy["notificationChannels"] = filtered
-			data, _ := json.Marshal(ref.policy)
-			if err := s.store.Put(nsAlertPolicies, ref.key, data); err != nil {
+			if err := s.stripChannelRef(ref, channelName); err != nil {
 				writeErr(w, http.StatusInternalServerError, statusInternal, err.Error())
 				return
 			}
