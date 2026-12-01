@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -14,7 +16,14 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
-const nsEntries = "logging/entries"
+const (
+	nsEntries = "logging/entries"
+
+	// Field names shared by the sink and exclusion update masks.
+	fieldFilter      = "filter"
+	fieldDescription = "description"
+	fieldDisabled    = "disabled"
+)
 
 type logEntry struct {
 	LogName     string         `json:"logName"`
@@ -58,6 +67,14 @@ func (s *Service) Name() string { return "logging" }
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/v2/entries:write", s.handleWrite)
 	mux.HandleFunc("/v2/entries:list", s.handleList)
+	mux.HandleFunc("/v2/projects/{p}/logs", s.handleLogsList)
+	mux.HandleFunc("/v2/projects/{p}/logs/", s.handleLogsPath)
+	mux.HandleFunc("/v2/projects/{p}/sinks", s.handleSinks)
+	mux.HandleFunc("/v2/projects/{p}/sinks/", s.handleSinkPath)
+	mux.HandleFunc("/v2/projects/{p}/metrics", s.handleMetrics)
+	mux.HandleFunc("/v2/projects/{p}/metrics/", s.handleMetricPath)
+	mux.HandleFunc("/v2/projects/{p}/exclusions", s.handleExclusions)
+	mux.HandleFunc("/v2/projects/{p}/exclusions/", s.handleExclusionPath)
 }
 
 func (s *Service) handleWrite(w http.ResponseWriter, r *http.Request) {
@@ -185,4 +202,97 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": msg}})
+}
+
+// decodeSegment percent-decodes one escaped path segment. It returns
+// the input unchanged when the segment is not valid percent-encoding.
+func decodeSegment(seg string) string {
+	decoded, err := url.PathUnescape(seg)
+	if err != nil {
+		return seg
+	}
+	return decoded
+}
+
+// encodePageToken encodes a zero-based list offset as a page token.
+func encodePageToken(offset int) string {
+	return strconv.Itoa(offset)
+}
+
+// decodePageToken decodes a page token into a zero-based list offset.
+// An empty token means the first page.
+func decodePageToken(token string) (int, error) {
+	if token == "" {
+		return 0, nil
+	}
+	offset, err := strconv.Atoi(token)
+	if err != nil || offset < 0 {
+		return 0, fmt.Errorf("invalid pageToken %q", token)
+	}
+	return offset, nil
+}
+
+// pageOffset decodes the pageToken query parameter into a zero-based
+// offset.
+func pageOffset(r *http.Request) (int, error) {
+	return decodePageToken(r.URL.Query().Get("pageToken"))
+}
+
+// pageKeys lists, filters, sorts and pages one project resource
+// collection. It writes the GCP error itself and returns false on
+// failure; otherwise it returns the full key map, the page's keys and
+// the next page token (empty when this is the last page).
+func (s *Service) pageKeys(w http.ResponseWriter, r *http.Request, ns, kind string) (map[string][]byte, []string, string, bool) {
+	all, err := s.store.List(ns, "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return nil, nil, "", false
+	}
+	prefix := "projects/" + r.PathValue("p") + "/" + kind + "/"
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		if strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	offset, err := pageOffset(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid pageToken")
+		return nil, nil, "", false
+	}
+	pageSize := 0
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			pageSize = n
+		}
+	}
+	start := min(offset, len(keys))
+	end := len(keys)
+	if pageSize > 0 {
+		end = min(start+pageSize, len(keys))
+	}
+	token := ""
+	if end < len(keys) {
+		token = encodePageToken(end)
+	}
+	return all, keys[start:end], token, true
+}
+
+// parseUpdateMask returns the comma-separated field names of the
+// updateMask query parameter. An absent or empty mask returns nil.
+func parseUpdateMask(r *http.Request) ([]string, error) {
+	raw := r.URL.Query().Get("updateMask")
+	if raw == "" {
+		return nil, nil
+	}
+	var fields []string
+	for _, f := range strings.Split(raw, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			return nil, fmt.Errorf("empty field in updateMask")
+		}
+		fields = append(fields, f)
+	}
+	return fields, nil
 }
