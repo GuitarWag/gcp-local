@@ -4,7 +4,8 @@ Input: one issue with `stage:review` and an open PR that closes it.
 Output: one review on the PR. You have no context from the builders.
 Keep it that way.
 
-1. Find the PR:
+1. Find the open PR (the list can also hold merged PRs that only
+   mention the issue):
    `gh issue view <issue> --json closedByPullRequestsReferences`.
    If there is no open PR, run `claim.sh flag <issue> "review: no open PR"`.
 2. Count the earlier `<!-- factory:verdict changes` comments on the PR.

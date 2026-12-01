@@ -49,7 +49,7 @@ def emulator(gcp_local_binary):
     port = _free_port()
     host = f"localhost:{port}"
     proc = subprocess.Popen(
-        [gcp_local_binary, "start", f"--port={port}", "--no-daemon"],
+        [gcp_local_binary, "start", f"--port={port}", "--no-daemon", "--exit-with-parent"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

@@ -60,8 +60,10 @@ type Service struct {
 	project  string
 	basePort int
 
-	mu        sync.Mutex
-	listeners map[string]instanceListener
+	mu           sync.Mutex
+	listeners    map[string]instanceListener
+	backupRunSeq int64
+	opSeq        int64
 }
 
 func New(store state.Store, cfg *config.Config) (*Service, error) {
@@ -104,6 +106,7 @@ func (s *Service) Name() string { return "cloudsql" }
 
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/sql/v1beta4/projects/", s.dispatch)
+	mux.HandleFunc("/sql/v1beta4/flags", s.handleFlags)
 }
 
 // Stop closes all listeners. Idempotent.
@@ -120,18 +123,43 @@ func (s *Service) Stop(_ context.Context) {
 func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/sql/v1beta4/projects/")
 	parts := strings.Split(rest, "/")
-	if len(parts) < 2 || parts[1] != "instances" {
+	if len(parts) < 2 {
 		http.NotFound(w, r)
 		return
 	}
-	switch len(parts) {
-	case 2:
-		s.collection(w, r, parts[0])
-	case 3:
-		s.item(w, r, parts[0], parts[2])
+	switch parts[1] {
+	case "instances":
+		switch len(parts) {
+		case 2:
+			s.collection(w, r, parts[0])
+		case 3:
+			s.item(w, r, parts[0], parts[2])
+		case 4, 5:
+			switch parts[3] {
+			case "databases":
+				s.handleDatabases(w, r, parts[0], parts[2], tailSegment(parts, 4))
+			case "backupRuns":
+				s.handleBackupRuns(w, r, parts[0], parts[2], tailSegment(parts, 4))
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	case "operations":
+		s.handleOperations(w, r, parts[0])
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// tailSegment returns the item id after the collection segment, or "" when
+// the request targets the collection itself.
+func tailSegment(parts []string, i int) string {
+	if len(parts) <= i || parts[i] == "" {
+		return ""
+	}
+	return parts[i]
 }
 
 func (s *Service) collection(w http.ResponseWriter, r *http.Request, project string) {
@@ -204,6 +232,7 @@ func (s *Service) item(w http.ResponseWriter, r *http.Request, project, name str
 		}
 		s.stopInstance(key)
 		_ = s.store.Delete(nsInstances, key)
+		s.cascadeInstanceDelete(project, name)
 		w.WriteHeader(http.StatusOK)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -293,6 +322,18 @@ func (s *Service) stopInstance(key string) {
 	s.mu.Unlock()
 	if ok {
 		_ = ln.Stop()
+	}
+}
+
+// cascadeInstanceDelete removes the databases and backupRuns records the
+// instance owns, so recreating the same instance name cannot resurrect them.
+func (s *Service) cascadeInstanceDelete(project, instance string) {
+	prefix := fmt.Sprintf("projects/%s/instances/%s/", project, instance)
+	for _, ns := range []string{nsDatabases, nsBackupRuns} {
+		all, _ := s.store.List(ns, prefix)
+		for key := range all {
+			_ = s.store.Delete(ns, key)
+		}
 	}
 }
 

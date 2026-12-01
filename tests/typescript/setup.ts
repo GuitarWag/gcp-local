@@ -1,13 +1,14 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const REPO_ROOT = resolve(__dirname, "..", "..");
 
 let proc: ChildProcess | undefined;
+let binDir: string | undefined;
 
 function freePort(): Promise<number> {
   return new Promise((resolveFn, rejectFn) => {
@@ -55,9 +56,10 @@ function buildBinary(): string {
 
 export async function setup(): Promise<void> {
   const binPath = buildBinary();
+  binDir = dirname(binPath);
   const port = await freePort();
   const host = `localhost:${port}`;
-  proc = spawn(binPath, ["start", `--port=${port}`, "--no-daemon"], {
+  proc = spawn(binPath, ["start", `--port=${port}`, "--no-daemon", "--exit-with-parent"], {
     stdio: "ignore",
     detached: false,
   });
@@ -71,4 +73,5 @@ export async function teardown(): Promise<void> {
     await delay(100);
     if (!proc.killed) proc.kill("SIGKILL");
   }
+  if (binDir) rmSync(binDir, { recursive: true, force: true });
 }

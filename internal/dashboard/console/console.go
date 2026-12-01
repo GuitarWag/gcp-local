@@ -23,6 +23,13 @@ var tmplFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
+const iamcredentialsPageID = "iamcredentials"
+
+// iconToken is the material-symbols ligature for the IAM Credentials
+// sidebar entry; metadata.go spells the same string for a sub-path and a
+// JSON key, so the literal here would trip the repeated-string lint.
+const iconToken = "token"
+
 // Options wires the console to its sibling services. Any service left nil
 // is treated as disabled — the corresponding page is hidden from the
 // sidebar and returns 404 if requested directly.
@@ -36,23 +43,29 @@ type Options struct {
 	// reads state through these rather than reaching into the store, so
 	// page rendering stays consistent with whatever the service exposes
 	// over its REST/gRPC surface.
-	Logging     ConsoleLogging
-	Storage     ConsoleStorage
-	PubSub      ConsolePubSub
-	Firestore   ConsoleFirestore
-	Secrets     ConsoleSecrets
-	Tasks       ConsoleTasks
-	Scheduler   ConsoleScheduler
-	KMS         ConsoleKMS
-	Monitoring  ConsoleMonitoring
-	BigQuery    ConsoleBigQuery
-	CloudSQL    ConsoleCloudSQL
-	CloudRun    ConsoleCloudRun
-	Functions   ConsoleCloudRun
-	Memorystore ConsoleMemorystore
-	Bigtable    ConsoleStubService
-	Spanner     ConsoleStubService
-	IAMAdmin    ConsoleIAMAdmin
+	Logging        ConsoleLogging
+	Storage        ConsoleStorage
+	PubSub         ConsolePubSub
+	Firestore      ConsoleFirestore
+	Secrets        ConsoleSecrets
+	Tasks          ConsoleTasks
+	Scheduler      ConsoleScheduler
+	KMS            ConsoleKMS
+	Monitoring     ConsoleMonitoring
+	BigQuery       ConsoleBigQuery
+	CloudSQL       ConsoleCloudSQL
+	ServiceUsage   ConsoleServiceUsage
+	Workflows      ConsoleWorkflows
+	CloudBuild     ConsoleCloudBuild
+	CloudRun       ConsoleCloudRun
+	Functions      ConsoleCloudRun
+	Memorystore    ConsoleMemorystore
+	Bigtable       ConsoleBigtable
+	Spanner        ConsoleSpanner
+	IAMAdmin       ConsoleIAMAdmin
+	IAMCredentials ConsoleIAMCredentials
+	Metadata       ConsoleMetadata
+	Gemini         ConsoleGemini
 }
 
 // Small per-page interfaces. Services implement just what the console
@@ -73,6 +86,7 @@ type ConsoleStorage interface {
 type ConsolePubSub interface {
 	ConsoleTopics() ([]map[string]any, error)
 	ConsoleSubscriptions(topic string) ([]map[string]any, error)
+	ConsoleSubscriptionCounts(topic string) ([]map[string]any, error)
 	ConsolePeekMessages(subscription string, limit int) ([]map[string]any, error)
 	ConsolePublish(topic string, data []byte, attrs map[string]string) (string, error)
 }
@@ -119,6 +133,56 @@ type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
 }
 
+// ConsoleServiceUsage is the contract for the Service Usage page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleServiceUsage interface {
+	// ConsoleServices lists every catalog service in static catalog order.
+	// Each record is {name, title, state}: name is the bare service id,
+	// title is the catalog display title, state is ENABLED or DISABLED
+	// (an absent record means ENABLED).
+	ConsoleServices() ([]map[string]any, error)
+	// ConsoleEnableService enables one service and returns the refreshed
+	// {name, title, state} row. Idempotent (an already-ENABLED service
+	// stays ENABLED). An unknown name errors with status 404.
+	ConsoleEnableService(name string) (map[string]any, error)
+	// ConsoleDisableService disables one service and returns the refreshed
+	// row. An unknown name errors with status 404; an already-DISABLED
+	// service errors with status 400 (no write).
+	ConsoleDisableService(name string) (map[string]any, error)
+}
+
+// ConsoleWorkflows is the contract for the Workflows page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleWorkflows interface {
+	// ConsoleWorkflows lists every workflow newest-first. Each record is
+	// {id, name, state, revisionId, description, callLogLevel, labels,
+	// createTime, updateTime}; id is the last path segment of the full name.
+	ConsoleWorkflows() ([]map[string]any, error)
+	// ConsoleWorkflow returns the record above plus sourceContents. name
+	// is the full resource name; a missing name errors with status 404.
+	ConsoleWorkflow(name string) (map[string]any, error)
+	// ConsoleDeleteWorkflow deletes the workflow. name is the full
+	// resource name; a missing name errors with status 404.
+	ConsoleDeleteWorkflow(name string) error
+}
+
+// ConsoleCloudBuild is the contract for the Cloud Build page. Adapter
+// errors carry a StatusCode() so the console handler can map them into
+// GCP-style error bodies; the service package defines that error type.
+type ConsoleCloudBuild interface {
+	// ConsoleBuilds lists every build, newest-first (createTime descending,
+	// id descending tie-break), one row per build. Each row carries
+	// id, status, createTime and timeout, plus startTime and finishTime
+	// only while set.
+	ConsoleBuilds() ([]map[string]any, error)
+	// ConsoleCancelBuild moves a QUEUED or WORKING build to CANCELLED and
+	// returns the refreshed row. A terminal build returns a 400 error and
+	// an unknown id a 404 error.
+	ConsoleCancelBuild(id string) (map[string]any, error)
+}
+
 type ConsoleCloudRun interface {
 	ConsoleResources() ([]map[string]any, error)
 	ConsoleKind() string
@@ -128,11 +192,21 @@ type ConsoleMemorystore interface {
 	ConsoleStatus() map[string]any
 }
 
-// ConsoleStubService is the contract for emulated services that are
-// stubs (Bigtable, Spanner) — they just expose enough to render a
-// status page.
-type ConsoleStubService interface {
+type ConsoleBigtable interface {
 	ConsoleStatus() map[string]any
+	ConsoleTables() ([]map[string]any, error)
+	ConsoleRows(table string, limit int) ([]map[string]any, error)
+}
+
+// ConsoleSpanner is the contract for the Spanner page. Adapter errors
+// carry a StatusCode() so the console handler can map them into GCP-style
+// error bodies; the service package defines that error type.
+type ConsoleSpanner interface {
+	ConsoleStatus() map[string]any
+	ConsoleDatabases() ([]map[string]any, error)
+	ConsoleTables(database string) ([]map[string]any, error)
+	ConsoleDDLLog(database string) ([]string, error)
+	ConsoleSessions() ([]map[string]any, error)
 }
 
 // ConsoleIAMAdmin is the contract for the IAM Admin page. Adapter
@@ -146,6 +220,37 @@ type ConsoleIAMAdmin interface {
 	ConsoleCreateKey(account string) (map[string]any, error)
 	ConsoleDeleteKey(account, keyID string) error
 	ConsoleCredentials(account, keyID string) ([]byte, string, error)
+}
+
+// ConsoleIAMCredentials is the contract for the IAM Credentials page.
+// Adapter errors carry a StatusCode() so the console handler can map them
+// into GCP-style error bodies; the service package defines that error type.
+type ConsoleIAMCredentials interface {
+	// ConsoleAccessToken issues an access token through the metadata
+	// sign path. The email must be non-empty (adapter-side 400).
+	// Returns {accessToken, expireTime}.
+	ConsoleAccessToken(email string) (map[string]any, error)
+	// ConsoleIDToken issues an ID token. The email and audience must be
+	// non-empty (adapter-side 400). Returns {token, claims} where claims
+	// is the decoded JWT payload (iss, sub, aud, exp, iat, email,
+	// email_verified).
+	ConsoleIDToken(email, audience string, includeEmail bool) (map[string]any, error)
+}
+
+// ConsoleMetadata is the contract for the metadata page: project
+// identity, service-account tokens, and the JWT signing key set.
+type ConsoleMetadata interface {
+	ConsoleStatus() map[string]any
+	ConsoleAccessToken() map[string]any
+	ConsoleIDToken(audience, sub, email string) (string, map[string]any, error)
+	ConsoleJWKS() map[string]any
+}
+
+// ConsoleGemini is the contract for the Gemini page. Gemini is a
+// config-driven fixture service: it holds no state, so the page renders
+// the status card only.
+type ConsoleGemini interface {
+	ConsoleStatus() map[string]any
 }
 
 // Service is the console HTTP handler.
@@ -194,12 +299,18 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: "monitoring", HealthName: "monitoring", Label: "Cloud Monitoring", Href: "/console/monitoring", Icon: "show_chart", Endpoint: "/v3/projects/*/timeSeries", Enabled: opts.Monitoring != nil},
 		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
 		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
+		{ID: "serviceusage", HealthName: "serviceusage", Label: "Service Usage", Href: "/console/serviceusage", Icon: "api", Endpoint: "/v1/projects/*/services", Enabled: opts.ServiceUsage != nil},
+		{ID: workflowsPageID, HealthName: workflowsPageID, Label: "Workflows", Href: "/console/workflows", Icon: "account_tree", Endpoint: "/v1/projects/*/locations/*/workflows", Enabled: opts.Workflows != nil},
+		{ID: cloudbuildPageID, HealthName: cloudbuildPageID, Label: "Cloud Build", Href: "/console/" + cloudbuildPageID, Icon: "build", Endpoint: "/v1/projects/*/builds", Enabled: opts.CloudBuild != nil},
 		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
 		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
 		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
-		{ID: "bigtable", HealthName: "bigtable", Label: "Bigtable", Href: "/console/bigtable", Icon: "view_module", Endpoint: "gRPC (bigtable.v2, stub)", Enabled: opts.Bigtable != nil},
-		{ID: "spanner", HealthName: "spanner", Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1, stub)", Enabled: opts.Spanner != nil},
+		{ID: bigtableID, HealthName: bigtableID, Label: "Bigtable", Href: "/console/" + bigtableID, Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
+		{ID: spannerPageID, HealthName: spannerPageID, Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
 		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
+		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: iconToken, Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
+		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
+		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/gemini", Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
 	}
 	return s, nil
 }
@@ -222,6 +333,7 @@ func (s *Service) handleIndex(w http.ResponseWriter, r *http.Request) {
 			"Label":    p.Label,
 			"Href":     p.Href,
 			"Endpoint": p.Endpoint,
+			"Enabled":  p.Enabled,
 			"Status":   "disabled",
 		}
 		if p.Enabled {
@@ -318,8 +430,8 @@ func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID str
 	data["Version"] = s.opts.Version
 	data["Commit"] = s.opts.Commit
 	data["Nav"] = nav
-	if _, ok := data["PageScript"]; !ok {
-		data["PageScript"] = template.JS("")
+	if _, ok := data[pageScriptKey]; !ok {
+		data[pageScriptKey] = template.JS("")
 	}
 
 	// We clone the parsed set and reparse just the requested page on top

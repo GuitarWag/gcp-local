@@ -24,6 +24,12 @@ import (
 )
 
 // Build-time identifiers, set via -ldflags by GoReleaser.
+// Endpoint schemes used by the CLI's printed URLs and readiness probes.
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
 var (
 	version = "dev"
 	commit  = "none"
@@ -80,7 +86,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `gcp-local — local GCP emulator
 
 Usage:
-  gcp-local start [--port=N] [--config=FILE] [--no-daemon] [--tls]
+  gcp-local start [--port=N] [--config=FILE] [--no-daemon] [--tls] [--exit-with-parent]
   gcp-local env
   gcp-local gcloud-setup [--port=N] [--project=ID] [--config=NAME] [--tls]
   gcp-local gcloud-teardown [--config=NAME] [--delete]
@@ -93,6 +99,9 @@ Usage:
 Flags:
   --tls        serve HTTPS using a self-signed cert under ~/.gcp-local/tls/.
                First use generates the cert; reuses it on subsequent runs.
+  --exit-with-parent
+               with --no-daemon, stop when the process that started
+               gcp-local exits. Test harnesses use it.
 `)
 }
 
@@ -102,6 +111,7 @@ func runStart(args []string) error {
 	cfgPath := fs.String("config", "", "config file path")
 	noDaemon := fs.Bool("no-daemon", false, "run in foreground")
 	useTLS := fs.Bool("tls", false, "serve HTTPS using a self-signed cert under ~/.gcp-local/tls/")
+	exitWithParent := fs.Bool("exit-with-parent", false, "with --no-daemon, stop when the parent process exits")
 	daemonChild := fs.Bool("__daemon-child", false, "internal: running as daemon child")
 	_ = daemonChild
 	if err := fs.Parse(args); err != nil {
@@ -130,7 +140,12 @@ func runStart(args []string) error {
 		cfg.TLS.KeyFile = paths.KeyFile
 	}
 
-	credsPath, err := auth.WriteFakeCreds(cfg.Project)
+	credsScheme := schemeHTTP
+	if cfg.TLS.Enabled {
+		credsScheme = schemeHTTPS
+	}
+	tokenURI := fmt.Sprintf("%s://localhost:%d/token", credsScheme, cfg.Port)
+	credsPath, err := auth.WriteFakeCreds(cfg.Project, tokenURI)
 	if err != nil {
 		return fmt.Errorf("write creds: %w", err)
 	}
@@ -169,10 +184,13 @@ func runStart(args []string) error {
 		flushCoverage()
 		cancel()
 	}()
+	if *exitWithParent && *noDaemon {
+		go watchParent(ctx, cancel)
+	}
 
-	scheme := "http"
+	scheme := schemeHTTP
 	if cfg.TLS.Enabled {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 	fmt.Fprintf(os.Stderr, "gcp-local listening on %s://localhost:%d (project=%s)\n", scheme, cfg.Port, cfg.Project)
 	fmt.Fprintf(os.Stderr, "credentials: %s\n", credsPath)
@@ -199,10 +217,10 @@ func startDaemon(args []string, port int, useTLS bool) error {
 		return fmt.Errorf("release: %w", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	scheme := "http"
+	scheme := schemeHTTP
 	client := http.DefaultClient
 	if useTLS {
-		scheme = "https"
+		scheme = schemeHTTPS
 		// Self-signed cert: skip verification for the readiness probe only.
 		client = &http.Client{Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
@@ -292,9 +310,9 @@ func runGcloudSetup(args []string) {
 		resolved = 4443
 	}
 
-	scheme := "http"
+	scheme := schemeHTTP
 	if *useTLS {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 	endpoint := fmt.Sprintf("%s://localhost:%d/", scheme, resolved)
 

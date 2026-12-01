@@ -64,7 +64,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 		}
 	}
 
-	cmdArgs := append([]string{"start", "--port=" + strconv.Itoa(port), "--no-daemon"}, extraArgs...)
+	cmdArgs := append([]string{"start", "--port=" + strconv.Itoa(port), "--no-daemon", "--exit-with-parent"}, extraArgs...)
 	cmd := exec.CommandContext(ctx, binPath, cmdArgs...)
 	if dir := coverDir(); dir != "" {
 		extraEnv = append(extraEnv, "GOCOVERDIR="+dir)
@@ -86,7 +86,7 @@ func StartArgsEnv(t *testing.T, extraEnv []string, extraArgs ...string) *Emulato
 	}
 
 	host := fmt.Sprintf("localhost:%d", port)
-	if err := waitReadyScheme(host, useTLS, 10*time.Second); err != nil {
+	if err := waitReadyScheme(host, useTLS, 30*time.Second); err != nil {
 		_ = cmd.Process.Kill()
 		cancel()
 		t.Fatalf("gcp-local not ready: %v", err)
@@ -176,6 +176,13 @@ func BinaryPath(t *testing.T) string {
 	}
 	cachedBinPath = binPath
 	return binPath
+}
+
+// RemoveBinary deletes the binary that BinaryPath built.
+func RemoveBinary() {
+	if cachedBinPath != "" {
+		_ = os.RemoveAll(filepath.Dir(cachedBinPath))
+	}
 }
 
 // repoRoot returns the gcp-local repo root assuming tests live at tests/go.

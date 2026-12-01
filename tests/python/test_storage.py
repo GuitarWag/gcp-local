@@ -1,4 +1,4 @@
-from google.cloud.exceptions import NotFound
+from google.cloud.exceptions import Conflict, NotFound
 
 
 def test_storage_bucket_and_object_roundtrip(storage_client):
@@ -23,9 +23,23 @@ def test_storage_missing_object_raises_not_found(storage_client):
     bucket.create()
     try:
         try:
-            bucket.blob("nope").download_as_bytes()
+            bucket.blob("nope").reload()
             assert False, "expected NotFound"
-        except NotFound:
-            pass
+        except NotFound as exc:
+            assert exc.errors[0]["reason"] == "notFound"
+            assert exc.errors[0]["domain"] == "global"
+    finally:
+        bucket.delete()
+
+
+def test_storage_duplicate_bucket_raises_conflict(storage_client):
+    bucket = storage_client.bucket("py-bucket-dup")
+    bucket.create()
+    try:
+        try:
+            bucket.create()
+            assert False, "expected Conflict"
+        except Conflict as exc:
+            assert exc.errors[0]["reason"] == "duplicate"
     finally:
         bucket.delete()

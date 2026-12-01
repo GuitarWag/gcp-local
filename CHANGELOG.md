@@ -8,6 +8,422 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-01
+
+### Fixed
+
+- **Test harness readiness window.** The Go test harness now waits up to
+  30s for the emulator to report ready, up from 10s. `TestDashboardStateAPI`
+  flaked once under `-race -shuffle=on` load because the emulator missed
+  the old window; it passed standalone and on rerun. The poll interval
+  stays at 50ms, so the normal path is unchanged.
+
+## [0.33.1] - 2026-12-01
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (232 Go, 76 Python, 63 TypeScript, 371 total — #440 added one Go
+  test after the #436 refresh). Closes #449.
+
+## [0.33.0] - 2026-12-01
+
+### Added
+
+- **Acme Books order-flow scenario test.** The tests now include an
+  end-to-end scenario for a fictional online bookstore. It drives the
+  emulator through the real Go SDKs for Secret Manager, Storage,
+  Pub/Sub, KMS and Firestore. Closes #401.
+
+### Fixed
+
+- **Merged PRs unblock parked issues.** The blocked-issue pass removed the
+  `factory:blocked` label only when the dependency named by the last
+  `<!-- factory:blocked-by #N -->` comment had state CLOSED, so an issue
+  parked on a pull request stayed blocked forever after that PR merged
+  (#289 on #290). It now also unblocks on MERGED, and the orchestrator
+  gains a `--selftest` mode that stubs `gh` and proves each case.
+  Closes #368.
+
+## [0.32.0] - 2026-12-01
+
+### Added
+
+- **Service Usage console page.** A `/console/serviceusage` page with the
+  19-service catalog, a status pill per row and one-click enable/disable,
+  backed by the three console endpoints (list, enable, disable). The
+  console reads and writes the same store records as the REST surface, so
+  the console and `/v1/projects/*/services` agree on the stored state.
+  Closes #398.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (231 Go, 76 Python, 63 TypeScript, 370 total — #395 and #426 each
+  added one Go test after the #416 refresh). Closes #435.
+
+## [0.31.2] - 2026-11-30
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (229 Go, 76 Python, 63 TypeScript, 368 total — the #352 counts
+  went stale within hours), and four ADRs move from proposed to accepted
+  now that their implementations are merged (gemini fixture engine,
+  opencode-pty daemon stop, test binary cleanup, resident time limit).
+  Closes #412.
+
+## [0.31.1] - 2026-11-30
+
+### Fixed
+
+- **Console overview: disabled services render as plain text.** Disabled
+  services in the console overview Services table now render their name as
+  plain text instead of a link to a 404 page; enabled services keep their links.
+
+## [0.31.0] - 2026-11-30
+
+### Added
+
+- **Workflows console page.** The console now renders a Workflows page: every workflow lists with state, revisionId, description and callLogLevel, the detail pane shows the full sourceContents, and one-click delete removes a workflow. Console APIs back the page at `/console/api/workflows/workflows` (list) and `/console/api/workflows/workflow` (detail and delete). Closes #371.
+
+### Fixed
+
+- **Factory: a new resident is not closed at start.** The orchestrator
+  sent "RUN PASS" in the same tick that opened a new janitor or scout tab.
+  At that time the agent did not run yet, so the orchestrator took the tab
+  as exited and closed it, and it opened a new tab every tick. Now the
+  orchestrator sends the first pass one tick later.
+
+## [0.30.0] - 2026-11-30
+
+### Added
+
+- **Cloud Build console page.** The console gains a Cloud Build page with a live builds table (id, status, createTime, startTime, finishTime and timeout). A 3 s poll shows builds move QUEUED → WORKING → SUCCESS, and a one-click cancel button moves a non-terminal build to CANCELLED. The page serves two endpoints: GET /console/api/cloudbuild/builds and POST /console/api/cloudbuild/builds/<id>/cancel. Closes #358.
+
+## [0.29.0] - 2026-11-30
+
+### Added
+
+- **Gemini API emulator (generativelanguage).** gcp-local now serves the
+  Gemini API on the real root paths `/v1beta/models/*` (plus `v1` and
+  `v1alpha`): `generateContent`, `streamGenerateContent` as SSE,
+  `countTokens`, and models list/get. Replies come from a config-driven
+  fixture engine under `services.gemini` — per-model fixture replies,
+  configurable streamed chunk counts, simulated latency, and deterministic
+  token counts, with no inference and no `state.Store` persistence. Error
+  injection knobs (`failFirst`) make the first N calls per model fail with
+  a Gemini-shaped error body; 429 responses carry a `google.rpc.RetryInfo`
+  detail with a configured `retryDelay`, so client retry and backoff paths
+  are testable offline. Auth accepts any API key (`x-goog-api-key` header
+  or `?key=`). A console card shows the service status at
+  `/console/api/gemini/status`. No function calling, embeddings, files API,
+  or model tuning. Closes #38.
+
+### Fixed
+
+- **Factory: close a stuck resident.** When the janitor or the scout works
+  on one pass for `FACTORY_RESIDENT_MAX_MIN` minutes (default 90), the
+  orchestrator closes it and starts a new one. Before this change a model
+  outage kept the janitor busy for hours, and no cleanup ran.
+
+- **TypeScript test harness: delete the built binary.** The vitest global
+  teardown now deletes the gcp-local binary that the setup builds (about
+  43 MB per run). The factory sweep of old test binaries now also matches
+  the folder names that Node.js makes.
+
+## [0.28.0] - 2026-11-30
+
+### Added
+
+- **Pub/Sub console counts.** The Pub/Sub console page now shows a per-subscription counts line (`N queued · M inflight`) under each subscription in the list, refreshed on the existing poll, sourced from the same in-memory queue the peek view reads. The new `GET /console/api/pubsub/counts?topic=<full topic name>` endpoint returns the queued and in-flight counts per subscription. Closes #323.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (192 Go, 55 Python, 57 TypeScript, 304 total — the #283 counts
+  were already stale), and AGENTS.md gains the missing `cloudbuild/` and
+  `workflows/` entries in the services layout. Closes #352.
+
+## [0.27.0] - 2026-11-30
+
+### Added
+
+- **KMS crypto key versions.** The kms service serves the CryptoKeyVersion
+  surface: create, list, get, patch (state only), destroy and restore, plus
+  asymmetricSign, asymmetricDecrypt and getPublicKey on versions. EC
+  (P-256/P-384), RSA (PKCS1 sign, OAEP decrypt) and Ed25519 versions carry
+  real key material generated with the Go standard library, so signatures
+  verify and decryption round-trips with the real client libraries. Requests
+  accept enum fields as names or proto numbers, and crc32c integrity fields
+  use decimal int64 strings, matching the real API. Closes #224.
+
+## [0.26.3] - 2026-11-30
+
+### Fixed
+
+- **Factory: stop a leaking opencode-pty daemon.** The orchestrator now
+  stops an idle `opencode-pty` daemon that holds more than
+  `FACTORY_PTY_PIPES` (default 1000) open pipes. The daemon leaks the pipes
+  of finished shells and used more than 1 GB after one day.
+
+- **Test harness: delete the built binaries.** The Go integration tests now
+  delete the gcp-local and echofn binaries that they build when the run ends.
+  The factory orchestrator also deletes the binaries of killed test runs
+  after 3 hours. Before this change each run left about 130 MB in the temp
+  folder, and the leftovers filled the disk.
+
+## [0.26.2] - 2026-11-30
+
+### Changed
+
+- **A friendlier README for first-time visitors.** The README fixes the
+  stale install download URL, and adds a Quickstart section, a table of
+  contents and a requirements line. The fake credentials file now carries a
+  real RSA key and a token URI that points at the emulator's own `/token`
+  endpoint, so SDK clients authenticate without contacting Google. Closes #55.
+
+### Fixed
+
+- **Factory stops a job that always runs too long.** The second time-limit stop for the same issue and role now counts as a failed attempt. Before, a time-limit stop never counted, so a job that always ran past 150 minutes kept its slot for ever. Set the number of stops with `FACTORY_LIMIT_STOPS`.
+
+## [0.26.1] - 2026-11-30
+
+### Changed
+
+- **Diff-size cap counts non-test lines.** The 1500-line diff cap in
+  `scripts/ci/policy.sh` now excludes `tests/**` the way lockfiles are
+  excluded, so a large feature whose non-test code fits the cap can land
+  with its Go tests in one PR. The service-needs-tests rule still fails a
+  PR that changes `internal/services/` without a test change. Closes #317.
+
+## [0.26.0] - 2026-11-30
+
+### Added
+
+- **iamcredentials signBlob and signJwt.** iam v1 and iamcredentials v1 now serve service account signBlob and signJwt, returning a signed blob or signed JWT alongside the `gcp-local-key-1` key id. Closes #300.
+
+## [0.25.0] - 2026-11-30
+
+### Added
+
+- **IAM Credentials console page.** The console gains an IAM Credentials page with two action forms: Issue Access Token and Issue ID Token. The access-token form returns the token and expiry time from the same sign path as the generateAccessToken REST endpoint. The ID-token form returns the token and its decoded claims, matching the generateIdToken REST endpoint. Both forms use the emulator's RS256-signed metadata service and static tokens. Closes #293.
+
+### Fixed
+
+- **Cloud Build test coverage restored.** The tests lost in the old
+  branch are back: cancel flows, create validation, regional and legacy
+  isolation, list sorting and pagination, trigger duplicate and error
+  handling, regional trigger isolation, restart persistence, and raw
+  error and operation wire shapes. Closes #270.
+
+## [0.24.1] - 2026-11-30
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (173 Go, 48 Python, 51 TypeScript, 272 total), and AGENTS.md notes
+  the sqladmin v1beta4 surface on the cloudsql line. Closes #281.
+
+## [0.24.0] - 2026-11-30
+
+### Added
+
+- **Metadata console page.** The console now has a Metadata page at
+  `/console/metadata` showing the project id, numeric project id,
+  service account email, aliases and scopes, a JWKS card for the
+  published RS256 key, and access-token and ID-token actions. Closes #260.
+
+- **Cloud Build emulator.** `cloudbuild.googleapis.com` v1 builds CRUD and
+  build triggers over REST, on global and regional paths, with a timed
+  `QUEUED -> WORKING -> SUCCESS` lifecycle and longrunning operation views
+  over builds. Builds never run containers. Closes #67.
+
+## [0.23.1] - 2026-11-30
+
+### Fixed
+
+- **Factory fix teams use the open PR.** A fix team took the last PR that GitHub links to the issue, also when that PR was merged and only mentioned the issue. Team f38 started on the merged branch `feat/factory-speed`. The team now takes the last open PR, the same rule as the release script.
+
+## [0.23.0] - 2026-11-29
+
+### Added
+
+- **`gcp-local start --no-daemon --exit-with-parent`.** The emulator stops when the process that started it exits, also after `kill -9`. The Go, Python and TypeScript test harnesses use the flag, so a stopped test run no longer leaves emulators behind. Before this change, factory agents left about 12 emulators every 5 minutes.
+
+## [0.22.0] - 2026-11-29
+
+### Added
+
+- **Workflows API emulator.** The emulator now serves the Workflows
+  `v1` REST surface: workflow definitions CRUD per location, with every
+  mutating call returning an immediately-done Operation that
+  `operations.get` retrieves. Executions and the interpreter land in a
+  follow-up.
+
+- **Bigtable console page.** The web console now has a real Bigtable inspection page with tables, column families, and rows, replacing the stub card. Closes #70.
+
+## [0.21.0] - 2026-11-29
+
+### Added
+
+- **GCS HMAC keys.** The emulator now serves the GCS HMAC key surface:
+  create, list, get, update and delete under
+  `/storage/v1/projects/{project}/hmacKeys`, plus the project service
+  account endpoint. S3-interop tools and the real Go, Python and
+  TypeScript storage SDKs can create and rotate HMAC keys against
+  gcp-local. Closes #225.
+
+### Fixed
+
+- **Factory closes a stuck team.** When a team gets 3 idle nudges with no new commit, the orchestrator closes the team and drops its claim, so the build slot is free for a new team. Set the limit with `FACTORY_TEAM_NUDGES`.
+
+- **Factory survives a GitHub outage.** The orchestrator runs each tick in a subshell, and a failed label count counts as 0. A GitHub 504 on 2026-11-29 gave an empty count, the arithmetic failed, and the orchestrator stopped for 7 hours.
+
+## [0.20.3] - 2026-11-29
+
+### Fixed
+
+- **GCS error reasons.** GCS error responses now carry the `errors` array with `reason`, `domain` and `message` (400 `invalid`, 404 `notFound`, 409 `duplicate`, 405 `httpMethodNotAllowed`, 500 `internalError`), so SDKs and harnesses that read the reason see it. Closes #161.
+
+## [0.20.2] - 2026-11-29
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (173 Go, 29 Python, 25 TypeScript, 227 total), and the CloudSQL row
+  documents the sqladmin v1beta4 surface. Closes #259 and #263.
+
+## [0.20.1] - 2026-11-29
+
+### Added
+
+- **sqladmin test suites.** Python and TypeScript integration suites cover the
+  sqladmin databases, backupRuns, flags and operations surface of the cloudsql
+  service, beside the existing Go suite. Part of #134.
+
+## [0.20.0] - 2026-11-29
+
+### Added
+
+- **Cloud SQL Admin API.** The cloudsql service serves the sqladmin v1beta4
+  REST surface: databases CRUD, backupRuns (newest first, paginated), a static
+  flags table filtered by databaseVersion, and operations.get that reports
+  DONE immediately for polling. Closes #134.
+
+## [0.19.0] - 2026-11-29
+
+### Added
+
+- **Spanner console page.** The /console/spanner page now lists real
+  databases with table and DDL statement counts, tables with row counts,
+  the recorded DDL statements in order, and live sessions. New
+  /console/api/spanner/ JSON endpoints serve the same data for the page.
+  Closes #213.
+
+### Fixed
+
+- **Coverage ratchet re-measures a failing drop.** When a package fails
+  the coverage comparison, `scripts/ci/coverage.sh` now re-measures head
+  and base once and fails only when the drop reproduces on the second
+  measurement, so a one-run coverage loss no longer fails CI.
+  Closes #106.
+
+## [0.18.2] - 2026-11-29
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  now (155 Go, 29 Python, 25 TypeScript, 209 total). Closes #231.
+
+## [0.18.1] - 2026-11-28
+
+### Changed
+
+- **Factory second PRs and resident passes.** A team that needs a second
+  PR files an issue for it and parks its own issue with `factory:blocked`
+  until that issue closes. The orchestrator sends `RUN PASS` again when a
+  resident does not start its pass.
+
+## [0.18.0] - 2026-11-28
+
+### Added
+
+- **CVE dependency scan in CI.** CI now scans the dependencies for CVEs
+  on every push and pull request to main, and on a weekly schedule
+  (Monday 06:00 UTC). The scan uses govulncheck for Go, pnpm audit for
+  the TypeScript dependencies, and pip-audit for Python. A high or
+  critical finding fails CI. Closes #45.
+
+### Fixed
+
+- **Secret Manager.** REST error bodies now carry the `status` field (for example `NOT_FOUND` on a missing secret), matching the real API. Closes #162.
+
+### Security
+
+- **Dependency CVE remediation.** Bump the Go module (otel v1.47.0 family,
+  x/net v0.62.0, x/text v0.44.0, x/crypto v0.58.0, x/sync v0.25.0,
+  x/sys v0.49.0, klauspost/compress v1.20.5, grpc v1.83.2, protobuf v1.36.12),
+  the tests/go module (grpc v1.83.2, x/net v0.62.0, x/text v0.44.0) and the
+  tests/typescript dependencies (vitest v4.1.x, mysql2 v3.23.1) to versions
+  that clear the govulncheck and pnpm audit findings reported by the CVE scan.
+  The Go directive moves to 1.26.0; CI must pin Go >= 1.26.
+
+## [0.17.2] - 2026-11-28
+
+### Fixed
+
+- **Factory residents restart after they exit.** When the janitor or the
+  scout agent exits to the shell, the orchestrator closes its tab and starts
+  a new one. Before, it waited for the dead pane on every tick.
+
+## [0.17.1] - 2026-11-28
+
+### Changed
+
+- BigQuery table resources now carry `tableReference` (plus `id`, `type` and epoch-millisecond timestamps), so real SDK clients can create and fetch tables. Query jobs now run for real: `jobs.query` and `jobs.insert` return a `jobReference`, and `jobs.get` plus `jobs.getQueryResults` serve the cached job and rows. Part of #62.
+
+- Split `internal/services/bigtable/bigtable.go` by area: service wiring moves to `service.go`, the data plane to `data.go`, and table admin to `admin.go`. Wire shapes, error bodies and behaviour are unchanged. Part of #62.
+
+### Fixed
+
+- **Emulator error responses match the real APIs where accept scenarios caught divergences.** BigQuery dataset responses now include the `datasetReference` wrapper, so the Python SDK no longer raises `KeyError` after `create_dataset`. Publishing to a missing Pub/Sub topic names the topic in the NOT_FOUND message. Storage missing-object 404s now carry the GCS-style `errors` array with `reason: "notFound"` and an `X-Goog-Gcs-Base-Ts` header. Resumable uploads with an unknown total size finalise when the client sends the empty `bytes */N` request, instead of looping until the SDK raises `ValueError: Stream is already exhausted.`
+
+## [0.17.0] - 2026-11-28
+
+### Added
+
+- **Terraform acceptance harness.** `tests/terraform/run.sh` runs the
+  hashicorp/google provider (pinned = 8.10.0) against a fresh gcp-local
+  emulator and applies the storage bucket, pubsub topic, pubsub push
+  subscription and secret manager secret resources. The harness asserts
+  each resource through the real Google SDKs, destroys cleanly, and
+  reports the Cloud Run v1 gap (issue #94) without failing the run.
+  See docs/terraform.md.
+
+### Fixed
+
+- **Pub/Sub: gRPC `GetSubscription` returns `pushConfig`.** A push
+  subscription created over REST kept its push endpoint only in the REST
+  body. The gRPC response dropped it, so SDK clients that read
+  subscription metadata over gRPC saw a subscription without a push
+  config. Closes #163.
+
+## [0.16.0] - 2026-11-28
+
+### Added
+
+- **Cloud Run v1 admin surface.** Services CRUD (create, list, get,
+  replace, delete) now works on both the regional
+  `/v1/projects/{p}/locations/{l}/services` paths and the namespaced
+  `/v1/apis/serving.knative.dev/v1/namespaces/{p}/services` prefix that
+  the pinned Terraform provider calls, plus `/v1` operations get and
+  list endpoints. Service responses match the real
+  serving.knative.dev/v1 API: `metadata.generation`, Ready conditions,
+  `status.url`, and a verbatim spec echo. Mutations return the real
+  shapes (`Service`, `Service`, empty `Status`), never an operation
+  envelope. Closes #94.
+
 ## [0.15.0] - 2026-11-28
 
 ### Added
@@ -800,7 +1216,41 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.2...HEAD
+[0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
+[0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
+[0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
+[0.32.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.32.0
+[0.31.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.2
+[0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
+[0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
+[0.30.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.30.0
+[0.29.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.29.0
+[0.28.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.28.0
+[0.27.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.27.0
+[0.26.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.3
+[0.26.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.2
+[0.26.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.1
+[0.26.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.26.0
+[0.25.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.25.0
+[0.24.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.1
+[0.24.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.24.0
+[0.23.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.1
+[0.23.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.23.0
+[0.22.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.22.0
+[0.21.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.21.0
+[0.20.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.3
+[0.20.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.2
+[0.20.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.1
+[0.20.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.20.0
+[0.19.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.19.0
+[0.18.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.2
+[0.18.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.1
+[0.18.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.18.0
+[0.17.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.2
+[0.17.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.1
+[0.17.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.17.0
+[0.16.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.16.0
 [0.15.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.15.0
 [0.14.4]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.4
 [0.14.3]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.14.3
