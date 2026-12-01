@@ -15,6 +15,14 @@ import (
 
 const nsSeries = "monitoring/timeseries"
 
+const (
+	statusInvalidArgument    = "INVALID_ARGUMENT"
+	statusNotFound           = "NOT_FOUND"
+	statusAlreadyExists      = "ALREADY_EXISTS"
+	statusFailedPrecondition = "FAILED_PRECONDITION"
+	statusMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+)
+
 type timeSeries struct {
 	Metric     map[string]any `json:"metric"`
 	Resource   map[string]any `json:"resource"`
@@ -66,7 +74,7 @@ func (s *Service) HandleV3(w http.ResponseWriter, r *http.Request, parts []strin
 		s.list(w, r, parts[1])
 		return true
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeErr(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return true
 	}
 }
@@ -74,7 +82,7 @@ func (s *Service) HandleV3(w http.ResponseWriter, r *http.Request, parts []strin
 func (s *Service) create(w http.ResponseWriter, r *http.Request, project string) {
 	var body createRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
 		return
 	}
 	for _, ts := range body.TimeSeries {
@@ -105,6 +113,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	httpresp.JSON(w, code, v)
 }
 
-func writeErr(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": msg}})
+func writeErr(w http.ResponseWriter, code int, status, msg string) {
+	writeJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": msg, "status": status}})
 }
