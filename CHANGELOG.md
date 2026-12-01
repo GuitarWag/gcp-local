@@ -8,6 +8,28 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-01
+
+### Added
+
+- **HelpHive support-bot scenario test.** One test drives the HelpHive
+  end-to-end flow against the emulator. The ticket is stored in Firestore
+  with the real Go SDK. A Gemini fixture model (gemini-2.0-flash) is
+  driven through the real genai SDK: generateContent returns the fixed
+  reply after one injected 429 and a retry, streamGenerateContent returns
+  chunked replies, and countTokens returns the fixture token count. One
+  structured log entry is then written and read back through the official
+  high-level logging client. The emulator now serves the logging v2 gRPC
+  surface (`WriteLogEntries`, `ListLogEntries`), so real
+  `cloud.google.com/go/logging` clients work for log write and read-back.
+  Closes #404.
+
+- **Console storage metadata.** The storage console page now shows per-object content type, size, updated time and MD5 next to the body and the text/hex mode, and per-bucket location and created time. The preview endpoint returns the same metadata. Closes #433.
+
+### Changed
+
+- **Test-count refresh script.** scripts/test-counts.sh measures the Go, Python and TypeScript suites (Go via `go test -list '.*' ./...`, Python via pytest collect-only, TypeScript via vitest list), excludes acceptance fixtures (zz_holdout_* / test_zz_holdout_*), and rewrites the five test-count lines in README.md atomically. It exits without touching the README when a tool is missing, a measurement fails or returns empty output, or a README anchor is missing or unmatched. This PR lands the refreshed README in the same PR, so main shows the real counts at merge time. Closes #453.
+
 ## [0.37.0] - 2026-12-01
 
 ### Added
@@ -1284,7 +1306,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.0
 [0.37.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.37.0
 [0.36.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.36.0
 [0.35.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.35.0
