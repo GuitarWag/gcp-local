@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-01
+
+### Added
+
+- **Bigtable ReadModifyWriteRow and PingAndWarm.** The emulator now serves ReadModifyWriteRow on `google.bigtable.v2.Bigtable`: increment and append rules apply to the latest cell of the target column, in order, with the row written atomically and a failed rule persisting nothing (unknown table returns NotFound; increment on a non-8-byte cell returns InvalidArgument). PingAndWarm also answers the connection-priming connect. Covered by the Go, Python and TypeScript SDK acceptance tests: `TestBigtableReadModifyWrite` in `tests/go/bigtable_test.go`, `tests/python/test_bigtable_rmw.py` and `tests/typescript/bigtable_rmw.spec.ts`. Closes #509.
+
 ## [0.39.1] - 2026-12-01
 
 ### Changed
@@ -1355,7 +1361,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.40.0
 [0.39.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.1
 [0.39.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.0
 [0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
