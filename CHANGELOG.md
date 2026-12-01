@@ -8,6 +8,25 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-01
+
+### Added
+
+- **Acme Books order-flow scenario test.** The tests now include an
+  end-to-end scenario for a fictional online bookstore. It drives the
+  emulator through the real Go SDKs for Secret Manager, Storage,
+  Pub/Sub, KMS and Firestore. Closes #401.
+
+### Fixed
+
+- **Merged PRs unblock parked issues.** The blocked-issue pass removed the
+  `factory:blocked` label only when the dependency named by the last
+  `<!-- factory:blocked-by #N -->` comment had state CLOSED, so an issue
+  parked on a pull request stayed blocked forever after that PR merged
+  (#289 on #290). It now also unblocks on MERGED, and the orchestrator
+  gains a `--selftest` mode that stubs `gh` and proves each case.
+  Closes #368.
+
 ## [0.32.0] - 2026-12-01
 
 ### Added
@@ -1179,7 +1198,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
 [0.32.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.32.0
 [0.31.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.2
 [0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
