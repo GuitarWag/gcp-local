@@ -1,9 +1,0 @@
-# Review-adjudicated policy exceptions.
-# An entry lets one policy ratchet grow when the review stage adjudicated
-# the growth as an exception on the PR that carries this file.
-# One entry per line: <ratchet name> | <reference>
-# <ratchet name> is the exact name from the ratchet() calls in policy.sh.
-# <reference> names the PR and the review round that adjudicated it.
-# policy.sh prints the reference with the exception. Ratchets only; a
-# hard policy failure never qualifies. Remove an entry when its
-# underlying cause is fixed.
