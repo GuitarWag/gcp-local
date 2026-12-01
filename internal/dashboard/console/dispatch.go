@@ -119,6 +119,11 @@ func (s *Service) pageHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.pageGemini, true
+	case serviceusagePageID:
+		if s.opts.ServiceUsage == nil {
+			return nil, false
+		}
+		return s.pageServiceUsage, true
 	}
 	return nil, false
 }
@@ -238,6 +243,11 @@ func (s *Service) apiHandler(id string) (http.HandlerFunc, bool) {
 			return nil, false
 		}
 		return s.apiGemini, true
+	case serviceusagePageID:
+		if s.opts.ServiceUsage == nil {
+			return nil, false
+		}
+		return s.apiServiceUsage, true
 	}
 	return nil, false
 }
