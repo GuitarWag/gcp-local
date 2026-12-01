@@ -302,9 +302,8 @@ func (a *adminServer) UpdateBackup(_ context.Context, req *btapb.UpdateBackupReq
 	if err != nil {
 		return nil, err
 	}
-	now := microsNow()
 	for _, path := range req.GetUpdateMask().GetPaths() {
-		if err := applyBackupMaskField(rec, reqBackup, path, now); err != nil {
+		if err := applyBackupMaskField(rec, reqBackup, path); err != nil {
 			return nil, err
 		}
 	}
@@ -314,8 +313,9 @@ func (a *adminServer) UpdateBackup(_ context.Context, req *btapb.UpdateBackupReq
 	return backupProto(rec), nil
 }
 
-// applyBackupMaskField applies one masked field to rec.
-func applyBackupMaskField(rec *backupRecord, reqBackup *btapb.Backup, path string, now int64) error {
+// applyBackupMaskField applies one masked field to rec. Expire bounds
+// anchor to StartTime (creation time), not the request time.
+func applyBackupMaskField(rec *backupRecord, reqBackup *btapb.Backup, path string) error {
 	switch path {
 	case "expire_time":
 		ts := microsOf(reqBackup.GetExpireTime())
