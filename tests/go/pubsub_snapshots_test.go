@@ -2,6 +2,7 @@ package gcplocaltest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -390,6 +391,124 @@ func TestPubSubSeekToTimeReplaysAcked(t *testing.T) {
 	got := pullSync(t, client, ctx, "goseekr-s", 10)
 	if len(got) != 1 || got[0] != "replay-1" {
 		t.Errorf("after seek = %v, want [replay-1]", got)
+	}
+}
+
+// TestPubSubSeekRestoreKeepsPublishOrder pins the seek ordering rule: a time
+// seek that drops as many queue entries as it restores must still deliver the
+// rejoined history messages in publish order. Review round-3 finding 1: equal
+// drop/rejoin counts used to skip the sort and deliver [m3, m2].
+func TestPubSubSeekRestoreKeepsPublishOrder(t *testing.T) {
+	em := testutil.Start(t)
+	client := newPubSubClient(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	topic, err := client.CreateTopic(ctx, "goseeko-t")
+	if err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+	sub, err := client.CreateSubscription(ctx, "goseeko-s", pubsub.SubscriptionConfig{
+		Topic: topic, AckDeadline: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+
+	publishSync(t, topic, ctx, "m1", "m2", "m3")
+
+	base := "http://" + em.Host + "/v1/projects/" + project
+
+	// Raw REST pull: m1 and m2 in delivery order.
+	resp, body := doJSON(t, http.MethodPost, base+"/subscriptions/goseeko-s:pull", map[string]any{
+		"maxMessages":       2,
+		"returnImmediately": true,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pull: %d %s", resp.StatusCode, body)
+	}
+	type pulledMsg struct {
+		AckID   string `json:"ackId"`
+		Message struct {
+			Data        string `json:"data"`
+			PublishTime string `json:"publishTime"`
+		} `json:"message"`
+	}
+	var pullResp struct {
+		ReceivedMessages []pulledMsg `json:"receivedMessages"`
+	}
+	if err := json.Unmarshal(body, &pullResp); err != nil {
+		t.Fatalf("decode pull: %v", err)
+	}
+	if len(pullResp.ReceivedMessages) != 2 {
+		t.Fatalf("pull = %d messages, want 2", len(pullResp.ReceivedMessages))
+	}
+	gotData := make([]string, 0, 2)
+	for _, m := range pullResp.ReceivedMessages {
+		raw, err := base64.StdEncoding.DecodeString(m.Message.Data)
+		if err != nil {
+			t.Fatalf("decode message data: %v", err)
+		}
+		gotData = append(gotData, string(raw))
+	}
+	if gotData[0] != "m1" || gotData[1] != "m2" {
+		t.Fatalf("pull = %v, want [m1 m2]", gotData)
+	}
+	m1Time, err := time.Parse(time.RFC3339Nano, pullResp.ReceivedMessages[0].Message.PublishTime)
+	if err != nil {
+		t.Fatalf("parse m1 publishTime: %v", err)
+	}
+
+	// m1 goes back to the queue unacked.
+	resp, body = doJSON(t, http.MethodPost, base+"/subscriptions/goseeko-s:modifyAckDeadline", map[string]any{
+		"ackIds":             []string{pullResp.ReceivedMessages[0].AckID},
+		"ackDeadlineSeconds": 0,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("modifyAckDeadline: %d %s", resp.StatusCode, body)
+	}
+
+	// m2 is acked: it moves to the seek history.
+	resp, body = doJSON(t, http.MethodPost, base+"/subscriptions/goseeko-s:acknowledge", map[string]any{
+		"ackIds": []string{pullResp.ReceivedMessages[1].AckID},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("acknowledge: %d %s", resp.StatusCode, body)
+	}
+
+	// Dropped == restored == 1: the queue rejoins out of publish order on
+	// the unfixed code and the queue stays [m3, m2].
+	if err := sub.SeekToTime(ctx, m1Time); err != nil {
+		t.Fatalf("seek: %v", err)
+	}
+
+	// The SDK Receive delivers callbacks in arbitrary order for messages
+	// without ordering keys, so assert the queue's own order via the raw
+	// REST pull instead — that is what the seek fix guarantees.
+	resp, body = doJSON(t, http.MethodPost, base+"/subscriptions/goseeko-s:pull", map[string]any{
+		"maxMessages":       10,
+		"returnImmediately": true,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("final pull: %d %s", resp.StatusCode, body)
+	}
+	var finalResp struct {
+		ReceivedMessages []pulledMsg `json:"receivedMessages"`
+	}
+	if err := json.Unmarshal(body, &finalResp); err != nil {
+		t.Fatalf("decode final pull: %v", err)
+	}
+	got := make([]string, 0, len(finalResp.ReceivedMessages))
+	for _, m := range finalResp.ReceivedMessages {
+		raw, err := base64.StdEncoding.DecodeString(m.Message.Data)
+		if err != nil {
+			t.Fatalf("decode final message data: %v", err)
+		}
+		got = append(got, string(raw))
+	}
+	if len(got) != 2 || got[0] != "m2" || got[1] != "m3" {
+		t.Errorf("after seek = %v, want [m2 m3]", got)
 	}
 }
 

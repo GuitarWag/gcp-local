@@ -1,6 +1,7 @@
 package gcplocaltest
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -10,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	pb "cloud.google.com/go/pubsub/apiv1/pubsubpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
@@ -180,5 +184,197 @@ func TestPubSubPushRetryAfter503(t *testing.T) {
 	_ = json.Unmarshal(body, &pullResp)
 	if len(pullResp.ReceivedMessages) != 0 {
 		t.Errorf("expected message acked after retry, still pullable: %d", len(pullResp.ReceivedMessages))
+	}
+}
+
+// TestPubSubPushSetViaUpdateSubscription pins the nit-5 fix: an UpdateSubscription
+// with updateMask=push_config must start the pusher, so the record and the
+// delivery loop agree. The emulator has no REST update route for subscriptions;
+// the test drives the pb UpdateSubscription client, as the gRPC tests do.
+func TestPubSubPushSetViaUpdateSubscription(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v1/projects/" + project
+
+	var mu sync.Mutex
+	var got []pushBody
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b pushBody
+		if err := json.Unmarshal(raw, &b); err != nil {
+			t.Errorf("push body parse: %v: %s", err, raw)
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		got = append(got, b)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// Pull subscription: same REST pattern as createTopicSub, without a
+	// pushConfig.
+	if resp, body := doJSON(t, http.MethodPut, base+"/topics/pushupd-t", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("create topic: %d %s", resp.StatusCode, body)
+	}
+	subReq := map[string]any{
+		"topic":              "projects/" + project + "/topics/pushupd-t",
+		"ackDeadlineSeconds": 10,
+	}
+	if resp, body := doJSON(t, http.MethodPut, base+"/subscriptions/pushupd-s", subReq); resp.StatusCode != http.StatusOK {
+		t.Fatalf("create sub: %d %s", resp.StatusCode, body)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	subc := pb.NewSubscriberClient(mustGRPCConn(t, em))
+	if _, err := subc.UpdateSubscription(ctx, &pb.UpdateSubscriptionRequest{
+		Subscription: &pb.Subscription{
+			Name:       "projects/" + project + "/subscriptions/pushupd-s",
+			PushConfig: &pb.PushConfig{PushEndpoint: srv.URL},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"push_config"}},
+	}); err != nil {
+		t.Fatalf("update subscription: %v", err)
+	}
+
+	client := newPubSubClient(t, em)
+	publishSync(t, client.Topic("pushupd-t"), ctx, "hello-push-upd")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) < 1 {
+		t.Fatalf("expected push delivery within 2s, got 0")
+	}
+	if got[0].Subscription != "projects/"+project+"/subscriptions/pushupd-s" {
+		t.Errorf("subscription mismatch: %q", got[0].Subscription)
+	}
+}
+
+// TestPubSubPushModifyOnDetachedStaysStopped pins the nit-4 fix:
+// modifyPushConfig on a detached subscription must not start the pusher.
+// The emulator serves modifyPushConfig over gRPC only, so the test drives
+// the pb SubscriberClient, as TestPubSubGRPCModifyPushConfigValidation does.
+func TestPubSubPushModifyOnDetachedStaysStopped(t *testing.T) {
+	em := testutil.Start(t)
+
+	var muA sync.Mutex
+	var gotA []pushBody
+	srvA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b pushBody
+		if err := json.Unmarshal(raw, &b); err != nil {
+			t.Errorf("push body parse: %v: %s", err, raw)
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		muA.Lock()
+		gotA = append(gotA, b)
+		muA.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srvA.Close()
+
+	var muB sync.Mutex
+	var gotB []pushBody
+	srvB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b pushBody
+		if err := json.Unmarshal(raw, &b); err != nil {
+			t.Errorf("push body parse: %v: %s", err, raw)
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		muB.Lock()
+		gotB = append(gotB, b)
+		muB.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srvB.Close()
+
+	publishURL := createTopicSub(t, em, "pushdet-t", "pushdet-s", srvA.URL)
+
+	pubBody := map[string]any{
+		"messages": []map[string]any{
+			{"data": base64.StdEncoding.EncodeToString([]byte("first-push"))},
+		},
+	}
+	if resp, body := doJSON(t, http.MethodPost, publishURL, pubBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("publish: %d %s", resp.StatusCode, body)
+	}
+
+	// Receiver A must see the first push before detaching.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		muA.Lock()
+		n := len(gotA)
+		muA.Unlock()
+		if n >= 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	muA.Lock()
+	n := len(gotA)
+	muA.Unlock()
+	if n < 1 {
+		t.Fatal("expected push delivery to receiver A within 2s")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	client := newPubSubClient(t, em)
+	if _, err := client.DetachSubscription(ctx, "projects/"+project+"/subscriptions/pushdet-s"); err != nil {
+		t.Fatalf("detach: %v", err)
+	}
+
+	// modifyPushConfig to receiver B. On the unfixed code this restarts the
+	// pusher even though the subscription is detached.
+	subc := pb.NewSubscriberClient(mustGRPCConn(t, em))
+	if _, err := subc.ModifyPushConfig(ctx, &pb.ModifyPushConfigRequest{
+		Subscription: "projects/" + project + "/subscriptions/pushdet-s",
+		PushConfig:   &pb.PushConfig{PushEndpoint: srvB.URL},
+	}); err != nil {
+		t.Fatalf("modifyPushConfig: %v", err)
+	}
+
+	// Publish again: the detached sub queues the message, but the pusher
+	// must never start for it.
+	pubBody2 := map[string]any{
+		"messages": []map[string]any{
+			{"data": base64.StdEncoding.EncodeToString([]byte("second-push"))},
+		},
+	}
+	if resp, body := doJSON(t, http.MethodPost, publishURL, pubBody2); resp.StatusCode != http.StatusOK {
+		t.Fatalf("publish: %d %s", resp.StatusCode, body)
+	}
+
+	// Give the pusher time to deliver to B; it must not.
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		muB.Lock()
+		n := len(gotB)
+		muB.Unlock()
+		if n >= 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	muB.Lock()
+	defer muB.Unlock()
+	if len(gotB) >= 1 {
+		t.Errorf("receiver B received %d pushes on detached sub, want 0", len(gotB))
 	}
 }

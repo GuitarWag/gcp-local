@@ -1,6 +1,7 @@
 package pubsub
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -38,6 +39,12 @@ func (s *Service) updateSubscription(name string, mask []string, labels map[stri
 	if err := s.putSubscription(sub); err != nil {
 		return subscriptionResource{}, err
 	}
+	if slices.Contains(mask, "push_config") {
+		s.stopPusher(name)
+		if sub.PushConfig != nil && sub.PushConfig.PushEndpoint != "" && !sub.Detached {
+			s.startPusher(sub)
+		}
+	}
 	return sub, nil
 }
 
@@ -59,7 +66,7 @@ func (s *Service) modifyPushConfig(name string, push *pushConfig) error {
 		return err
 	}
 	s.stopPusher(name)
-	if !clears {
+	if !clears && !sub.Detached {
 		s.startPusher(sub)
 	}
 	return nil
@@ -118,6 +125,7 @@ func (s *Service) seek(subName string, at time.Time, snapshot string) error {
 	// only a fresh pull can deliver them again.
 	hist := s.history[subName]
 	restored := hist[:0]
+	rejoined := 0
 	for _, m := range hist {
 		if !m.Message.PublishTime.After(at) {
 			restored = append(restored, m)
@@ -127,9 +135,10 @@ func (s *Service) seek(subName string, at time.Time, snapshot string) error {
 		m.Deadline = time.Time{}
 		m.AckID = ""
 		kept = append(kept, m)
+		rejoined++
 	}
 	s.history[subName] = restored
-	if len(kept) != len(q) {
+	if rejoined > 0 {
 		// Restores append out of publish order; Seq order keeps delivery
 		// order stable for the next pull.
 		sort.Slice(kept, func(i, j int) bool { return kept[i].Seq < kept[j].Seq })
