@@ -8,6 +8,23 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-01
+
+### Added
+
+- **Service Usage console page.** A `/console/serviceusage` page with the
+  19-service catalog, a status pill per row and one-click enable/disable,
+  backed by the three console endpoints (list, enable, disable). The
+  console reads and writes the same store records as the REST surface, so
+  the console and `/v1/projects/*/services` agree on the stored state.
+  Closes #398.
+
+### Changed
+
+- **Docs refreshed by the janitor.** README test counts match the suites
+  again (231 Go, 76 Python, 63 TypeScript, 370 total — #395 and #426 each
+  added one Go test after the #416 refresh). Closes #435.
+
 ## [0.31.2] - 2026-11-30
 
 ### Changed
@@ -1162,7 +1179,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.31.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.32.0
 [0.31.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.2
 [0.31.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.1
 [0.31.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.31.0
