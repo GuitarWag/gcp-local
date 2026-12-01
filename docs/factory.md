@@ -163,6 +163,7 @@ dead worktrees, are the janitor's job.
 | Time-limit stops for one issue and role before a stop counts as a failed attempt | 2 | `FACTORY_LIMIT_STOPS` |
 | Minutes a resident (janitor, scout) can work on one pass before the orchestrator closes it and starts a new one | 90 | `FACTORY_RESIDENT_MAX_MIN` |
 | Open pipes of an idle `opencode-pty` daemon before the orchestrator stops it | 1000 | `FACTORY_PTY_PIPES` |
+| Free memory percentage under which no new job or team starts | 20 | `FACTORY_MIN_FREE_MEM` |
 | Issues in build or fix that stop new spec and plan jobs | 8 | `FACTORY_BUILD_WIP` |
 | Review rounds before flag | 3 | (review role) |
 | Failed attempts before flag | 3 | `FACTORY_MAX_FAILS` |
