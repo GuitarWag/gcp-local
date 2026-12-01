@@ -1,7 +1,7 @@
 ---
 id: 20261130-032100-bigtable-cluster-less-backup-storage
 title: "bigtable: cluster-less backup storage"
-status: proposed
+status: accepted
 date: 2026-11-30
 branch: factory/302
 worktree: f302
