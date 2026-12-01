@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { KeyManagementServiceClient } from "@google-cloud/kms";
 
 const PROJECT = "local-project";
 
@@ -18,9 +19,42 @@ async function j(method: string, url: string, body?: unknown) {
   return { status: res.status, body: text ? JSON.parse(text) : undefined };
 }
 
-describe("kms", () => {
-  const base = () => `http://${host()}/v1/projects/${PROJECT}/locations/us/keyRings`;
+function newKmsClient(): KeyManagementServiceClient {
+  const h = process.env.GCP_LOCAL_HOST; // "localhost:PORT"
+  if (!h) throw new Error("GCP_LOCAL_HOST not set");
+  const [servicePath, portStr] = h.split(":");
+  return new KeyManagementServiceClient({
+    fallback: true,
+    projectId: "local-project",
+    servicePath,
+    port: Number(portStr),
+    protocol: "http",
+    auth: { getClient: async () => ({}), fetch: (url, init = {}) => fetch(url, init) },
+  });
+}
 
+const SDK_PARENT = `projects/${PROJECT}/locations/us-central1`;
+
+async function createMacVersion(ringId: string, keyId: string) {
+  const client = newKmsClient();
+  const [ring] = await client.createKeyRing({ parent: SDK_PARENT, keyRingId: ringId });
+  const [key] = await client.createCryptoKey({
+    parent: ring.name,
+    cryptoKeyId: keyId,
+    cryptoKey: { purpose: "MAC" },
+  });
+  const [version] = await client.createCryptoKeyVersion({
+    parent: key.name,
+    cryptoKeyVersion: { algorithm: "HMAC_SHA256" },
+  });
+  return { client, key, version };
+}
+
+function base(): string {
+  return `http://${host()}/v1/projects/${PROJECT}/locations/us/keyRings`;
+}
+
+describe("kms", () => {
   it("encrypt and decrypt round-trip", async () => {
     expect((await j("POST", `${base()}?keyRingId=ts-ring`)).status).toBe(200);
     expect((await j("POST", `${base()}/ts-ring/cryptoKeys?cryptoKeyId=k`, { purpose: "ENCRYPT_DECRYPT" })).status).toBe(200);
@@ -48,5 +82,80 @@ describe("kms", () => {
       ciphertext: raw.toString("base64"),
     });
     expect(dec.status).not.toBe(200);
+  });
+});
+
+describe("kms (SDK)", () => {
+  it("creates a MAC key ring, crypto key, and version", async () => {
+    const { key, version } = await createMacVersion("ts-sdk-create-ring", "ts-sdk-create-mac");
+
+    expect(key.purpose).toBe("MAC");
+    expect(version.algorithm).toBe("HMAC_SHA256");
+  });
+
+  it("macSign returns a 32-byte mac", async () => {
+    const { client, version } = await createMacVersion("ts-sdk-sign-ring", "ts-sdk-sign-mac");
+
+    const [sign] = await client.macSign({
+      name: version.name,
+      data: Buffer.from("mac payload ts"),
+    });
+
+    expect(sign.mac).toBeTruthy();
+    const mac = Buffer.from(sign.mac as Uint8Array);
+    expect(mac.length).toBe(32);
+  });
+
+  it("macVerify succeeds on the same data and mac", async () => {
+    const { client, version } = await createMacVersion("ts-sdk-verify-ring", "ts-sdk-verify-mac");
+
+    const data = Buffer.from("mac payload ts");
+    const [sign] = await client.macSign({ name: version.name, data });
+    const [verify] = await client.macVerify({
+      name: version.name,
+      data,
+      mac: Buffer.from(sign.mac as Uint8Array),
+    });
+
+    expect(verify.success).toBe(true);
+  });
+
+  it("macVerify reports success=false on a tampered mac", async () => {
+    const { client, version } = await createMacVersion("ts-sdk-tamper-ring", "ts-sdk-tamper-mac");
+
+    const data = Buffer.from("mac payload ts");
+    const [sign] = await client.macSign({ name: version.name, data });
+    const tampered = Buffer.from(sign.mac as Uint8Array);
+    tampered[0] ^= 0xff;
+
+    const [verify] = await client.macVerify({
+      name: version.name,
+      data,
+      mac: tampered,
+    });
+
+    expect(verify.success).toBe(false);
+  });
+
+  it("macSign rejects with a 400 on invalid base64 data", async () => {
+    // The SDK never sends invalid base64 data: protobuf-js base64-decodes
+    // string bytes client-side and throws "invalid encoding" before any
+    // request goes out. The invalid-base64 check on the wire is only
+    // reachable with a raw REST call, so this test posts straight at the
+    // macSign endpoint (same style as the REST tests above).
+    const ringId = "ts-sdk-bad-ring";
+    const keyId = "ts-sdk-bad-mac";
+    const res = await j("POST", `${base()}?keyRingId=${ringId}`);
+    expect(res.status).toBe(200);
+    const keyRes = await j("POST", `${base()}/${ringId}/cryptoKeys?cryptoKeyId=${keyId}`, { purpose: "MAC" });
+    expect(keyRes.status).toBe(200);
+    const verRes = await j("POST", `${base()}/${ringId}/cryptoKeys/${keyId}/cryptoKeyVersions`, { algorithm: "HMAC_SHA256" });
+    expect(verRes.status).toBe(200);
+
+    const bad = await j("POST", `${base()}/${ringId}/cryptoKeys/${keyId}/cryptoKeyVersions/1:macSign`, {
+      data: "not-valid-base64!!!",
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.message).toContain("base64");
   });
 });

@@ -182,6 +182,27 @@ func TestConsoleStorageAPI(t *testing.T) {
 		t.Fatalf("xml put status = %d", r.StatusCode)
 	}
 
+	// Page: renders the console chrome and references the three API endpoints.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	for _, endpoint := range []string{"/console/api/storage/buckets", "/console/api/storage/objects", "/console/api/storage/preview"} {
+		if !strings.Contains(html, endpoint) {
+			t.Errorf("page body missing %q", endpoint)
+		}
+	}
+
+	// Buckets: every row carries name, class, location and created; created parses as a time.
 	r2, err := http.Get(em.URL("/console/api/storage/buckets"))
 	if err != nil {
 		t.Fatalf("buckets: %v", err)
@@ -194,7 +215,21 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(bResp.Buckets) == 0 {
 		t.Fatalf("no buckets returned")
 	}
+	for _, b := range bResp.Buckets {
+		name, _ := b["name"].(string)
+		for _, field := range []string{"name", "class", "location", "created"} {
+			if v, _ := b[field].(string); v == "" {
+				t.Errorf("bucket %q missing non-empty %q", name, field)
+			}
+		}
+		if created, _ := b["created"].(string); created != "" {
+			if _, err := time.Parse(time.RFC3339, created); err != nil {
+				t.Errorf("bucket %q created %q not a time: %v", name, created, err)
+			}
+		}
+	}
 
+	// Objects: every row carries name, size, contentType, updated and md5; updated parses as RFC3339.
 	r3, err := http.Get(em.URL("/console/api/storage/objects?bucket=ui-bucket"))
 	if err != nil {
 		t.Fatalf("objects: %v", err)
@@ -207,19 +242,55 @@ func TestConsoleStorageAPI(t *testing.T) {
 	if len(oResp.Objects) == 0 {
 		t.Fatalf("no objects returned")
 	}
+	for _, o := range oResp.Objects {
+		name, _ := o["name"].(string)
+		for _, field := range []string{"name", "size", "contentType", "updated", "md5"} {
+			if v, _ := o[field].(string); v == "" {
+				t.Errorf("object %q missing non-empty %q", name, field)
+			}
+		}
+		if updated, _ := o["updated"].(string); updated != "" {
+			if _, err := time.Parse(time.RFC3339, updated); err != nil {
+				t.Errorf("object %q updated %q not RFC3339: %v", name, updated, err)
+			}
+		}
+	}
 
+	// Preview: the record carries body, isText, contentType, size, updated and md5.
 	r4, err := http.Get(em.URL("/console/api/storage/preview?bucket=ui-bucket&object=hello.txt"))
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
 	defer r4.Body.Close()
 	var pResp struct {
-		Body   string `json:"body"`
-		IsText bool   `json:"isText"`
+		Body        string `json:"body"`
+		IsText      bool   `json:"isText"`
+		ContentType string `json:"contentType"`
+		Size        string `json:"size"`
+		Updated     string `json:"updated"`
+		MD5         string `json:"md5"`
 	}
 	_ = json.NewDecoder(r4.Body).Decode(&pResp)
 	if !pResp.IsText || pResp.Body != "hello console" {
 		t.Errorf("preview = %+v", pResp)
+	}
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{"contentType", pResp.ContentType},
+		{"size", pResp.Size},
+		{"updated", pResp.Updated},
+		{"md5", pResp.MD5},
+	} {
+		if field.value == "" {
+			t.Errorf("preview missing non-empty %s", field.name)
+		}
+	}
+	if pResp.Updated != "" {
+		if _, err := time.Parse(time.RFC3339, pResp.Updated); err != nil {
+			t.Errorf("preview updated %q not RFC3339: %v", pResp.Updated, err)
+		}
 	}
 }
 
@@ -860,6 +931,101 @@ func TestConsoleBigtableAPI(t *testing.T) {
 			t.Errorf("fresh tables = %s, want []", body)
 		}
 	})
+}
+
+// TestConsoleBigtableRestoreOrder verifies that a restored table keeps a
+// family order counter past its copied families: a family created after
+// the restore must be last in the console bootstrap, not collide with a
+// restored family's order.
+func TestConsoleBigtableRestoreOrder(t *testing.T) {
+	_, admin := bigtableClients(t)
+	base := "http://" + bigtableConsoleHost(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	conf := &bigtable.TableConf{
+		TableID: "restore-order",
+		ColumnFamilies: map[string]bigtable.Family{
+			"f1": {},
+			"f2": {},
+		},
+	}
+	if err := admin.CreateTableFromConf(ctx, conf); err != nil {
+		t.Fatalf("CreateTableFromConf: %v", err)
+	}
+	if err := admin.CreateBackup(ctx, "restore-order", "cluster-order", "bkp-order", time.Now().Add(48*time.Hour)); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+	if err := admin.RestoreTable(ctx, "restored-order", "cluster-order", "bkp-order"); err != nil {
+		t.Fatalf("RestoreTable: %v", err)
+	}
+	if err := admin.CreateColumnFamily(ctx, "restored-order", "f3"); err != nil {
+		t.Fatalf("CreateColumnFamily(f3): %v", err)
+	}
+
+	resp, body := bigtableGet(t, base+"/console/bigtable")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	const bootOpen = `<script type="application/json" id="bigtable-bootstrap">`
+	const bootClose = `</script>`
+	start := strings.Index(string(body), bootOpen)
+	if start < 0 {
+		t.Fatalf("page body missing %q", bootOpen)
+	}
+	payload := string(body[start+len(bootOpen):])
+	end := strings.Index(payload, bootClose)
+	if end < 0 {
+		t.Fatalf("page body missing %q after %q", bootClose, bootOpen)
+	}
+	payload = payload[:end]
+	var boot struct {
+		Tables []struct {
+			Name     string `json:"name"`
+			Families []struct {
+				ID    string `json:"id"`
+				Order uint64 `json:"order"`
+			} `json:"families"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(payload), &boot); err != nil {
+		t.Fatalf("decode bootstrap: %v (%s)", err, payload)
+	}
+	fullName := "projects/testproj/instances/testinst/tables/restored-order"
+	var families []struct {
+		ID    string
+		Order uint64
+	}
+	found := false
+	for _, tb := range boot.Tables {
+		if tb.Name != fullName {
+			continue
+		}
+		found = true
+		for _, f := range tb.Families {
+			families = append(families, struct {
+				ID    string
+				Order uint64
+			}{f.ID, f.Order})
+		}
+	}
+	if !found {
+		t.Fatalf("bootstrap missing restored table %q (%s)", fullName, payload)
+	}
+	if len(families) != 3 {
+		t.Fatalf("restored table families = %d, want 3 (%s)", len(families), payload)
+	}
+	seen := map[uint64]string{}
+	for _, f := range families {
+		if prev, ok := seen[f.Order]; ok {
+			t.Errorf("families %q and %q share order %d", prev, f.ID, f.Order)
+		}
+		seen[f.Order] = f.ID
+	}
+	if families[len(families)-1].ID != "f3" {
+		t.Errorf("last family = %q, want f3 (%v)", families[len(families)-1].ID, families)
+	}
 }
 
 // TestConsoleSpannerAPI seeds a database and tables through the real
@@ -2354,5 +2520,81 @@ func TestConsoleOverviewDisabledRows(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
+	}
+}
+
+// TestConsoleMonitoringLastValue seeds a time series over the real REST
+// surface and checks the console series API carries the last value, and
+// the page renders the Last Value column.
+func TestConsoleMonitoringLastValue(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v3/projects/local-project/timeSeries"
+
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"timeSeries": []map[string]any{
+			{
+				"metric":     map[string]any{"type": "custom.googleapis.com/console-last-value"},
+				"resource":   map[string]any{"type": "global"},
+				"metricKind": "GAUGE",
+				"valueType":  "INT64",
+				"points": []map[string]any{
+					{"interval": map[string]any{"endTime": "2026-01-01T00:00:00Z"}, "value": map[string]any{"int64Value": 42}},
+				},
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/monitoring/series"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("series: %d %s", resp.StatusCode, body)
+	}
+	var series struct {
+		Series []map[string]any `json:"series"`
+	}
+	if err := json.Unmarshal(body, &series); err != nil {
+		t.Fatalf("decode series: %v body=%s", err, body)
+	}
+	var row map[string]any
+	for _, s := range series.Series {
+		if s["metricType"] == "custom.googleapis.com/console-last-value" {
+			row = s
+			break
+		}
+	}
+	if row == nil {
+		t.Fatalf("seeded series missing from console API: %s", body)
+	}
+	if s, _ := row["metricType"].(string); s != "custom.googleapis.com/console-last-value" {
+		t.Errorf("metricType = %v, want seeded metric", row["metricType"])
+	}
+	if s, _ := row["lastEndTime"].(string); s != "2026-01-01T00:00:00Z" {
+		t.Errorf("lastEndTime = %v, want 2026-01-01T00:00:00Z", row["lastEndTime"])
+	}
+	lv, ok := row["lastValue"].(map[string]any)
+	if !ok {
+		t.Fatalf("lastValue missing or not an object: %s", body)
+	}
+	if got, _ := lv["int64Value"].(float64); got != 42 {
+		t.Errorf("lastValue.int64Value = %v, want 42", lv["int64Value"])
+	}
+
+	page, err := http.Get(em.URL("/console/monitoring"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	pageText := string(pageBody)
+	if !strings.Contains(pageText, "<th>Last Value</th>") {
+		t.Errorf("page body missing the Last Value column header")
+	}
+	if !strings.Contains(pageText, "renderLastValue") {
+		t.Errorf("page body missing the lastValue rendering script")
 	}
 }
