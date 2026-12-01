@@ -9,6 +9,18 @@ import (
 )
 
 const (
+	segmentProjects           = "projects"
+	famMetricDescriptors      = "metricDescriptors"
+	famResourceDescriptors    = "monitoredResourceDescriptors"
+	famChannelDescriptors     = "notificationChannelDescriptors"
+	famAlertPolicies          = "alertPolicies"
+	famAlerts                 = "alerts"
+	famNotificationChannels   = "notificationChannels"
+	mutatedBy                 = "gcp-local"
+	descriptorLabelStringType = "STRING"
+)
+
+const (
 	statusInvalidArgument    = "INVALID_ARGUMENT"
 	statusNotFound           = "NOT_FOUND"
 	statusAlreadyExists      = "ALREADY_EXISTS"
@@ -32,21 +44,21 @@ func (s *Service) Register(_ *http.ServeMux) {}
 // It returns false for unknown families so the gateway keeps its
 // fall-through for other /v3/projects/{p} paths.
 func (s *Service) HandleV3(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 3 || parts[0] != "projects" {
+	if len(parts) < 3 || parts[0] != segmentProjects {
 		return false
 	}
 	switch parts[2] {
 	case "timeSeries":
 		return s.handleSeries(w, r, parts)
-	case "metricDescriptors":
+	case famMetricDescriptors:
 		return s.HandleMetricDescriptors(w, r, parts)
-	case "monitoredResourceDescriptors", "notificationChannelDescriptors":
+	case famResourceDescriptors, famChannelDescriptors:
 		return s.HandleDescriptors(w, r, parts)
-	case "alertPolicies":
+	case famAlertPolicies:
 		return s.HandleAlertPolicies(w, r, parts)
-	case "alerts":
+	case famAlerts:
 		return s.handleAlertsV3(w, r, parts)
-	case "notificationChannels":
+	case famNotificationChannels:
 		return s.HandleNotificationChannels(w, r, parts)
 	}
 	return false
