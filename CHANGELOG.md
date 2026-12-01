@@ -8,6 +8,19 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-01
+
+### Added
+
+- **CI recipe module.** A new standalone Go module tests/ci-recipe with one
+  scenario test per service env var in the README CI recipe (Storage, Pub/Sub,
+  Firestore), driving the Bluepeak Robotics order dispatch app with the real
+  SDK clients and no mocks.
+
+### Changed
+
+- Refresh README test counts: 233 Go, 76 Python, 63 TypeScript, 372 total. Closes #464.
+
 ## [0.33.2] - 2026-12-01
 
 ### Fixed
@@ -1216,7 +1229,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.33.2...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.34.0
 [0.33.2]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.2
 [0.33.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.1
 [0.33.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.33.0
