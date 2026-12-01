@@ -12,6 +12,9 @@ var validIdent = regexp.MustCompile(`^[A-Za-z0-9_\-]+$`)
 const (
 	kindKey   = "kind"
 	tablesSeg = "tables"
+
+	// sqliteTypeReal is the SQLite storage type for float columns.
+	sqliteTypeReal = "REAL"
 )
 
 // BigQuery type names shared by schema translation and query results.
