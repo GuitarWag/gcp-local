@@ -10,12 +10,12 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
-// State namespaces. Both go into the /admin/reset namespace list. They
-// are exported because /admin/reset in the gateway needs them before the
-// CRUD routes land.
+// State namespaces. All go into the /admin/reset namespace list and are
+// exported because /admin/reset in the gateway needs them.
 const (
 	NamespaceWorkflows  = "workflows/workflows"
 	NamespaceOperations = "workflows/operations"
+	NamespaceExecutions = "workflows/executions"
 )
 
 // Wire literals shared by the CRUD and operations handlers.
@@ -51,7 +51,7 @@ func New(store state.Store, cfg *config.Config) (*Service, error) {
 
 func (s *Service) Name() string              { return kindWorkflows }
 func (s *Service) Register(_ *http.ServeMux) {}
-func (s *Service) Stop()                     {}
+func (s *Service) Stop()                     { s.stopRunners() }
 
 // HandleV1 dispatches /v1/projects/{p}/locations/{l}/workflows/... and
 // .../operations/... routes for workflows.googleapis.com/v1. It returns
@@ -74,23 +74,73 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	}
 }
 
-// dispatchWorkflows routes the workflow collection and item paths.
+// dispatchWorkflows routes the workflow and execution paths.
 func (s *Service) dispatchWorkflows(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	project, loc := parts[1], parts[3]
-	switch len(parts) {
-	case 5:
+	switch {
+	case len(parts) == 5:
 		s.workflowCollection(w, r, project, loc)
 		return true
-	case 6:
+	case len(parts) == 6:
 		if parts[5] == "" || strings.Contains(parts[5], ":") {
-			// Executions live under .../workflows/{w}/executions and
-			// colon-verbs belong to the gateway; leave both unclaimed.
+			// Colon-verbs belong to the gateway; leave them unclaimed.
 			return false
 		}
 		s.workflowItem(w, r, project, loc, parts[5])
 		return true
+	case len(parts) == 7 && parts[6] == "executions":
+		s.executionCollection(w, r, project, loc, parts[5])
+		return true
+	case len(parts) == 8 && parts[6] == "executions":
+		exeID, verb, found := strings.Cut(parts[7], ":")
+		if found {
+			if verb != "cancel" || exeID == "" {
+				// Only :cancel is routed; other colon-verbs fall through.
+				return false
+			}
+			s.executionCancel(w, r, project, loc, parts[5], exeID)
+			return true
+		}
+		if exeID == "" {
+			return false
+		}
+		s.executionItem(w, r, project, loc, parts[5], exeID)
+		return true
 	default:
 		return false
+	}
+}
+
+// executionCollection handles POST (create) and GET (list) on
+// .../workflows/{w}/executions.
+func (s *Service) executionCollection(w http.ResponseWriter, r *http.Request, project, loc, wfID string) {
+	switch r.Method {
+	case http.MethodPost:
+		s.handleCreateExecution(w, r, project, loc, wfID)
+	case http.MethodGet:
+		s.handleListExecutions(w, r, project, loc, wfID)
+	default:
+		httpresp.Err(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// executionItem handles GET on .../workflows/{w}/executions/{e}.
+func (s *Service) executionItem(w http.ResponseWriter, r *http.Request, project, loc, wfID, exeID string) {
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetExecution(w, r, project, loc, wfID, exeID)
+	default:
+		httpresp.Err(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// executionCancel handles POST on .../workflows/{w}/executions/{e}:cancel.
+func (s *Service) executionCancel(w http.ResponseWriter, r *http.Request, project, loc, wfID, exeID string) {
+	switch r.Method {
+	case http.MethodPost:
+		s.handleCancelExecution(w, r, project, loc, wfID, exeID)
+	default:
+		httpresp.Err(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 

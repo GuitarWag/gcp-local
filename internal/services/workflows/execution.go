@@ -16,11 +16,6 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
 
-// NamespaceExecutions is the store namespace for execution records. Wave 3
-// adds it to the /admin/reset list and routes the execution paths; the
-// constant lives here next to the execution code.
-const NamespaceExecutions = "workflows/executions"
-
 // maxArgumentBytes is the real workflowexecutions limit on the argument
 // string (32KB).
 const maxArgumentBytes = 32 * 1024

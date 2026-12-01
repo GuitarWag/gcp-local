@@ -124,5 +124,8 @@ func (g *Gateway) stopServices(shutdownCtx context.Context) {
 	if g.cb != nil {
 		g.cb.Stop()
 	}
+	if g.wf != nil {
+		g.wf.Stop()
+	}
 	stopGRPC(g.grpc, 3*time.Second)
 }
