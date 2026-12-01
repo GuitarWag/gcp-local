@@ -16,7 +16,19 @@ window.__page = function () {
   var ptOut = document.getElementById('plaintext-out');
   var encForm = document.getElementById('enc-form');
   var decForm = document.getElementById('dec-form');
+  var versionsEmpty = document.getElementById('versions-empty');
+  var versionsTable = document.getElementById('versions-table');
   var state = { ring: '', key: '' };
+
+  function versionsTbody() {
+    if (!versionsTable) return null;
+    return versionsTable.tBodies && versionsTable.tBodies[0];
+  }
+  function clearVersions() {
+    var tbody = versionsTbody();
+    if (tbody) tbody.innerHTML = '';
+    if (versionsEmpty) versionsEmpty.hidden = false;
+  }
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -29,7 +41,7 @@ window.__page = function () {
       (data.keyRings || []).forEach(function (k) {
         var li = gcp.el('li', { 'data-key': k.name, text: k.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; });
+        li.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); clearVersions(); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; });
         ringsEl.appendChild(li);
       });
     });
@@ -41,9 +53,31 @@ window.__page = function () {
       (data.cryptoKeys || []).forEach(function (k) {
         var li = gcp.el('li', { 'data-key': k.name, text: k.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; });
+        li.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; loadVersions(); });
         keysEl.appendChild(li);
       });
+    });
+  }
+  function loadVersions() {
+    if (!state.key) { clearVersions(); return; }
+    return gcp.getJSON('/console/api/kms/versions?key=' + encodeURIComponent(state.key)).then(function (data) {
+      var tbody = versionsTbody();
+      var rows = (data && data.versions) || [];
+      if (tbody) {
+        tbody.innerHTML = '';
+        rows.forEach(function (v) {
+          var tr = gcp.el('tr');
+          tr.appendChild(gcp.el('td', { text: String(v.number), class: 'num' }));
+          tr.appendChild(gcp.el('td', { text: v.state || '' }));
+          tr.appendChild(gcp.el('td', { text: v.algorithm || '' }));
+          tr.appendChild(gcp.el('td', { text: v.protectionLevel || '' }));
+          tr.appendChild(gcp.el('td', { text: v.createTime || '' }));
+          tr.appendChild(gcp.el('td', { text: v.generateTime || '' }));
+          if (v.destroyTime) tr.appendChild(gcp.el('td', { text: v.destroyTime }));
+          tbody.appendChild(tr);
+        });
+      }
+      if (versionsEmpty) versionsEmpty.hidden = rows.length > 0;
     });
   }
   encForm.addEventListener('submit', function (ev) {
@@ -63,6 +97,7 @@ window.__page = function () {
     }).catch(function (e) { ptOut.textContent = 'error: ' + e.message; });
   });
   loadRings();
+  clearVersions();
 };
 `
 
@@ -101,6 +136,18 @@ func (s *Service) apiKMS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"cryptoKeys": keys})
+	case "versions":
+		key := r.URL.Query().Get("key")
+		if key == "" {
+			writeErr(w, http.StatusBadRequest, "key required")
+			return
+		}
+		rows, err := s.opts.KMS.ConsoleCryptoKeyVersions(key)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"versions": rows})
 	case "encrypt":
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
