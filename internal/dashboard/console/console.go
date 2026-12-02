@@ -83,6 +83,8 @@ type ConsoleStorage interface {
 	ConsoleUpload(bucket, object, contentType string, data []byte) error
 	// ConsoleDelete deletes the metadata record and the body record; error if the bucket or the object metadata is missing.
 	ConsoleDelete(bucket, object string) error
+	// ConsoleDownload returns the full object body and the stored content type; error if the bucket, the metadata record or the body record is missing.
+	ConsoleDownload(bucket, object string) ([]byte, string, error)
 }
 
 type ConsolePubSub interface {
