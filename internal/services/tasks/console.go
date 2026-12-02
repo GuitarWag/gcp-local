@@ -2,9 +2,31 @@ package tasks
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/GuitarWag/gcp-local/internal/state"
 )
+
+// consoleError carries the HTTP status the console handler maps into a
+// GCP-style error body via errors.As on interface{ StatusCode() int }.
+type consoleError struct {
+	status int
+	msg    string
+}
+
+func (e *consoleError) Error() string   { return e.msg }
+func (e *consoleError) StatusCode() int { return e.status }
+
+func consoleErr(status int, msg string) error {
+	return &consoleError{status: status, msg: msg}
+}
+
+func storeErr(err error) error {
+	return consoleErr(http.StatusInternalServerError, err.Error())
+}
 
 // ConsoleQueues returns one row per queue, sorted by name.
 func (s *Service) ConsoleQueues() ([]map[string]any, error) {
@@ -62,6 +84,18 @@ func (s *Service) ConsoleTasks(queue string) ([]map[string]any, error) {
 		return a < b
 	})
 	return out, nil
+}
+
+// ConsoleDeleteTask removes the task through the same store path the REST
+// handler does. A missing task errors with status 404.
+func (s *Service) ConsoleDeleteTask(name string) error {
+	if err := s.store.Delete(nsTasks, name); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return consoleErr(http.StatusNotFound, "task not found")
+		}
+		return storeErr(err)
+	}
+	return nil
 }
 
 func lastSegment(name string) string {

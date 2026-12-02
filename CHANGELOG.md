@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-02
+
+### Added
+
+- **Cloud Tasks console create time and delete.** The Cloud Tasks console page now shows each task's create time as an extra column in the task table, and offers a per-row delete button that removes the task through a new console delete endpoint, shows an inline outcome message, and refreshes the list. Closes #633.
+
 ## [0.48.0] - 2026-12-02
 
 ### Added
@@ -1429,7 +1435,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.49.0
 [0.48.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.48.0
 [0.47.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.47.0
 [0.46.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.46.0

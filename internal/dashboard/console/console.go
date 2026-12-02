@@ -109,6 +109,8 @@ type ConsoleSecrets interface {
 type ConsoleTasks interface {
 	ConsoleQueues() ([]map[string]any, error)
 	ConsoleTasks(queue string) ([]map[string]any, error)
+	// ConsoleDeleteTask deletes the task; a missing name errors with status 404.
+	ConsoleDeleteTask(name string) error
 }
 
 type ConsoleScheduler interface {
