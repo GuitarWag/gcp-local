@@ -9,6 +9,7 @@ import (
 const (
 	nsTopics        = "pubsub/topics"
 	nsSubscriptions = "pubsub/subscriptions"
+	nsSchemas       = "pubsub/schemas"
 )
 
 var (
@@ -90,4 +91,17 @@ func DecodeData(s string) ([]byte, error) {
 type pushEnvelope struct {
 	Message      pubsubMessage `json:"message"`
 	Subscription string        `json:"subscription"`
+}
+
+type schemaBlob struct {
+	Name      string           `json:"name"`
+	Type      string           `json:"type"`
+	Revisions []schemaRevision `json:"revisions"`
+}
+
+type schemaRevision struct {
+	RevisionID         string `json:"revisionId"`
+	Type               string `json:"type"`
+	Definition         string `json:"definition"`
+	RevisionCreateTime string `json:"revisionCreateTime"`
 }
