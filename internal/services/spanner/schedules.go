@@ -29,16 +29,12 @@ type backupScheduleRecord struct {
 	retentionDuration *durationpb.Duration
 	encryptionConfig  *adminpb.CreateBackupEncryptionConfig
 	updateTime        time.Time
-	seq               uint64 // insertion order, assigned by recordBackupSchedule
 }
 
-// recordBackupSchedule stores (or overwrites) a schedule record by name and
-// stamps it with the insertion sequence used to order lists.
+// recordBackupSchedule stores (or overwrites) a schedule record by name.
 func (s *Service) recordBackupSchedule(rec *backupScheduleRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.seq++
-	rec.seq = s.seq
 	s.schedules[rec.name] = rec
 }
 
@@ -72,6 +68,19 @@ func (s *Service) listBackupScheduleRecords(database string) []*backupScheduleRe
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
+}
+
+// dropSchedulesForDatabase deletes every schedule record whose name is under
+// the given database. Called when the database is dropped.
+func (s *Service) dropSchedulesForDatabase(database string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := strings.TrimSuffix(database, "/") + "/backupSchedules/"
+	for name := range s.schedules {
+		if strings.HasPrefix(name, prefix) {
+			delete(s.schedules, name)
+		}
+	}
 }
 
 // scheduleProtoOf renders the record as the wire BackupSchedule.

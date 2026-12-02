@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/spanner/admin/database/apiv1"
+	"google.golang.org/api/iterator"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -241,5 +242,47 @@ func TestSpannerSchedule(t *testing.T) {
 	err = admin.DeleteBackupSchedule(ctx, &adminpb.DeleteBackupScheduleRequest{Name: wantName})
 	if status.Code(err) != codes.NotFound {
 		t.Errorf("second delete code = %v, want NotFound (err: %v)", status.Code(err), err)
+	}
+}
+
+func TestSpannerScheduleDropDeletes(t *testing.T) {
+	em := testutil.Start(t)
+	admin := newDatabaseAdminClient(t, em)
+	ctx, cancel := scheduleCtx(t)
+	defer cancel()
+
+	db := createScheduleDatabase(t, admin, "sched-drop")
+	wantName := db + "/backupSchedules/b-drop"
+	_, err := admin.CreateBackupSchedule(ctx, &adminpb.CreateBackupScheduleRequest{
+		Parent:           db,
+		BackupScheduleId: "b-drop",
+		BackupSchedule:   fullBackupSchedule("30 08 * * *", &durationpb.Duration{Seconds: 86400}, true),
+	})
+	if err != nil {
+		t.Fatalf("CreateBackupSchedule: %v", err)
+	}
+	if err := admin.DropDatabase(ctx, &adminpb.DropDatabaseRequest{Database: db}); err != nil {
+		t.Fatalf("DropDatabase: %v", err)
+	}
+	_, err = admin.GetBackupSchedule(ctx, &adminpb.GetBackupScheduleRequest{Name: wantName})
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("GetBackupSchedule after drop code = %v, want NotFound (err: %v)", status.Code(err), err)
+	}
+
+	db2 := createScheduleDatabase(t, admin, "sched-drop")
+	it := admin.ListBackupSchedules(ctx, &adminpb.ListBackupSchedulesRequest{Parent: db2})
+	kept := make([]*adminpb.BackupSchedule, 0)
+	for page, err := it.Next(); err != iterator.Done; page, err = it.Next() {
+		if err != nil {
+			t.Fatalf("ListBackupSchedules after recreate: %v", err)
+		}
+		kept = append(kept, page)
+	}
+	if len(kept) != 0 {
+		t.Errorf("ListBackupSchedules after recreate = %v, want empty", kept)
+	}
+	_, err = admin.GetBackupSchedule(ctx, &adminpb.GetBackupScheduleRequest{Name: wantName})
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("GetBackupSchedule after recreate code = %v, want NotFound (err: %v)", status.Code(err), err)
 	}
 }

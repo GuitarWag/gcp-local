@@ -181,4 +181,25 @@ describe("Spanner backup schedules", () => {
     await expectCode(admin.getBackupSchedule({ name: wantName }), NOT_FOUND);
     await expectCode(admin.deleteBackupSchedule({ name: wantName }), NOT_FOUND);
   });
+
+  it("drops the schedule along with the database", async () => {
+    const db = await createDatabase("sched-drop");
+    await admin.createBackupSchedule({
+      parent: db,
+      backupScheduleId: "b-drop",
+      backupSchedule: schedule("30 08 * * *", 86400),
+    });
+    const wantName = `${db}/backupSchedules/b-drop`;
+
+    await admin.dropDatabase({ database: db });
+    await expectCode(admin.getBackupSchedule({ name: wantName }), NOT_FOUND);
+
+    const db2 = await createDatabase("sched-drop");
+    const [items] = await admin.listBackupSchedules(
+      { parent: db2 },
+      { autoPaginate: false },
+    );
+    expect(items).toHaveLength(0);
+    await expectCode(admin.getBackupSchedule({ name: wantName }), NOT_FOUND);
+  });
 });

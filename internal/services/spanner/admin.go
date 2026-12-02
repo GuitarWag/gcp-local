@@ -107,6 +107,7 @@ func (a *adminServer) DropDatabase(ctx context.Context, req *adminpb.DropDatabas
 		return nil, err
 	}
 	a.svc.cleanupPolicy(req.GetDatabase())
+	a.svc.dropSchedulesForDatabase(req.GetDatabase())
 	return &emptypb.Empty{}, nil
 }
 

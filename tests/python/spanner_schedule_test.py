@@ -169,3 +169,28 @@ def test_spanner_schedule(emulator):
         client.get_backup_schedule(request={"name": want_name})
     with pytest.raises(NotFound):
         client.delete_backup_schedule(request={"name": want_name})
+
+
+def test_dropped_database_deletes_schedule(emulator):
+    client = _client(emulator)
+
+    db = create_database(client, "sched-drop")
+    client.create_backup_schedule(request={
+        "parent": db,
+        "backup_schedule_id": "b-drop",
+        "backup_schedule": schedule(),
+    })
+    want_name = f"{db}/backupSchedules/b-drop"
+
+    client.drop_database(request={"database": db})
+
+    with pytest.raises(NotFound):
+        client.get_backup_schedule(request={"name": want_name})
+
+    db2 = create_database(client, "sched-drop")
+    pages = client.list_backup_schedules(request={"parent": db2}).pages
+    stale = [item for page in pages for item in page.backup_schedules]
+    assert stale == []
+
+    with pytest.raises(NotFound):
+        client.get_backup_schedule(request={"name": want_name})
