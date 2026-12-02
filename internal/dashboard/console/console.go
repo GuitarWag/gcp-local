@@ -30,6 +30,13 @@ const iamcredentialsPageID = "iamcredentials"
 // JSON key, so the literal here would trip the repeated-string lint.
 const iconToken = "token"
 
+// Row/nav map keys the shared row map and nav builder carry into the
+// template; single-sourced so the strings cannot drift.
+const (
+	labelKey = "Label"
+	hrefKey  = "Href"
+)
+
 // Options wires the console to its sibling services. Any service left nil
 // is treated as disabled — the corresponding page is hidden from the
 // sidebar and returns 404 if requested directly.
@@ -281,6 +288,9 @@ type page struct {
 	Icon       string // material-symbols ligature name
 	Endpoint   string // shown on the overview row; not an exact URL, just the obvious surface
 	Enabled    bool
+	Support    string // "working" | "partial" | "stub", sourced from support.go
+	Note       string // README note, sourced from support.go
+	EnvVar     string // SDK env var or em dash, sourced from support.go
 }
 
 func New(store state.Store, opts Options) (*Service, error) {
@@ -323,6 +333,15 @@ func New(store state.Store, opts Options) (*Service, error) {
 		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
 		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/gemini", Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
 	}
+	for i := range s.pages {
+		e, ok := supportTable[s.pages[i].ID]
+		if !ok {
+			return nil, fmt.Errorf("console: no support entry for page %q", s.pages[i].ID)
+		}
+		s.pages[i].Support = e.Level
+		s.pages[i].Note = e.Note
+		s.pages[i].EnvVar = e.EnvVar
+	}
 	return s, nil
 }
 
@@ -336,27 +355,48 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/console/api/", s.routeAPI)
 }
 
+// summaryRow builds one overview row: the static render fields from the
+// support table, the live health status, and — for enabled pages with a
+// count source — the resource count and unit word. A count failure leaves
+// Count and Unit unset; the markup renders an em dash. Disabled rows carry
+// no count.
+func (s *Service) summaryRow(p page) map[string]any {
+	row := map[string]any{
+		labelKey:   p.Label,
+		hrefKey:    p.Href,
+		"Endpoint": p.Endpoint,
+		"Enabled":  p.Enabled,
+		"Status":   "disabled",
+		"Support":  p.Support,
+		"Note":     p.Note,
+		"EnvVar":   p.EnvVar,
+	}
+	if !p.Enabled {
+		return row
+	}
+	row["Status"] = "ready"
+	if s.opts.Health != nil {
+		if st, ok := s.opts.Health.Lookup(p.HealthName); ok {
+			row["Status"] = string(st)
+		}
+	}
+	if src, ok := countSources[p.ID]; ok {
+		if n, ok := src.count(s); ok {
+			row["Count"] = n
+			row["Unit"] = src.unit
+		}
+	}
+	return row
+}
+
 func (s *Service) handleIndex(w http.ResponseWriter, r *http.Request) {
 	summary := make([]map[string]any, 0, len(s.pages))
 	enabled := 0
 	for _, p := range s.pages {
-		row := map[string]any{
-			"Label":    p.Label,
-			"Href":     p.Href,
-			"Endpoint": p.Endpoint,
-			"Enabled":  p.Enabled,
-			"Status":   "disabled",
-		}
 		if p.Enabled {
 			enabled++
-			row["Status"] = "ready"
-			if s.opts.Health != nil {
-				if st, ok := s.opts.Health.Lookup(p.HealthName); ok {
-					row["Status"] = string(st)
-				}
-			}
 		}
-		summary = append(summary, row)
+		summary = append(summary, s.summaryRow(p))
 	}
 	endpoint := r.Host
 	if endpoint == "" {
@@ -418,8 +458,8 @@ func (s *Service) routeAPI(w http.ResponseWriter, r *http.Request) {
 func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID string, data map[string]any) {
 	nav := make([]map[string]any, 0, len(s.pages))
 	nav = append(nav, map[string]any{
-		"Label":  "Overview",
-		"Href":   "/console",
+		labelKey: "Overview",
+		hrefKey:  "/console",
 		"Icon":   "dashboard",
 		"Active": activeID == "",
 	})
@@ -428,8 +468,8 @@ func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID str
 			continue
 		}
 		nav = append(nav, map[string]any{
-			"Label":  p.Label,
-			"Href":   p.Href,
+			labelKey: p.Label,
+			hrefKey:  p.Href,
 			"Icon":   p.Icon,
 			"Active": p.ID == activeID,
 		})
