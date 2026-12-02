@@ -17,6 +17,8 @@ window.__page = function () {
   var previewBody = document.getElementById('preview-body');
   var uploadForm = document.getElementById('upload');
   var uploadStatus = document.getElementById('upload-status');
+  var deleteStatus = document.getElementById('delete-status');
+  var deleteBtn = document.getElementById('delete');
   var state = { bucket: '', object: '' };
 
   function setActive(ul, name) {
@@ -86,6 +88,25 @@ window.__page = function () {
     }).catch(function (e) { uploadStatus.textContent = 'error: ' + e.message; });
   });
 
+  deleteBtn.addEventListener('click', function () {
+    if (!state.bucket) { deleteStatus.textContent = 'select a bucket first'; return; }
+    fetch('/console/api/storage/object?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object), { method: 'DELETE' }).then(function (res) {
+      if (res.status === 204) {
+        deleteStatus.textContent = 'deleted ' + state.object;
+        loadObjects();
+        previewTitle.textContent = 'Preview';
+        previewMeta.innerHTML = '';
+        previewBody.textContent = 'Select an object to preview.';
+      } else {
+        res.text().then(function (t) {
+          var msg = t;
+          try { msg = JSON.parse(t).error.message; } catch (e) {}
+          deleteStatus.textContent = 'error: ' + msg;
+        });
+      }
+    }).catch(function (e) { deleteStatus.textContent = 'error: ' + e.message; });
+  });
+
   loadBuckets();
 };
 `
@@ -133,6 +154,28 @@ func (s *Service) apiStorage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rec)
+	case "object":
+		if r.Method != http.MethodDelete {
+			writeErr(w, http.StatusMethodNotAllowed, "DELETE required")
+			return
+		}
+		bucket := r.URL.Query().Get("bucket")
+		if bucket == "" {
+			writeErr(w, http.StatusBadRequest, "bucket required")
+			return
+		}
+		object := r.URL.Query().Get("object")
+		if object == "" {
+			writeErr(w, http.StatusBadRequest, "object required")
+			return
+		}
+		err := s.opts.Storage.ConsoleDelete(bucket, object)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case "upload":
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")

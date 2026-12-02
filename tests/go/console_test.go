@@ -298,6 +298,100 @@ func TestConsoleStorageAPI(t *testing.T) {
 	}
 }
 
+// TestConsoleStorageDelete seeds a bucket and object through the wire,
+// deletes the object through the console API, and verifies the console
+// reflects the deletion.
+func TestConsoleStorageDelete(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host
+
+	resp, body := doJSON(t, http.MethodPost, base+"/storage/v1/b?project=local-project", map[string]any{"name": "ui-bucket"})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create bucket: %d %s", resp.StatusCode, body)
+	}
+	// XML PUT — same upload path the SDK uses against the emulator.
+	req, _ := http.NewRequest(http.MethodPut, base+"/ui-bucket/hello.txt", strings.NewReader("hello console"))
+	req.Header.Set("Content-Type", "text/plain")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("xml put: %v", err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("xml put status = %d", r.StatusCode)
+	}
+
+	// Page markup carries the delete button and status line.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	for _, id := range []string{`id="delete"`, `id="delete-status"`} {
+		if !strings.Contains(html, id) {
+			t.Errorf("page body missing %q", id)
+		}
+	}
+
+	// Delete: 204 with empty body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/storage/object?bucket=ui-bucket&object=hello.txt"), nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete status = %d %s", resp.StatusCode, body)
+	}
+	if len(strings.TrimSpace(string(body))) != 0 {
+		t.Errorf("delete body = %q, want empty", body)
+	}
+
+	// Objects after delete: zero objects.
+	r2, err := http.Get(em.URL("/console/api/storage/objects?bucket=ui-bucket"))
+	if err != nil {
+		t.Fatalf("objects: %v", err)
+	}
+	defer r2.Body.Close()
+	var oResp struct {
+		Objects []map[string]any `json:"objects"`
+	}
+	_ = json.NewDecoder(r2.Body).Decode(&oResp)
+	if len(oResp.Objects) != 0 {
+		t.Errorf("objects after delete = %d, want 0", len(oResp.Objects))
+	}
+
+	// Missing object: 400 with a GCP-style error body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/storage/object?bucket=ui-bucket&object=missing.txt"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing object status = %d", resp.StatusCode)
+	}
+	var eResp struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message == "" {
+		t.Errorf("error message empty")
+	}
+
+	// No params at all: 400.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/storage/object"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no params status = %d %s", resp.StatusCode, body)
+	}
+}
+
 // TestConsolePubSubAPI seeds a topic + subscription via the gRPC-style
 // REST surface, publishes a message, and verifies the console peek
 // shows it without draining the queue (a second peek returns the same

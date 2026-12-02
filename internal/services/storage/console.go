@@ -142,3 +142,25 @@ func (s *Service) ConsoleUpload(bucket, object, contentType string, data []byte)
 	s.storeObject(bucket, object, contentType, data)
 	return nil
 }
+
+// ConsoleDelete removes the object's metadata and body records, mirroring
+// the wire deleteObject path. Deletion is best-effort for the body record.
+func (s *Service) ConsoleDelete(bucket, object string) error {
+	if _, err := s.store.Get(nsBuckets, bucket); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return fmt.Errorf("bucket not found: %s", bucket)
+		}
+		return err
+	}
+	if _, err := s.store.Get(objectNamespace(bucket), object); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return fmt.Errorf("object not found: %s", object)
+		}
+		return err
+	}
+	if err := s.store.Delete(objectNamespace(bucket), object); err != nil {
+		return err
+	}
+	_ = s.store.Delete(objectDataNamespace(bucket), object)
+	return nil
+}

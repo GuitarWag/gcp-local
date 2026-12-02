@@ -81,6 +81,8 @@ type ConsoleStorage interface {
 	ConsoleObjects(bucket string) ([]map[string]any, error)
 	ConsoleObjectPreview(bucket, object string, maxBytes int) (map[string]any, error) // record: body (string), isText (bool), contentType (string), size (string), updated (time.Time), md5 (string)
 	ConsoleUpload(bucket, object, contentType string, data []byte) error
+	// ConsoleDelete deletes the metadata record and the body record; error if the bucket or the object metadata is missing.
+	ConsoleDelete(bucket, object string) error
 }
 
 type ConsolePubSub interface {
