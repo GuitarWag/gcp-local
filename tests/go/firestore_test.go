@@ -10,7 +10,9 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
 )
@@ -302,5 +304,62 @@ func TestFirestoreRunQueryAllDescendantsAndCursors(t *testing.T) {
 	}
 	if len(gotIDs) != 2 || gotIDs[0] != "bbb" || gotIDs[1] != "ccc" {
 		t.Errorf("cursor query ids = %v, want [bbb ccc]", gotIDs)
+	}
+}
+
+func TestFirestoreAggregationSumMixedTypes(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	coll := client.Collection("mixed_sum")
+	if _, err := coll.Doc("a").Set(ctx, map[string]any{"population": int64(100)}); err != nil {
+		t.Fatalf("seed a: %v", err)
+	}
+	if _, err := coll.Doc("b").Set(ctx, map[string]any{"population": 2.5}); err != nil {
+		t.Fatalf("seed b: %v", err)
+	}
+
+	result, err := client.Collection("mixed_sum").NewAggregationQuery().
+		WithSum("population", "total").
+		Get(ctx)
+	if err != nil {
+		t.Fatalf("aggregation: %v", err)
+	}
+
+	totalVal, ok := result["total"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("total type = %T", result["total"])
+	}
+	if _, ok := totalVal.GetValueType().(*firestorepb.Value_DoubleValue); !ok {
+		t.Fatalf("total value type = %T, want double", totalVal.GetValueType())
+	}
+	if got := totalVal.GetDoubleValue(); got != 102.5 {
+		t.Errorf("sum = %v, want 102.5", got)
+	}
+}
+
+func TestFirestoreWhereSelectRejected(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seedCities(t, client, ctx)
+
+	_, err := client.Collection("cities").Where("population", ">", 100).Documents(ctx).GetAll()
+	if err == nil {
+		t.Fatal("expected error for where filter, got nil")
+	}
+	if code := status.Code(err); code != codes.InvalidArgument {
+		t.Errorf("where error code = %v, want %v", code, codes.InvalidArgument)
+	}
+
+	_, err = client.Collection("cities").Select("population").Documents(ctx).GetAll()
+	if err == nil {
+		t.Fatal("expected error for select projection, got nil")
+	}
+	if code := status.Code(err); code != codes.InvalidArgument {
+		t.Errorf("select error code = %v, want %v", code, codes.InvalidArgument)
 	}
 }

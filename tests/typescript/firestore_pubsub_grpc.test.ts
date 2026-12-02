@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AggregateField, FieldPath, Firestore } from "@google-cloud/firestore";
+import { AggregateField, FieldPath, Firestore, GrpcStatus } from "@google-cloud/firestore";
 import { PubSub } from "@google-cloud/pubsub";
 
 function host(): string {
@@ -193,5 +193,50 @@ describe("firestore new RPCs (aggregation, collection ids, partitions, cursors)"
       .startAt("nairobi")
       .get();
     expect(snap.docs.map((d) => d.id)).toEqual(["nairobi", "sydney", "tokyo"]);
+  });
+});
+
+describe("firestore mixed-type aggregation and clause rejection", () => {
+  const seededDocs: Array<[string, number]> = [
+    ["int-doc", 100],
+    ["float-doc", 2.5],
+  ];
+
+  let fs: Firestore;
+
+  beforeAll(async () => {
+    process.env.FIRESTORE_EMULATOR_HOST = host();
+    fs = new Firestore({ projectId: "local-project" });
+
+    for (const [id, population] of seededDocs) {
+      await fs.collection("ts-mix").doc(id).set({ population });
+    }
+  });
+
+  afterAll(async () => {
+    if (!fs) return;
+    await Promise.allSettled(seededDocs.map(([id]) => fs.collection("ts-mix").doc(id).delete()));
+    await fs.terminate();
+  });
+
+  it("sums a mixed int/double population field", async () => {
+    const snapshot = await fs
+      .collection("ts-mix")
+      .aggregate({ total: AggregateField.sum("population") })
+      .get();
+    const data = snapshot.data();
+    expect(data.total).toBe(102.5);
+  });
+
+  it("rejects a where clause with INVALID_ARGUMENT", async () => {
+    await expect(fs.collection("ts-mix").where("population", ">", 0).get()).rejects.toMatchObject({
+      code: GrpcStatus.INVALID_ARGUMENT,
+    });
+  });
+
+  it("rejects a select projection with INVALID_ARGUMENT", async () => {
+    await expect(fs.collection("ts-mix").select("population").get()).rejects.toMatchObject({
+      code: GrpcStatus.INVALID_ARGUMENT,
+    });
   });
 });

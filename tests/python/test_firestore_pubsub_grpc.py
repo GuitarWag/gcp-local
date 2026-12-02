@@ -62,6 +62,57 @@ def test_firestore_aggregations_via_sdk(firestore_emulator_env):
             client.collection("agg-cities").document(doc_id).delete()
 
 
+def test_firestore_mixed_type_sum_via_sdk(firestore_emulator_env):
+    from google.cloud import firestore
+
+    client = firestore.Client(project="local-project")
+
+    try:
+        int_doc = client.collection("agg-mix").document("int-doc")
+        float_doc = client.collection("agg-mix").document("float-doc")
+        int_doc.set({"population": 100})
+        float_doc.set({"population": 2.5})
+
+        sum_results = client.collection("agg-mix").sum("population", "total").get()
+        assert len(sum_results) == 1
+        assert len(sum_results[0]) == 1
+        assert sum_results[0][0].alias == "total"
+        assert sum_results[0][0].value == 102.5
+    finally:
+        client.collection("agg-mix").document("int-doc").delete()
+        client.collection("agg-mix").document("float-doc").delete()
+
+
+def test_firestore_where_clause_rejected_via_sdk(firestore_emulator_env):
+    from google.cloud import firestore
+    from google.api_core.exceptions import InvalidArgument
+
+    client = firestore.Client(project="local-project")
+
+    try:
+        client.collection("agg-mix").document("where-doc").set({"population": 100})
+
+        with pytest.raises(InvalidArgument):
+            client.collection("agg-mix").where("population", ">", 0).get()
+    finally:
+        client.collection("agg-mix").document("where-doc").delete()
+
+
+def test_firestore_select_clause_rejected_via_sdk(firestore_emulator_env):
+    from google.cloud import firestore
+    from google.api_core.exceptions import InvalidArgument
+
+    client = firestore.Client(project="local-project")
+
+    try:
+        client.collection("agg-mix").document("select-doc").set({"population": 100})
+
+        with pytest.raises(InvalidArgument):
+            client.collection("agg-mix").select(["population"]).get()
+    finally:
+        client.collection("agg-mix").document("select-doc").delete()
+
+
 def test_firestore_list_collection_ids_via_sdk(firestore_emulator_env):
     from google.cloud import firestore
 
