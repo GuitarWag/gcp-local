@@ -29,14 +29,21 @@ const (
 
 // Shared JSON object keys. goconst flags repeated string literals.
 const (
-	keyName   = "name"
-	keyKind   = "kind"
-	keyStatus = "status"
-	keyType   = "type"
+	keyName        = "name"
+	keyKind        = "kind"
+	keyStatus      = "status"
+	keyType        = "type"
+	keyGeneration  = "generation"
+	keyDisplayName = "displayName"
 )
 
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if s.kind != KindService || len(parts) < 5 || parts[2] != "locations" {
+	if s.kind == KindFunction && len(parts) == 3 && parts[2] == segLocations {
+		// /v1/projects/{p}/locations serves the same payload as the v2 route.
+		s.listFunctionsLocations(w, r, parts[1])
+		return true
+	}
+	if s.kind != KindService || len(parts) < 5 || parts[2] != segLocations {
 		return false
 	}
 	switch {
@@ -253,7 +260,7 @@ func (s *Service) buildService(res resource, project string, r *http.Request) ma
 			"namespace":         project,
 			"uid":               res.UID,
 			"resourceVersion":   strconv.FormatInt(gen, 10),
-			"generation":        gen,
+			keyGeneration:       gen,
 			"creationTimestamp": res.CreateTime.UTC().Format(time.RFC3339),
 			"labels":            nonNilMap(res.Labels),
 			"annotations":       nonNilMap(res.Annotations),

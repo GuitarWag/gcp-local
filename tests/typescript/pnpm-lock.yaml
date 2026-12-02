@@ -14,6 +14,9 @@ importers:
       '@google-cloud/firestore':
         specifier: ^7.10.0
         version: 7.11.6
+      '@google-cloud/functions':
+        specifier: ^5.2.0
+        version: 5.2.0
       '@google-cloud/iam-credentials':
         specifier: ^5.1.0
         version: 5.1.0
@@ -147,6 +150,10 @@ packages:
   '@google-cloud/firestore@7.11.6':
     resolution: {integrity: sha512-EW/O8ktzwLfyWBOsNuhRoMi8lrC3clHM5LVFhGvO1HCsLozCOOXRAlHrYBoE6HL42Sc8yYMuCb2XqcnJ4OOEpw==}
     engines: {node: '>=14.0.0'}
+
+  '@google-cloud/functions@5.2.0':
+    resolution: {integrity: sha512-UNYmwRVq/V2o6PD3BYwoxIttI4LkVW3FHXMcTzLaGKKenVV7z/q0fAdTPEEDfYo128/PpRPE2re/xCsoytiJOQ==}
+    engines: {node: '>=22'}
 
   '@google-cloud/iam-credentials@5.1.0':
     resolution: {integrity: sha512-uvnL5qGkJNhdIJgFe13j4yBq/egT6Gbj/X/3KWg55BBA+3hjBuIhonQ0G7rP3aCU1UPi1ISJPpwlt3u8utATnQ==}
@@ -1801,6 +1808,12 @@ snapshots:
       protobufjs: 7.6.6
     transitivePeerDependencies:
       - encoding
+      - supports-color
+
+  '@google-cloud/functions@5.2.0':
+    dependencies:
+      google-gax: 6.17.0
+    transitivePeerDependencies:
       - supports-color
 
   '@google-cloud/iam-credentials@5.1.0':
