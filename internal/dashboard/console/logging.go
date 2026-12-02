@@ -36,8 +36,10 @@ window.__page = function () {
         var key = e.insertId || (e.timestamp + '|' + i);
         if (seen.has(key)) continue;
         seen.add(key);
+        var tsEl = gcp.time(e.timestamp);
+        tsEl.className = 'ts';
         var row = gcp.el('div', { class: 'log-row s-' + (e.severity || 'DEFAULT') }, [
-          gcp.el('span', { class: 'ts', text: e.timestamp || '' }),
+          tsEl,
           gcp.el('span', { class: 'sev', text: e.severity || 'DEFAULT' }),
           gcp.el('span', { class: 'msg', text: e.message || '' }),
         ]);

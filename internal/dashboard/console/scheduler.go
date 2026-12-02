@@ -9,6 +9,7 @@ import (
 const schedulerPageJS = `
 window.__page = function () {
   var jEl = document.getElementById('jobs');
+  var countEl = document.getElementById('jobs-count');
   function runNow(j, cell) {
     cell.textContent = 'firing…';
     fetch('/console/api/scheduler/run?name=' + encodeURIComponent(j.name), { method: 'POST' })
@@ -27,24 +28,36 @@ window.__page = function () {
         cell.textContent = e.message || 'error';
       });
   }
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
+  function timeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    return gcp.el('td', null, [gcp.time(value)]);
+  }
   function load() {
     return gcp.getJSON('/console/api/scheduler/jobs').then(function (data) {
       jEl.innerHTML = '';
-      (data.jobs || []).forEach(function (j) {
+      var jobs = data.jobs || [];
+      jobs.forEach(function (j) {
         var cell = gcp.el('td', { text: '' });
         var btnProps = { text: 'Run now', onclick: function () { runNow(j, cell); } };
         if (!j.uri) btnProps.disabled = 'disabled';
         cell.appendChild(gcp.el('button', btnProps));
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: j.name || '' }),
+          codeCell(j.name),
           gcp.el('td', { text: j.schedule || '' }),
-          gcp.el('td', { text: j.nextFire || '' }),
+          timeCell(j.nextFire),
           gcp.el('td', { text: j.method || '' }),
-          gcp.el('td', { text: j.uri || '' }),
+          codeCell(j.uri),
           cell,
         ]);
         jEl.appendChild(tr);
       });
+      countEl.textContent = jobs.length + (jobs.length === 1 ? ' job' : ' jobs');
     });
   }
   gcp.poll(load, 3000);

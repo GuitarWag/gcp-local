@@ -12,6 +12,7 @@ window.__page = function () {
   var qEl = document.getElementById('queues');
   var tEl = document.getElementById('tasks');
   var tTitle = document.getElementById('tasks-title');
+  var countEl = document.getElementById('tasks-count');
   var tableEl = document.querySelector('table.compact');
   var state = { queue: '' };
 
@@ -40,12 +41,22 @@ window.__page = function () {
     outcomeEl.hidden = true;
     outcomeEl.textContent = '';
   }
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
+  function timeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    return gcp.el('td', null, [gcp.time(value)]);
+  }
   function loadQueues() {
     return gcp.getJSON('/console/api/tasks/queues').then(function (data) {
       qEl.innerHTML = '';
       (data.queues || []).forEach(function (q) {
-        var li = gcp.el('li', { 'data-key': q.name, text: q.id });
-        li.style.cursor = 'pointer';
+        var li = gcp.listRow(q.id, '', { full: q.name });
+        li.dataset.key = q.name;
         li.addEventListener('click', function () { state.queue = q.name; setActive(qEl, q.name); tTitle.textContent = 'Tasks · ' + q.id; clearOutcome(); loadTasks(); });
         qEl.appendChild(li);
       });
@@ -55,19 +66,21 @@ window.__page = function () {
     if (!state.queue) return;
     return gcp.getJSON('/console/api/tasks/tasks?queue=' + encodeURIComponent(state.queue)).then(function (data) {
       tEl.innerHTML = '';
-      (data.tasks || []).forEach(function (t) {
+      var tasks = data.tasks || [];
+      tasks.forEach(function (t) {
         var deleteButton = gcp.el('button', { class: 'secondary', text: 'delete' });
         deleteButton.addEventListener('click', function () { deleteTask(t.name); });
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: t.id || '' }),
+          codeCell(t.id),
           gcp.el('td', { text: t.method || '' }),
-          gcp.el('td', { text: t.url || '' }),
-          gcp.el('td', { text: t.scheduleTime || '' }),
-          gcp.el('td', { text: t.createTime || '' }),
+          codeCell(t.url),
+          timeCell(t.scheduleTime),
+          timeCell(t.createTime),
           gcp.el('td', null, [deleteButton]),
         ]);
         tEl.appendChild(tr);
       });
+      countEl.textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
     });
   }
   function deleteTask(name) {

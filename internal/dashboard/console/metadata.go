@@ -15,63 +15,79 @@ window.__page = function () {
   var projEl = document.getElementById('proj');
   var numEl = document.getElementById('numeric-project');
   var emailEl = document.getElementById('sa-email');
-  var aliasEl = document.getElementById('aliases');
-  var scopeEl = document.getElementById('scopes');
-  var kidEl = document.getElementById('kid');
+  var identityEl = document.getElementById('identity');
   var jwksBody = document.getElementById('jwks-body');
+  var jwksCount = document.getElementById('jwks-count');
   var tokenOut = document.getElementById('token-out');
+  var tokenCopyEl = document.getElementById('token-copy');
   var idOut = document.getElementById('idtoken-out');
+  var idCopyEl = document.getElementById('id-copy');
   var claimsOut = document.getElementById('claims-out');
+  var claimsCopyEl = document.getElementById('claims-copy');
+  var crumbEl = document.getElementById('id-crumb');
+  crumbEl.appendChild(gcp.breadcrumb('Metadata', 'ID token'));
 
+  function renderIdentity(d) {
+    identityEl.innerHTML = '';
+    var aliases = (d.aliases || []).join(', ');
+    if (aliases) identityEl.appendChild(gcp.listRow('Aliases', aliases, { full: aliases }));
+    var kid = d.kid || '';
+    if (kid) identityEl.appendChild(gcp.listRow('kid', kid, { full: kid }));
+    (d.scopes || []).forEach(function (sc) {
+      if (!sc) return;
+      identityEl.appendChild(gcp.listRow(sc, '', { full: sc }));
+    });
+  }
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
   function loadStatus() {
     return gcp.getJSON('/console/api/metadata/status').then(function (d) {
       projEl.textContent = d.project || '-';
       numEl.textContent = d.numericProjectId || '-';
       emailEl.textContent = d.email || '-';
-      aliasEl.textContent = (d.aliases || []).join(', ') || '-';
-      var scopes = d.scopes || [];
-      scopeEl.innerHTML = '';
-      if (!scopes.length) {
-        scopeEl.appendChild(gcp.el('li', { text: '-' }));
-      }
-      scopes.forEach(function (sc) {
-        scopeEl.appendChild(gcp.el('li', { text: sc }));
-      });
-      kidEl.textContent = d.kid || '-';
+      renderIdentity(d);
     });
   }
   gcp.poll(loadStatus, 3000);
 
   gcp.getJSON('/console/api/metadata/jwks').then(function (d) {
     var keys = d.keys || [];
-    if (!keys.length) { return; }
+    jwksCount.textContent = keys.length + (keys.length === 1 ? ' key' : ' keys');
     var k = keys[0];
+    if (!k) return;
     jwksBody.innerHTML = '';
     jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'kid' }), gcp.el('td', { text: k.kid || '-' }),
+      gcp.el('td', { text: 'kid' }), codeCell(k.kid),
     ]));
     jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'alg' }), gcp.el('td', { text: k.alg || '-' }),
+      gcp.el('td', { text: 'alg' }), codeCell(k.alg),
     ]));
     jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'kty' }), gcp.el('td', { text: k.kty || '-' }),
+      gcp.el('td', { text: 'kty' }), codeCell(k.kty),
     ]));
     jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'n' }), gcp.el('td', { text: k.n || '-' }),
+      gcp.el('td', { text: 'n' }), codeCell(k.n),
     ]));
     jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'e' }), gcp.el('td', { text: k.e || '-' }),
+      gcp.el('td', { text: 'e' }), codeCell(k.e),
     ]));
   });
 
   document.getElementById('token-btn').addEventListener('click', function () {
     tokenOut.textContent = 'fetching…';
+    tokenCopyEl.innerHTML = '';
     gcp.getJSON('/console/api/metadata/token').then(function (d) {
-      tokenOut.textContent = JSON.stringify({
+      var text = JSON.stringify({
         access_token: d.accessToken || '',
         expires_in: d.expiresIn,
         token_type: d.tokenType || '',
       }, null, 2);
+      tokenOut.textContent = text;
+      tokenCopyEl.appendChild(gcp.copyButton(text));
     }).catch(function (e) { tokenOut.textContent = 'error: ' + e.message; });
   });
 
@@ -82,24 +98,34 @@ window.__page = function () {
     if (!audience) {
       claimsOut.textContent = 'audience is required';
       idOut.textContent = '';
+      idCopyEl.innerHTML = '';
+      claimsCopyEl.innerHTML = '';
       return;
     }
     idOut.textContent = 'signing…';
+    idCopyEl.innerHTML = '';
     claimsOut.textContent = '';
+    claimsCopyEl.innerHTML = '';
     gcp.postJSON('/console/api/metadata/id-token', {
       audience: audience,
       sub: fd.get('sub') || '',
       email: fd.get('email') || '',
     }).then(function (d) {
-      idOut.textContent = d.token || '';
-      claimsOut.textContent = JSON.stringify(d.claims || {}, null, 2);
+      var token = d.token || '';
+      idOut.textContent = token;
+      if (token) idCopyEl.appendChild(gcp.copyButton(token));
+      var claimsText = JSON.stringify(d.claims || {}, null, 2);
+      claimsOut.textContent = claimsText;
+      claimsCopyEl.appendChild(gcp.copyButton(claimsText));
     }).catch(function (e) {
       idOut.textContent = '';
+      idCopyEl.innerHTML = '';
       var msg = e.message;
       try {
         msg = JSON.parse(e.message).error.message;
       } catch (_) { /* keep raw */ }
       claimsOut.textContent = 'error: ' + msg;
+      claimsCopyEl.innerHTML = '';
     });
   });
 };

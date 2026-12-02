@@ -19,7 +19,7 @@ window.__page = function () {
       countEl.textContent = String(data.keyCount || 0);
       listEl.innerHTML = '';
       (data.keys || []).forEach(function (k) {
-        listEl.appendChild(gcp.el('li', { text: k }));
+        listEl.appendChild(gcp.listRow(k));
       });
     });
   }
