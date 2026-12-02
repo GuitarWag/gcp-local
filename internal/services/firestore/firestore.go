@@ -274,7 +274,7 @@ func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_
 	}
 	docs, err := f.svc.evalStructuredQuery(parent, req.GetStructuredQuery())
 	if err != nil {
-		return invalidArgument(err)
+		return serviceError(err)
 	}
 	now := timestamppb.New(time.Now().UTC())
 	for _, d := range docs {
@@ -291,7 +291,7 @@ func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_
 func (f *firestoreServer) ListCollectionIds(_ context.Context, req *pb.ListCollectionIdsRequest) (*pb.ListCollectionIdsResponse, error) {
 	parent, exists, err := f.resolveParentDoc(req.GetParent())
 	if err != nil {
-		return nil, invalidArgument(err)
+		return nil, serviceError(err)
 	}
 	if !exists {
 		return &pb.ListCollectionIdsResponse{}, nil

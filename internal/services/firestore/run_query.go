@@ -30,6 +30,13 @@ func invalidArgument(err error) error {
 	return status.Error(codes.InvalidArgument, err.Error())
 }
 
+func serviceError(err error) error {
+	if status.Code(err) == codes.InvalidArgument {
+		return err
+	}
+	return status.Error(codes.Internal, err.Error())
+}
+
 func parseQueryParent(parent string) (string, error) {
 	if parent == "" {
 		return "", fmt.Errorf("parent is required")
@@ -53,7 +60,7 @@ func parseQueryParent(parent string) (string, error) {
 func (f *firestoreServer) resolveParentDoc(raw string) (string, bool, error) {
 	parent, err := parseQueryParent(raw)
 	if err != nil {
-		return "", false, err
+		return "", false, invalidArgument(err)
 	}
 	if len(strings.Split(parent, "/")) == 5 {
 		return parent, true, nil
@@ -128,19 +135,22 @@ func filterCursor(docs []*storedDoc, cursor string, before, desc, isStart bool) 
 
 func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery) ([]*storedDoc, error) {
 	if sq == nil {
-		return nil, fmt.Errorf("structured query is required")
+		return nil, invalidArgument(fmt.Errorf("structured query is required"))
+	}
+	if sq.GetWhere() != nil || sq.GetSelect() != nil || sq.GetFindNearest() != nil {
+		return nil, invalidArgument(fmt.Errorf("unsupported structured query clause"))
 	}
 	from := sq.GetFrom()
 	if len(from) != 1 {
-		return nil, fmt.Errorf("structured query must contain exactly one from clause")
+		return nil, invalidArgument(fmt.Errorf("structured query must contain exactly one from clause"))
 	}
 	collID := from[0].GetCollectionId()
 	if collID == "" {
-		return nil, fmt.Errorf("collection id is required")
+		return nil, invalidArgument(fmt.Errorf("collection id is required"))
 	}
 	desc, ok := resolveOrdering(sq)
 	if !ok {
-		return nil, fmt.Errorf("only __name__ ordering is supported")
+		return nil, invalidArgument(fmt.Errorf("only __name__ ordering is supported"))
 	}
 
 	docs, err := s.listCollectionDocs(parent, collID, from[0].GetAllDescendants())
@@ -151,11 +161,11 @@ func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery) ([]
 
 	docs, err = applyCursorClause(docs, sq.GetStartAt(), desc, true)
 	if err != nil {
-		return nil, err
+		return nil, invalidArgument(err)
 	}
 	docs, err = applyCursorClause(docs, sq.GetEndAt(), desc, false)
 	if err != nil {
-		return nil, err
+		return nil, invalidArgument(err)
 	}
 	return applyOffsetLimit(docs, sq.GetOffset(), sq.GetLimit()), nil
 }
@@ -300,7 +310,7 @@ func parsePageToken(token string) (int, error) {
 func (f *firestoreServer) RunAggregationQuery(req *pb.RunAggregationQueryRequest, stream pb.Firestore_RunAggregationQueryServer) error {
 	parent, exists, err := f.resolveParentDoc(req.GetParent())
 	if err != nil {
-		return invalidArgument(err)
+		return serviceError(err)
 	}
 	hreq := req.GetStructuredAggregationQuery()
 	if hreq == nil {
@@ -326,7 +336,7 @@ func (f *firestoreServer) RunAggregationQuery(req *pb.RunAggregationQueryRequest
 
 	docs, err := f.svc.evalStructuredQuery(parent, sq)
 	if err != nil {
-		return invalidArgument(err)
+		return serviceError(err)
 	}
 	return f.sendAggregationResponse(stream, docs, aggs, finalAliases)
 }
@@ -362,7 +372,7 @@ func (f *firestoreServer) sendAggregationResponse(
 func (f *firestoreServer) PartitionQuery(_ context.Context, req *pb.PartitionQueryRequest) (*pb.PartitionQueryResponse, error) {
 	parent, _, err := f.resolveParentDoc(req.GetParent())
 	if err != nil {
-		return nil, invalidArgument(err)
+		return nil, serviceError(err)
 	}
 	if len(strings.Split(parent, "/")) != 5 {
 		return nil, invalidArgument(fmt.Errorf("parent must be a database root, not a document parent"))
@@ -389,7 +399,7 @@ func (f *firestoreServer) PartitionQuery(_ context.Context, req *pb.PartitionQue
 	}
 	docs, err := f.svc.evalStructuredQuery(parent, sq)
 	if err != nil {
-		return nil, invalidArgument(err)
+		return nil, serviceError(err)
 	}
 	points := splitPoints(docs, req.GetPartitionCount())
 	offset, err := parsePageToken(req.GetPageToken())
