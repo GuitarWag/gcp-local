@@ -261,9 +261,9 @@ func (s *Service) stopRunner(name string) {
 	}
 }
 
-func (s *Service) fire(j jobResource) {
+func (s *Service) fire(j jobResource) string {
 	if j.HTTPTarget == nil {
-		return
+		return ""
 	}
 	method := j.HTTPTarget.HTTPMethod
 	if method == "" {
@@ -275,15 +275,20 @@ func (s *Service) fire(j jobResource) {
 	}
 	req, err := http.NewRequestWithContext(s.parent, method, j.HTTPTarget.URI, bytes.NewReader(body))
 	if err != nil {
-		return
+		return err.Error()
 	}
 	for k, v := range j.HTTPTarget.Headers {
 		req.Header.Set(k, v)
 	}
 	resp, err := s.client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
+	if err != nil {
+		return err.Error()
 	}
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return "ok"
+	}
+	return fmt.Sprintf("http %s", resp.Status)
 }
 
 // parseSchedule accepts standard 5-field cron expressions ("0 9 * * 1-5"),

@@ -7,10 +7,12 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2597,4 +2599,134 @@ func TestConsoleMonitoringLastValue(t *testing.T) {
 	if !strings.Contains(pageText, "renderLastValue") {
 		t.Errorf("page body missing the lastValue rendering script")
 	}
+}
+
+// TestConsoleSchedulerRunNow verifies the console's Run now action end to
+// end: the page references the run-now endpoint, a job fired through
+// POST /console/api/scheduler/run reaches the HTTP target, and unknown or
+// target-less jobs return GCP-style errors.
+func TestConsoleSchedulerRunNow(t *testing.T) {
+	em := testutil.Start(t)
+
+	var hits int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/scheduler"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "/console/api/scheduler/run") {
+			t.Errorf("page body missing the run-now endpoint call: %s", body)
+		}
+		if !strings.Contains(string(body), "Cloud Scheduler") {
+			t.Errorf("page body missing the page title: %s", body)
+		}
+	})
+
+	base := "http://" + em.Host + "/v1/projects/" + project + "/locations/us-central1/jobs"
+
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"name":     "run-now-job",
+		"schedule": "0 9 * * 1-5",
+		"httpTarget": map[string]any{
+			"uri":        target.URL,
+			"httpMethod": "POST",
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create job: %d %s", resp.StatusCode, body)
+	}
+	var created struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatalf("decode created job: %v body=%s", err, body)
+	}
+	if created.Name == "" {
+		t.Fatalf("created job missing name: %s", body)
+	}
+
+	t.Run("run-now", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(created.Name)), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("run now: %d %s", resp.StatusCode, body)
+		}
+		var result struct {
+			Name    string `json:"name"`
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatalf("decode run-now result: %v body=%s", err, body)
+		}
+		if result.Name != created.Name {
+			t.Errorf("name = %q, want %q", result.Name, created.Name)
+		}
+		if result.Outcome != "ok" {
+			t.Errorf("outcome = %q, want ok", result.Outcome)
+		}
+		if got := atomic.LoadInt32(&hits); got != 1 {
+			t.Errorf("target hits = %d, want 1", got)
+		}
+	})
+
+	t.Run("unknown-job", func(t *testing.T) {
+		unknown := "projects/local-project/locations/us-central1/jobs/nope"
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(unknown)), nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("unknown job status = %d, want 404: %s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode error body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != http.StatusNotFound {
+			t.Errorf("code = %d, want 404", errBody.Error.Code)
+		}
+	})
+
+	t.Run("no-target-job", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+			"name":     "no-target-job",
+			"schedule": "0 9 * * 1-5",
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("create no-target job: %d %s", resp.StatusCode, body)
+		}
+		var noTarget struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(body, &noTarget); err != nil {
+			t.Fatalf("decode no-target job: %v body=%s", err, body)
+		}
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(noTarget.Name)), nil)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("no-target job status = %d, want 400: %s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode error body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != http.StatusBadRequest {
+			t.Errorf("code = %d, want 400", errBody.Error.Code)
+		}
+	})
 }
