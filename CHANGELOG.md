@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-02
+
+### Added
+
+- **Storage console download.** The Cloud Storage page has a Download button next to the preview that saves the full object body untruncated — the preview caps at 8 KiB, the download streams the whole thing from GET /console/api/storage/download with the stored Content-Type and a Content-Disposition attachment header. Closes #652.
+
 ## [0.50.0] - 2026-12-02
 
 ### Added
@@ -1449,7 +1455,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.51.0
 [0.50.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.50.0
 [0.49.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.49.0
 [0.48.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.48.0
