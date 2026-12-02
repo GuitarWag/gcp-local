@@ -8,6 +8,18 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-02
+
+### Added
+
+- **Spanner database admin surface.** `DatabaseAdmin` now serves ListDatabases, ListDatabaseRoles, UpdateDatabase (drop protection), backups (CreateBackup, GetBackup, ListBackups, UpdateBackup, DeleteBackup, CopyBackup), RestoreDatabase, and ListDatabaseOperations/ListBackupOperations. Databases pin their create_time at creation, and a restored database is readable through the normal data path. Closes #507.
+
+- **Cloud Run and Cloud Functions full-resource detail.** The Cloud Run and Cloud Functions pages now show the stored resources — command argv, env vars and labels — in a detail panel under the table, and the console list endpoint carries the same fields. Closes #588.
+
+- **Console Pub/Sub attributes and ack deadline.** The Pub/Sub page renders
+  each message's attributes next to the message data and shows the
+  subscription's ack deadline next to its name. Closes #595.
+
 ## [0.45.0] - 2026-12-02
 
 ### Added
@@ -1405,7 +1417,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.46.0
 [0.45.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.45.0
 [0.44.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.44.0
 [0.43.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.43.0
