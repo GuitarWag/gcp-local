@@ -49,10 +49,13 @@
 
     button.addEventListener('click', function () {
       if (!button.parentNode) return;
+      var qText = typeof question === 'function' ? question() : question;
+      var confirmText = typeof confirmLabel === 'function' ? confirmLabel() : confirmLabel;
+      var cancelText = typeof cancelLabel === 'function' ? cancelLabel() : cancelLabel;
       var step = el('span', { class: 'confirm-step' });
-      var q = el('span', { class: 'confirm-question', text: question });
-      var confirmBtn = el('button', { class: 'btn-destructive', text: confirmLabel });
-      var cancelBtn = el('button', { class: 'secondary', text: cancelLabel });
+      var q = el('span', { class: 'confirm-question', text: qText });
+      var confirmBtn = el('button', { class: 'btn-destructive', text: confirmText });
+      var cancelBtn = el('button', { class: 'secondary', text: cancelText });
 
       function close() {
         if (step.parentNode) step.parentNode.removeChild(step);
