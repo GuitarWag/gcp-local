@@ -26,7 +26,21 @@ window.__page = function () {
   var labelsEl = document.getElementById('labels');
   var errorEl = document.getElementById('detail-error');
   var deleteBtn = document.getElementById('delete-btn');
-  var state = { name: '' };
+  var state = { name: '', id: '' };
+
+  var outcomeEl = gcp.el('div', { style: 'font-size:12.5px; padding:6px 8px; border-radius:6px; margin:8px 0;' });
+  outcomeEl.hidden = true;
+  deleteBtn.parentNode.insertBefore(outcomeEl, deleteBtn.nextSibling);
+  function showOutcome(msg, kind) {
+    outcomeEl.style.color = kind === 'error' ? '#d93025' : '#1e8e3e';
+    outcomeEl.style.background = kind === 'error' ? '#fce8e6' : '#e6f4ea';
+    outcomeEl.textContent = msg;
+    outcomeEl.hidden = false;
+  }
+  function clearOutcome() {
+    outcomeEl.hidden = true;
+    outcomeEl.textContent = '';
+  }
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -112,15 +126,21 @@ window.__page = function () {
         if (w.createTime) meta.push(w.createTime);
         if (w.updateTime) meta.push(w.updateTime);
         if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
-        var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-        rowDelBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          deleteWorkflow(w.name);
+        var rowDelBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        rowDelBtn.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        gcp.confirmStep(rowDelBtn, {
+          question: 'Delete workflow ' + w.id + '?',
+          onConfirm: function () { return requestDelete(w.name); },
+          onSuccess: function () { return handleDeleteSuccess(w.name, w.id); },
+          onError: function (e) { showError(e.message); },
         });
         li.appendChild(rowDelBtn);
         li.style.cursor = 'pointer';
         li.addEventListener('click', function () {
           state.name = w.name;
+          state.id = w.id;
+          clearOutcome();
+          deleteBtn.disabled = false;
           setActive(listEl, state.name);
           loadDetail();
         });
@@ -128,24 +148,34 @@ window.__page = function () {
       });
       if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
         state.name = '';
+        state.id = '';
         clearDetail();
+        deleteBtn.disabled = true;
       }
       setActive(listEl, state.name);
     });
   }
-  function deleteWorkflow(name) {
+  function requestDelete(name) {
     return fetch('/console/api/workflows/workflow?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      if (state.name === name) { state.name = ''; clearDetail(); }
-      clearError();
-      return loadList();
-    }).catch(function (e) {
-      showError(e.message);
     });
   }
-  deleteBtn.addEventListener('click', function () {
-    if (!state.name) { showError('select a workflow first'); return; }
-    deleteWorkflow(state.name);
+  function handleDeleteSuccess(name, id) {
+    showOutcome('deleted ' + id, 'ok');
+    if (state.name === name) {
+      state.name = '';
+      state.id = '';
+      clearDetail();
+      clearError();
+      deleteBtn.disabled = true;
+    }
+    return loadList();
+  }
+  gcp.confirmStep(deleteBtn, {
+    question: function () { return 'Delete workflow ' + state.id + '?'; },
+    onConfirm: function () { return requestDelete(state.name); },
+    onSuccess: function () { return handleDeleteSuccess(state.name, state.id); },
+    onError: function (e) { showError(e.message); },
   });
   gcp.poll(function () {
     return loadList().then(function () {
