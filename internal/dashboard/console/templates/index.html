@@ -24,11 +24,27 @@
 
 <h3>Services <span class="count">{{.EnabledCount}} enabled</span></h3>
 <table class="compact">
-  <thead><tr><th style="width: 30%">Service</th><th style="width: 14%">Status</th><th>Endpoint</th></tr></thead>
+  <thead><tr><th style="width: 30%">Service</th><th style="width: 14%">Status</th><th>Support</th><th>Count</th><th>Endpoint</th></tr></thead>
   <tbody>
     {{range .Summary}}
+    {{if .Enabled}}
     <tr>
-      <td>{{if .Enabled}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
+      <td><a class="row-link" href="{{.Href}}"><span class="cell-label">{{.Label}}</span><span class="env-line">{{if eq .EnvVar "—"}}—{{else}}<code class="env">{{.EnvVar}}</code>{{end}}</span></a></td>
+      <td><a class="row-link" href="{{.Href}}">
+        {{if eq .Status "ready"}}<span class="pill ok">Ready</span>
+        {{else if eq .Status "starting"}}<span class="pill starting">Starting</span>
+        {{else if eq .Status "error"}}<span class="pill error">Error</span>
+        {{else if eq .Status "disabled"}}<span class="pill muted">Disabled</span>
+        {{else}}<span class="pill muted">{{.Status}}</span>
+        {{end}}
+      </a></td>
+      <td><a class="row-link" href="{{.Href}}"><span class="pill support support-{{.Support}}" title="{{.Note}}">{{.Support}}</span></a></td>
+      <td class="count"><a class="row-link" href="{{.Href}}">{{if .Unit}}{{.Count}} {{.Unit}}{{else}}—{{end}}</a></td>
+      <td class="muted"><a class="row-link" href="{{.Href}}">{{.Endpoint}}</a></td>
+    </tr>
+    {{else}}
+    <tr>
+      <td><span class="cell-label">{{.Label}}</span><span class="env-line">{{if eq .EnvVar "—"}}—{{else}}<code class="env">{{.EnvVar}}</code>{{end}}</span></td>
       <td>
         {{if eq .Status "ready"}}<span class="pill ok">Ready</span>
         {{else if eq .Status "starting"}}<span class="pill starting">Starting</span>
@@ -37,8 +53,10 @@
         {{else}}<span class="pill muted">{{.Status}}</span>
         {{end}}
       </td>
+      <td><span class="pill support support-{{.Support}}" title="{{.Note}}">{{.Support}}</span></td>
       <td class="muted">{{.Endpoint}}</td>
     </tr>
+    {{end}}
     {{end}}
   </tbody>
 </table>
