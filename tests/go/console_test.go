@@ -2921,6 +2921,17 @@ func checkConsoleFullResourceDetail(t *testing.T, em *testutil.Emulator, collect
 		t.Fatalf("seed %s: %d %s", collection, resp.StatusCode, body)
 	}
 
+	// Second resource with no command, env or labels: the list must
+	// report command null and env/labels {}.
+	emptyID := id + "-empty"
+	resp, body = doJSON(t, http.MethodPost, em.URL("/v2/projects/local-project/locations/us-central1/"+collection), map[string]any{
+		"name":       emptyID,
+		"backendUrl": "http://127.0.0.1:2",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed empty %s: %d %s", collection, resp.StatusCode, body)
+	}
+
 	// Page: 200, text/html, body carries the command argv, env and label.
 	pageResp, err := http.Get(em.URL("/console/" + pageID))
 	if err != nil {
@@ -2953,15 +2964,21 @@ func checkConsoleFullResourceDetail(t *testing.T, em *testutil.Emulator, collect
 		t.Fatalf("decode list: %v body=%s", err, body)
 	}
 	wantName := "projects/local-project/locations/us-central1/" + collection + "/" + id
-	var row *consoleFullResource
+	emptyName := "projects/local-project/locations/us-central1/" + collection + "/" + emptyID
+	var row, emptyRow *consoleFullResource
 	for i := range list.Resources {
-		if list.Resources[i].Name == wantName {
+		switch list.Resources[i].Name {
+		case wantName:
 			row = &list.Resources[i]
-			break
+		case emptyName:
+			emptyRow = &list.Resources[i]
 		}
 	}
 	if row == nil {
 		t.Fatalf("seeded resource %s missing from list: %s", wantName, body)
+	}
+	if emptyRow == nil {
+		t.Fatalf("seeded empty resource %s missing from list: %s", emptyName, body)
 	}
 	if row.BackendURL != "http://127.0.0.1:1" {
 		t.Errorf("backendUrl = %q, want %q", row.BackendURL, "http://127.0.0.1:1")
@@ -2977,6 +2994,15 @@ func checkConsoleFullResourceDetail(t *testing.T, em *testutil.Emulator, collect
 	}
 	if row.Labels["team"] != "alpha" {
 		t.Errorf("labels.team = %q, want alpha (labels=%v)", row.Labels["team"], row.Labels)
+	}
+	if emptyRow.Command != nil {
+		t.Errorf("empty command = %v, want null", emptyRow.Command)
+	}
+	if len(emptyRow.Env) != 0 {
+		t.Errorf("empty env = %v, want {}", emptyRow.Env)
+	}
+	if len(emptyRow.Labels) != 0 {
+		t.Errorf("empty labels = %v, want {}", emptyRow.Labels)
 	}
 }
 
