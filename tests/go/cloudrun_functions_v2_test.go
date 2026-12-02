@@ -90,6 +90,9 @@ func TestFunctionsV2(t *testing.T) {
 	if got := created.GetName(); got != name {
 		t.Errorf("created function name: %s, want %s", got, name)
 	}
+	if got := created.GetState(); got != functionspb.Function_ACTIVE {
+		t.Errorf("created function state: %v, want ACTIVE", got)
+	}
 
 	// get the function.
 	got, err := client.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: name})
@@ -98,6 +101,9 @@ func TestFunctionsV2(t *testing.T) {
 	}
 	if got.GetName() != name {
 		t.Errorf("get function name: %s, want %s", got.GetName(), name)
+	}
+	if got := got.GetState(); got != functionspb.Function_ACTIVE {
+		t.Errorf("get function state: %v, want ACTIVE", got)
 	}
 
 	// patch the function and poll the operation.
@@ -123,6 +129,9 @@ func TestFunctionsV2(t *testing.T) {
 	}
 	if updated.GetDescription() != "patched description" {
 		t.Errorf("updated function description: %s, want %s", updated.GetDescription(), "patched description")
+	}
+	if got := updated.GetState(); got != functionspb.Function_ACTIVE {
+		t.Errorf("updated function state: %v, want ACTIVE", got)
 	}
 
 	// the patched contents must be visible on a later get.

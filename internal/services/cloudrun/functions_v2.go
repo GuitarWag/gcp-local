@@ -35,6 +35,9 @@ const (
 	verbDelete = "DELETE"
 )
 
+// the real API deploys synchronously, so a stored function is ACTIVE.
+const functionsStateActive = "ACTIVE"
+
 // operationMetadata mirrors the metadata of a completed functions
 // Operation. Operations are write-once and read-only (see functions_ops.go).
 type operationMetadata struct {
@@ -247,6 +250,8 @@ func (s *Service) functionsCreate(w http.ResponseWriter, r *http.Request, projec
 	}
 	body.Name = name
 	body.Kind = s.kind
+	// the real API ignores any client-sent state
+	body.State = functionsStateActive
 	body.CreateTime = time.Now().UTC()
 	body.UpdateTime = time.Now().UTC().Format(time.RFC3339)
 	data, _ := json.Marshal(body)
