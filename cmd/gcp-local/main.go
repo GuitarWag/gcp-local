@@ -11,12 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/auth"
 	"github.com/GuitarWag/gcp-local/internal/config"
+	"github.com/GuitarWag/gcp-local/internal/env"
 	"github.com/GuitarWag/gcp-local/internal/gateway"
 	"github.com/GuitarWag/gcp-local/internal/observability"
 	"github.com/GuitarWag/gcp-local/internal/pidfile"
@@ -257,18 +257,18 @@ func runEnv(args []string) {
 	}
 
 	host := fmt.Sprintf("localhost:%d", resolved)
-	credsPath := defaultCredsPath()
-
-	exports := []string{
-		fmt.Sprintf("export STORAGE_EMULATOR_HOST=http://%s", host),
-		fmt.Sprintf("export PUBSUB_EMULATOR_HOST=%s", host),
-		fmt.Sprintf("export FIRESTORE_EMULATOR_HOST=%s", host),
-		fmt.Sprintf("export BIGTABLE_EMULATOR_HOST=%s", host),
-		fmt.Sprintf("export SPANNER_EMULATOR_HOST=%s", host),
-		fmt.Sprintf("export GOOGLE_CLOUD_PROJECT=%s", *project),
-		fmt.Sprintf("export GOOGLE_APPLICATION_CREDENTIALS=%s", credsPath),
+	credsPath, err := auth.FakeCredsPath()
+	if err != nil {
+		credsPath = "/tmp/gcp-local-creds.json"
 	}
-	for _, e := range exports {
+	enabled := map[string]bool{
+		"storage":   true,
+		"pubsub":    true,
+		"firestore": true,
+		"bigtable":  true,
+		"spanner":   true,
+	}
+	for _, e := range env.Lines(enabled, host, *project, credsPath) {
 		fmt.Println(e)
 	}
 }
@@ -449,12 +449,4 @@ func runTrust(args []string) error {
 	default:
 		return fmt.Errorf("unknown trust subcommand: %s (expected install|uninstall)", args[0])
 	}
-}
-
-func defaultCredsPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "/tmp/gcp-local-creds.json"
-	}
-	return filepath.Join(home, ".gcp-local", "fake-creds.json")
 }
