@@ -16,6 +16,8 @@ const workflowsPageJS = `
 window.__page = function () {
   var listEl = document.getElementById('workflows');
   var emptyEl = document.getElementById('empty-note');
+  var countEl = document.getElementById('result-count');
+  var panelHead = document.getElementById('panel-head');
   var detailStateEl = document.getElementById('detail-state');
   var detailRevisionEl = document.getElementById('detail-revision');
   var detailCallLogEl = document.getElementById('detail-calllog');
@@ -56,7 +58,19 @@ window.__page = function () {
     var s = cellText(v);
     return s.length > 60 ? s.slice(0, 57) + '...' : s;
   }
+  function renderCount(n) {
+    countEl.textContent = n + ' ' + (n === 1 ? 'workflow' : 'workflows');
+  }
+  function timeValue(el, value) {
+    if (!value) {
+      el.textContent = '-';
+      return;
+    }
+    el.innerHTML = '';
+    el.appendChild(gcp.time(value));
+  }
   function clearDetail() {
+    panelHead.innerHTML = '';
     detailStateEl.innerHTML = '';
     detailRevisionEl.textContent = '-';
     detailCallLogEl.textContent = '-';
@@ -67,12 +81,19 @@ window.__page = function () {
     labelsEl.innerHTML = '';
   }
   function renderDetail(w) {
+    panelHead.innerHTML = '';
+    var crumb = gcp.breadcrumb('Workflows', w.id || w.name || '');
+    var leaf = crumb.querySelector('.breadcrumb-part.current');
+    if (leaf) leaf.title = w.name || '';
+    panelHead.appendChild(crumb);
+    panelHead.appendChild(gcp.copyButton(w.name || ''));
+
     detailStateEl.innerHTML = '';
     detailStateEl.appendChild(statePill(w.state));
     detailRevisionEl.textContent = cellText(w.revisionId) || '-';
     detailCallLogEl.textContent = cellText(w.callLogLevel) || '-';
-    detailCreatedEl.textContent = cellText(w.createTime) || '-';
-    detailUpdatedEl.textContent = cellText(w.updateTime) || '-';
+    timeValue(detailCreatedEl, w.createTime);
+    timeValue(detailUpdatedEl, w.updateTime);
     detailDescriptionEl.textContent = cellText(w.description) || '-';
     sourceEl.textContent = cellText(w.sourceContents) || '(empty)';
     labelsEl.innerHTML = '';
@@ -82,9 +103,45 @@ window.__page = function () {
       labelsEl.appendChild(gcp.el('li', { text: '(none)' }));
     } else {
       keys.forEach(function (k) {
-        labelsEl.appendChild(gcp.el('li', null, [gcp.el('b', { text: k + ' = ' }), gcp.el('span', { text: cellText(labels[k]) })]));
+        labelsEl.appendChild(gcp.listRow(k, cellText(labels[k])));
       });
     }
+  }
+  function renderRow(w) {
+    var meta = [];
+    if (w.revisionId) meta.push('rev ' + w.revisionId);
+    if (w.description) meta.push(shortDescription(w.description));
+    if (w.callLogLevel) meta.push(w.callLogLevel);
+    var li = gcp.listRow(w.id, meta.join(' · '), { active: state.name === w.name, full: w.name, chevron: true });
+    li.dataset.key = w.name;
+    var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
+    rowDelBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      deleteWorkflow(w.name);
+    });
+    li.appendChild(rowDelBtn);
+    li.addEventListener('click', function () {
+      state.name = w.name;
+      setActive(listEl, state.name);
+      loadDetail();
+    });
+    return li;
+  }
+  function loadList() {
+    return gcp.getJSON('/console/api/workflows/workflows').then(function (data) {
+      var rows = data.workflows || [];
+      renderCount(rows.length);
+      emptyEl.hidden = rows.length > 0;
+      listEl.innerHTML = '';
+      rows.forEach(function (w) {
+        listEl.appendChild(renderRow(w));
+      });
+      if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
+        state.name = '';
+        clearDetail();
+      }
+      setActive(listEl, state.name);
+    });
   }
   function loadDetail() {
     if (!state.name) { clearDetail(); return Promise.resolve(); }
@@ -93,44 +150,6 @@ window.__page = function () {
       renderDetail(w);
     }).catch(function (e) {
       showError(e.message);
-    });
-  }
-  function loadList() {
-    return gcp.getJSON('/console/api/workflows/workflows').then(function (data) {
-      var rows = data.workflows || [];
-      emptyEl.hidden = rows.length > 0;
-      listEl.innerHTML = '';
-      rows.forEach(function (w) {
-        var li = gcp.el('li', { 'data-key': w.name }, [
-          gcp.el('span', { text: w.id }),
-          statePill(w.state),
-        ]);
-        var meta = [];
-        if (w.revisionId) meta.push('rev ' + w.revisionId);
-        if (w.description) meta.push(shortDescription(w.description));
-        if (w.callLogLevel) meta.push(w.callLogLevel);
-        if (w.createTime) meta.push(w.createTime);
-        if (w.updateTime) meta.push(w.updateTime);
-        if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
-        var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-        rowDelBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          deleteWorkflow(w.name);
-        });
-        li.appendChild(rowDelBtn);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () {
-          state.name = w.name;
-          setActive(listEl, state.name);
-          loadDetail();
-        });
-        listEl.appendChild(li);
-      });
-      if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
-        state.name = '';
-        clearDetail();
-      }
-      setActive(listEl, state.name);
     });
   }
   function deleteWorkflow(name) {

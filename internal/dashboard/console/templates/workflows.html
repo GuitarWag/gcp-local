@@ -13,11 +13,12 @@
 </div>
 <div class="split" style="margin-top: 16px;">
   <div class="col">
-    <h3>Workflows</h3>
+    <h3>Workflows <span class="result-count" id="result-count"></span></h3>
     <div id="empty-note" class="hint-block">No workflows yet.</div>
-    <ul id="workflows" class="kv"></ul>
+    <ul id="workflows"></ul>
   </div>
   <div class="col">
+    <div id="panel-head" class="row between"></div>
     <h3>Workflow</h3>
     <ul id="meta" class="kv">
       <li><b>state</b><span id="detail-state">-</span></li>
@@ -30,7 +31,7 @@
     <h3>Source</h3>
     <pre id="source" class="payload">Select a workflow to see the full sourceContents.</pre>
     <h3>Labels</h3>
-    <ul id="labels" class="kv"></ul>
+    <ul id="labels"></ul>
     <div id="detail-error" class="hint-block" hidden></div>
     <button id="delete-btn" type="button">Delete workflow</button>
   </div>
