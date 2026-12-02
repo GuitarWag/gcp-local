@@ -1,7 +1,7 @@
 ---
 id: 20261201-114633-refresh-the-readme-test-counts-in
 title: Refresh the README test counts in the release cut
-status: proposed
+status: accepted
 date: 2026-12-01
 branch: factory/release-test-counts
 worktree: gcp-local-wt-counts

@@ -8,6 +8,22 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-02
+
+### Added
+
+- **Workflows SDK test suites.** The Python and TypeScript suites now cover the executions surface of the workflows emulator: deploy through the official WorkflowsClient, then create, poll, cancel and fetch executions — the TypeScript suite through the ExecutionsClient, the Python suite through the REST discovery client because the Python ExecutionsClient ships gRPC transports only — all with anonymous credentials and an api_endpoint override. The Python suite drives the argument-driven workflow end to end — happy path with main.params, an http.get, a for over range and a switch on the response code, the failure path with error.payload naming the unsupported construct, the cancel path which asserts CANCELLED with error.payload tags `["Cancelled"]`, and the unknown-execution 404. The TypeScript suite adds list and get views (BASIC default vs FULL) with the pageSize caps (BASIC 1000, FULL 100, default 100). Closes #394.
+
+### Changed
+
+- Accept three ADRs whose implementations are merged: README test counts in the release cut (#542), the free-memory job guard (#543), and the PAUSE file (#560). Closes #561.
+
+## [0.40.0] - 2026-12-01
+
+### Added
+
+- **Bigtable ReadModifyWriteRow and PingAndWarm.** The emulator now serves ReadModifyWriteRow on `google.bigtable.v2.Bigtable`: increment and append rules apply to the latest cell of the target column, in order, with the row written atomically and a failed rule persisting nothing (unknown table returns NotFound; increment on a non-8-byte cell returns InvalidArgument). PingAndWarm also answers the connection-priming connect. Covered by the Go, Python and TypeScript SDK acceptance tests: `TestBigtableReadModifyWrite` in `tests/go/bigtable_test.go`, `tests/python/test_bigtable_rmw.py` and `tests/typescript/bigtable_rmw.spec.ts`. Closes #509.
+
 ## [0.39.1] - 2026-12-01
 
 ### Changed
@@ -1355,7 +1371,9 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.39.1...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.41.0
+[0.40.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.40.0
 [0.39.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.1
 [0.39.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.0
 [0.38.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.38.1
