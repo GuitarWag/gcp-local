@@ -596,6 +596,78 @@ func TestConsolePubSubAttributesAckDeadline(t *testing.T) {
 	}
 }
 
+// TestConsoleAboutPanel verifies the "About" panel on the /console/pubsub
+// page: the panel markup, the export line carrying the request Host, at least
+// one supported method name, the localStorage persistence logic, the docs
+// link and the defensive caveat/divergences note.
+func TestConsoleAboutPanel(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/pubsub"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	html := string(pageBody)
+
+	// Panel markup: a data-panel section with the title row and the toggle icon.
+	if !strings.Contains(html, "data-panel") {
+		t.Errorf("body missing panel section (data-panel):\n%s", html)
+	}
+	if !strings.Contains(html, "expand_less") && !strings.Contains(html, "expand_more") {
+		t.Errorf("body missing expand_less/expand_more icon")
+	}
+
+	// Export line carries the request Host, never a hardcoded port.
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST=") {
+		t.Errorf("body missing PUBSUB_EMULATOR_HOST= export line")
+	}
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST="+em.Host) {
+		t.Errorf("body missing export line with request Host %q", em.Host)
+	}
+
+	// At least one supported method name from the apicoverage data.
+	if !strings.Contains(html, "CreateTopic") {
+		t.Errorf("body missing supported method name CreateTopic")
+	}
+
+	// localStorage persistence: the storage key in the markup and the toggle
+	// logic in the shared app.js (or inline in the page).
+	if !strings.Contains(html, "gcp-local:panel:pubsub") {
+		t.Errorf("body missing storage key gcp-local:panel:pubsub")
+	}
+	if !strings.Contains(html, "localStorage") {
+		jsResp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("app.js: %v", err)
+		}
+		jsBody, _ := io.ReadAll(jsResp.Body)
+		jsResp.Body.Close()
+		if !strings.Contains(string(jsBody), "localStorage") {
+			t.Errorf("page or app.js missing localStorage toggle logic")
+		}
+	}
+
+	// Docs link with the open_in_new icon.
+	if !strings.Contains(html, "https://cloud.google.com/pubsub/docs/overview") {
+		t.Errorf("body missing Pub/Sub docs link")
+	}
+	if !strings.Contains(html, "open_in_new") {
+		t.Errorf("body missing open_in_new icon")
+	}
+
+	// Defensive path: caveat + divergences note.
+	if !strings.Contains(html, "served does not mean correct") {
+		t.Errorf("body missing apicoverage caveat")
+	}
+	if !strings.Contains(html, "None beyond the unsupported methods listed above") {
+		t.Errorf("body missing divergences note")
+	}
+}
+
 // TestConsoleKMSEncryptDecrypt creates a keyring/key via REST, then
 // round-trips a plaintext through the console encrypt/decrypt API.
 func TestConsoleKMSEncryptDecrypt(t *testing.T) {
