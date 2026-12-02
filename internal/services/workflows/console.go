@@ -112,3 +112,98 @@ func (s *Service) ConsoleDeleteWorkflow(name string) error {
 	}
 	return nil
 }
+
+// clampExecutionLimit coerces a requested row limit: 0 or less uses the
+// default of 100, a limit above 1000 coerces down to 1000.
+func clampExecutionLimit(limit int) int {
+	if limit <= 0 {
+		return 100
+	}
+	if limit > 1000 {
+		return 1000
+	}
+	return limit
+}
+
+// sortedExecutions lists and sorts every execution of the workflow,
+// newest startTime first with ties broken by name descending. Records that
+// fail to unmarshal are skipped; a list error is the store's error.
+func (s *Service) sortedExecutions(project, loc, wfID string) ([]Execution, error) {
+	all, err := s.store.List(NamespaceExecutions, executionPrefix(project, loc, wfID))
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	items := make([]Execution, 0, len(all))
+	for _, v := range all {
+		var exe Execution
+		if json.Unmarshal(v, &exe) == nil {
+			items = append(items, exe)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].StartTime.Equal(items[j].StartTime) {
+			return items[i].StartTime.After(items[j].StartTime)
+		}
+		return items[i].Name > items[j].Name
+	})
+	return items, nil
+}
+
+// executionRow projects one stored execution onto the console row: id is
+// the last path segment of the name; startTime always carries the
+// RFC3339 stamp; endTime and duration appear only for non-ACTIVE runs;
+// result only for SUCCEEDED runs; the error object only for FAILED and
+// CANCELLED runs.
+func executionRow(exe *Execution) map[string]any {
+	id := exe.Name
+	if j := strings.LastIndexByte(id, '/'); j >= 0 {
+		id = id[j+1:]
+	}
+	row := map[string]any{
+		"id":        id,
+		"name":      exe.Name,
+		"state":     exe.State,
+		"startTime": exe.StartTime.Format(time.RFC3339Nano),
+	}
+	if exe.State != stateActive {
+		if exe.EndTime != nil {
+			row["endTime"] = exe.EndTime.Format(time.RFC3339Nano)
+		}
+		row["duration"] = exe.Duration
+	}
+	if exe.State == stateSucceeded {
+		row["result"] = exe.Result
+	}
+	if (exe.State == stateFailed || exe.State == stateCancelled) && exe.Error != nil {
+		row["error"] = map[string]any{"payload": exe.Error.Payload, "context": exe.Error.Context}
+	}
+	return row
+}
+
+// ConsoleExecutions lists the executions of one workflow, newest
+// startTime first (ties broken by name descending), as projected rows.
+func (s *Service) ConsoleExecutions(name string, limit int) ([]map[string]any, error) {
+	project, loc, wfID, err := ParseWorkflowName(name)
+	if err != nil {
+		return nil, consoleErr(http.StatusNotFound, "workflow not found")
+	}
+	if _, err := s.store.Get(NamespaceWorkflows, name); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, consoleErr(http.StatusNotFound, "workflow not found")
+		}
+		return nil, storeErr(err)
+	}
+	items, err := s.sortedExecutions(project, loc, wfID)
+	if err != nil {
+		return nil, err
+	}
+	limit = clampExecutionLimit(limit)
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	out := make([]map[string]any, 0, len(items))
+	for i := range items {
+		out = append(out, executionRow(&items[i]))
+	}
+	return out, nil
+}
