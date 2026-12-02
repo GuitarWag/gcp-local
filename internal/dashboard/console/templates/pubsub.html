@@ -2,7 +2,9 @@
 <div class="split">
   <div class="col">
     <h3>Topics</h3>
-    <ul id="topics" class="kv"></ul>
+    <ul id="topics" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No topics yet.</p><p class="list-state-hint">Create one with <code>gcloud pubsub topics create &lt;topic&gt;</code></p></li>
+    </ul>
     <h3>Publish test message</h3>
     <form id="publish">
       <textarea name="data" rows="3" placeholder="message body"></textarea>
@@ -12,9 +14,13 @@
   </div>
   <div class="col">
     <h3>Subscriptions</h3>
-    <ul id="subs" class="kv"></ul>
+    <ul id="subs" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No subscriptions yet.</p><p class="list-state-hint">Create one with <code>gcloud pubsub subscriptions create &lt;subscription&gt; --topic &lt;topic&gt;</code></p></li>
+    </ul>
     <h3 id="peek-title">Messages (peek)</h3>
-    <div id="peek"></div>
+    <div id="peek">
+      <div class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a subscription to see its messages.</p><p class="list-state-hint"><code>gcloud pubsub subscriptions pull &lt;subscription&gt;</code></p></div>
+    </div>
   </div>
 </div>
 {{end}}

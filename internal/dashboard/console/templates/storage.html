@@ -2,9 +2,13 @@
 <div class="split">
   <div class="col">
     <h3>Buckets</h3>
-    <ul id="buckets" class="kv"></ul>
+    <ul id="buckets" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No buckets yet.</p><p class="list-state-hint">Create one with <code>gcloud storage buckets create gs://&lt;bucket&gt;</code></p></li>
+    </ul>
     <h3>Objects</h3>
-    <ul id="objects" class="kv"></ul>
+    <ul id="objects" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a bucket to see its objects.</p><p class="list-state-hint"><code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code></p></li>
+    </ul>
     <h3>Upload</h3>
     <form id="upload">
       <input type="text" name="object" placeholder="object name (e.g. notes/foo.txt)" required>
