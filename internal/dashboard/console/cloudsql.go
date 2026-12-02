@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const apiDatabases = "databases"
+
 const cloudsqlPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('instances');
@@ -121,7 +123,7 @@ func (s *Service) apiCloudSQL(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"instances": insts})
-	case "databases":
+	case apiDatabases:
 		if r.Method != http.MethodGet {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -136,7 +138,7 @@ func (s *Service) apiCloudSQL(w http.ResponseWriter, r *http.Request) {
 			adapterWriteErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"databases": rows})
+		writeJSON(w, http.StatusOK, map[string]any{apiDatabases: rows})
 	case "backup-runs":
 		if r.Method != http.MethodGet {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
