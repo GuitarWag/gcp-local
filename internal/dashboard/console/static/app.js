@@ -37,6 +37,96 @@
     return e;
   }
 
+  var ESCAPE = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+  function escapeHTML(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) { return ESCAPE[c]; });
+  }
+
+  function listRow(name, meta, opts) {
+    opts = opts || {};
+    var full = opts.full != null ? String(opts.full) : String(name == null ? '' : name);
+    var row = el('li', { class: 'list-row', title: full });
+    if (opts.active) row.classList.add('active');
+    var body = el('div', { class: 'list-row-body' });
+    body.appendChild(el('div', { class: 'list-row-name', text: String(name == null ? '' : name) }));
+    var metaText = meta == null ? '' : String(meta);
+    if (metaText !== '') body.appendChild(el('div', { class: 'list-row-meta', text: metaText }));
+    row.appendChild(body);
+    if (opts.chevron) row.appendChild(el('span', { class: 'list-row-chevron material-symbols-outlined', text: 'chevron_right' }));
+    return row;
+  }
+
+  function relativeTime(d) {
+    var diffMs = d.getTime() - Date.now();
+    var future = diffMs > 0;
+    var abs = Math.abs(diffMs) / 1000;
+    if (abs < 60) return 'just now';
+    var value, unit;
+    if (abs < 3600) { value = Math.round(abs / 60); unit = 'min'; }
+    else if (abs < 86400) { value = Math.round(abs / 3600); unit = 'hr'; }
+    else if (abs < 86400 * 30) { value = Math.round(abs / 86400); unit = value === 1 ? 'day' : 'days'; }
+    else { value = Math.round(abs / 86400 / 30); unit = 'mo'; }
+    return future ? 'in ' + value + ' ' + unit : value + ' ' + unit + ' ago';
+  }
+
+  function time(value, opts) {
+    opts = opts || {};
+    var d = value instanceof Date ? value : new Date(value);
+    var span = el('span', {});
+    if (isNaN(d.getTime())) {
+      span.textContent = value == null ? '' : String(value);
+      return span;
+    }
+    span.textContent = opts.relative ? relativeTime(d) : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' }).format(d);
+    span.title = d.toISOString();
+    return span;
+  }
+
+  function code(text) {
+    return escapeHTML(text).replace(/([./])/g, '$1<br>');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () {});
+      return;
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+
+  function copyButton(text) {
+    var full = String(text == null ? '' : text);
+    var btn = el('button', { type: 'button', class: 'copy-btn', title: 'Copy ' + full });
+    var icon = el('span', { class: 'material-symbols-outlined', text: 'content_copy' });
+    var timer;
+    btn.appendChild(icon);
+    btn.appendChild(document.createTextNode('Copy'));
+    btn.addEventListener('click', function () {
+      copyText(full);
+      icon.textContent = 'check';
+      clearTimeout(timer);
+      timer = setTimeout(function () { icon.textContent = 'content_copy'; }, 1200);
+    });
+    return btn;
+  }
+
+  function breadcrumb(parent, leaf) {
+    var nav = el('nav', { class: 'breadcrumb', 'aria-label': 'Breadcrumb' });
+    nav.appendChild(el('span', { class: 'breadcrumb-part', text: String(parent == null ? '' : parent) }));
+    nav.appendChild(el('span', { class: 'breadcrumb-sep material-symbols-outlined', text: 'chevron_right' }));
+    nav.appendChild(el('span', { class: 'breadcrumb-part current', text: String(leaf == null ? '' : leaf) }));
+    return nav;
+  }
+
   function poll(fn, ms) {
     var stopped = false;
     function tick() {
@@ -49,7 +139,7 @@
     return function () { stopped = true; };
   }
 
-  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll };
+  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll, listRow: listRow, time: time, code: code, copyButton: copyButton, breadcrumb: breadcrumb };
 
   document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
