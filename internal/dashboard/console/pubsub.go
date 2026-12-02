@@ -52,7 +52,10 @@ window.__page = function () {
     return gcp.getJSON(url).then(function (data) {
       subsEl.innerHTML = '';
       (data.subscriptions || []).forEach(function (sub) {
-        var li = gcp.el('li', { 'data-name': sub.name, text: sub.name + (sub.pushEndpoint ? '  (push)' : '') });
+        var subText = sub.name;
+        if (sub.ackDeadlineSeconds > 0) subText += '  ' + sub.ackDeadlineSeconds + 's ack';
+        if (sub.pushEndpoint) subText += '  (push)';
+        var li = gcp.el('li', { 'data-name': sub.name, text: subText });
         li.style.cursor = 'pointer';
         li.style.display = 'block';
         var counts = gcp.el('div', { 'class': 'counts', 'data-for': sub.name, text: '—' });
@@ -75,10 +78,18 @@ window.__page = function () {
       var msgs = data.messages || [];
       if (msgs.length === 0) { peekEl.appendChild(gcp.el('p', { class: 'empty', text: 'no messages' })); return; }
       msgs.forEach(function (m) {
+        var attrText = '';
+        if (m.attributes) {
+          var attrKeys = Object.keys(m.attributes);
+          if (attrKeys.length > 0) {
+            attrText = attrKeys.map(function (k) { return k + '=' + m.attributes[k]; }).join(' · ');
+          }
+        }
         var box = gcp.el('div', { class: 'log-row s-INFO' }, [
           gcp.el('span', { class: 'ts', text: m.publishTime || '' }),
           gcp.el('span', { class: 'sev', text: m.messageId || '' }),
           gcp.el('span', { class: 'msg', text: m.data || '' }),
+          attrText ? gcp.el('span', { class: 'attrs', text: attrText }) : null,
         ]);
         peekEl.appendChild(box);
       });
