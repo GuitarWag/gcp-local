@@ -1,0 +1,101 @@
+{
+  "service": "pubsub",
+  "caveat": "served does not mean correct; a shared dispatcher can answer an unknown path with a JSON 404, so counts can be too high.",
+  "rest": {
+    "api": "pubsub v1 (REST)",
+    "total": 46,
+    "served": [
+      "pubsub.projects.schemas.getIamPolicy",
+      "pubsub.projects.schemas.setIamPolicy",
+      "pubsub.projects.schemas.testIamPermissions",
+      "pubsub.projects.snapshots.getIamPolicy",
+      "pubsub.projects.snapshots.setIamPolicy",
+      "pubsub.projects.snapshots.testIamPermissions",
+      "pubsub.projects.subscriptions.acknowledge",
+      "pubsub.projects.subscriptions.create",
+      "pubsub.projects.subscriptions.delete",
+      "pubsub.projects.subscriptions.detach",
+      "pubsub.projects.subscriptions.get",
+      "pubsub.projects.subscriptions.getIamPolicy",
+      "pubsub.projects.subscriptions.modifyAckDeadline",
+      "pubsub.projects.subscriptions.modifyPushConfig",
+      "pubsub.projects.subscriptions.patch",
+      "pubsub.projects.subscriptions.pull",
+      "pubsub.projects.subscriptions.seek",
+      "pubsub.projects.subscriptions.setIamPolicy",
+      "pubsub.projects.subscriptions.testIamPermissions",
+      "pubsub.projects.topics.create",
+      "pubsub.projects.topics.delete",
+      "pubsub.projects.topics.get",
+      "pubsub.projects.topics.getIamPolicy",
+      "pubsub.projects.topics.patch",
+      "pubsub.projects.topics.publish",
+      "pubsub.projects.topics.setIamPolicy",
+      "pubsub.projects.topics.snapshots.list",
+      "pubsub.projects.topics.subscriptions.list",
+      "pubsub.projects.topics.testIamPermissions"
+    ],
+    "unsupported": [
+      "pubsub.projects.schemas.commit",
+      "pubsub.projects.schemas.create",
+      "pubsub.projects.schemas.delete",
+      "pubsub.projects.schemas.deleteRevision",
+      "pubsub.projects.schemas.get",
+      "pubsub.projects.schemas.list",
+      "pubsub.projects.schemas.listRevisions",
+      "pubsub.projects.schemas.rollback",
+      "pubsub.projects.schemas.validate",
+      "pubsub.projects.schemas.validateMessage",
+      "pubsub.projects.snapshots.create",
+      "pubsub.projects.snapshots.delete",
+      "pubsub.projects.snapshots.get",
+      "pubsub.projects.snapshots.list",
+      "pubsub.projects.snapshots.patch",
+      "pubsub.projects.subscriptions.list",
+      "pubsub.projects.topics.list"
+    ]
+  },
+  "grpc": {
+    "publisher": {
+      "service": "google.pubsub.v1.Publisher",
+      "total": 9,
+      "served": [
+        "CreateTopic",
+        "DeleteTopic",
+        "GetTopic",
+        "ListTopics",
+        "Publish"
+      ],
+      "unsupported": [
+        "DetachSubscription",
+        "ListTopicSnapshots",
+        "ListTopicSubscriptions",
+        "UpdateTopic"
+      ]
+    },
+    "subscriber": {
+      "service": "google.pubsub.v1.Subscriber",
+      "total": 16,
+      "served": [
+        "Acknowledge",
+        "CreateSubscription",
+        "DeleteSubscription",
+        "GetSubscription",
+        "ModifyAckDeadline",
+        "Pull",
+        "StreamingPull"
+      ],
+      "unsupported": [
+        "CreateSnapshot",
+        "DeleteSnapshot",
+        "GetSnapshot",
+        "ListSnapshots",
+        "ListSubscriptions",
+        "ModifyPushConfig",
+        "Seek",
+        "UpdateSnapshot",
+        "UpdateSubscription"
+      ]
+    }
+  }
+}
