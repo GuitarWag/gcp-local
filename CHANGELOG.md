@@ -8,6 +8,19 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-02
+
+### Added
+
+- **Pub/Sub SchemaService.** The emulator now serves the Pub/Sub SchemaService.
+  It creates and gets schemas (FULL and BASIC views, plus a revision by
+  revision id), lists schemas and schema revisions (newest first), commits
+  and rolls back revisions, deletes schema revisions and deletes schemas, and
+  validates schemas and messages. Both gRPC and the REST API are served, with
+  AVRO and PROTOCOL_BUFFER schema types. Closes #624.
+
+- **Pub/Sub console "About this service" panel.** The Pub/Sub console page now shows a collapsible panel with the one-sentence service description, the `export PUBSUB_EMULATOR_HOST=<host>` line, the supported and unsupported method lists from the apicoverage data, the divergences note and a docs link; the panel is closed by default and remembers its state in localStorage. Closes #664.
+
 ## [0.52.0] - 2026-12-02
 
 ### Added
@@ -1461,7 +1474,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
 [0.52.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.52.0
 [0.51.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.51.0
 [0.50.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.50.0
