@@ -37,6 +37,50 @@
     return e;
   }
 
+
+  function confirmStep(button, opts) {
+    opts = opts || {};
+    var question = opts.question != null ? opts.question : 'Are you sure?';
+    var confirmLabel = opts.confirmLabel || 'Confirm';
+    var cancelLabel = opts.cancelLabel || 'Cancel';
+    var onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : function () { return Promise.resolve(); };
+    var onSuccess = typeof opts.onSuccess === 'function' ? opts.onSuccess : null;
+    var onError = typeof opts.onError === 'function' ? opts.onError : null;
+
+    button.addEventListener('click', function () {
+      if (!button.parentNode) return;
+      var step = el('span', { class: 'confirm-step' });
+      var q = el('span', { class: 'confirm-question', text: question });
+      var confirmBtn = el('button', { class: 'btn-destructive', text: confirmLabel });
+      var cancelBtn = el('button', { class: 'secondary', text: cancelLabel });
+
+      function close() {
+        if (step.parentNode) step.parentNode.removeChild(step);
+        button.style.display = '';
+      }
+
+      cancelBtn.addEventListener('click', function () { close(); });
+
+      confirmBtn.addEventListener('click', function () {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        Promise.resolve().then(onConfirm).then(function () {
+          close();
+          if (onSuccess) onSuccess();
+        }).catch(function (err) {
+          close();
+          if (onError) onError(err);
+        });
+      });
+
+      step.appendChild(q);
+      step.appendChild(confirmBtn);
+      step.appendChild(cancelBtn);
+      button.style.display = 'none';
+      button.parentNode.insertBefore(step, button.nextSibling);
+    });
+  }
+
   function poll(fn, ms) {
     var stopped = false;
     function tick() {
@@ -49,7 +93,7 @@
     return function () { stopped = true; };
   }
 
-  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll };
+  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll, confirmStep: confirmStep };
 
   document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
