@@ -15,7 +15,6 @@ const (
 const workflowsPageJS = `
 window.__page = function () {
   var listEl = document.getElementById('workflows');
-  var emptyEl = document.getElementById('empty-note');
   var detailStateEl = document.getElementById('detail-state');
   var detailRevisionEl = document.getElementById('detail-revision');
   var detailCallLogEl = document.getElementById('detail-calllog');
@@ -26,8 +25,18 @@ window.__page = function () {
   var labelsEl = document.getElementById('labels');
   var errorEl = document.getElementById('detail-error');
   var deleteBtn = document.getElementById('delete-btn');
+  var workflowsURL = '/console/api/workflows/workflows';
   var state = { name: '' };
 
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+  function workflowURL(name) {
+    return '/console/api/workflows/workflow?name=' + encodeURIComponent(name);
+  }
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
@@ -64,7 +73,7 @@ window.__page = function () {
     detailUpdatedEl.textContent = '-';
     detailDescriptionEl.textContent = '-';
     sourceEl.textContent = 'Select a workflow to see the full sourceContents.';
-    labelsEl.innerHTML = '';
+    gcp.listEmpty(labelsEl, 'Select a workflow to see its labels.', 'Set one with the <code>Workflows</code> API.');
   }
   function renderDetail(w) {
     detailStateEl.innerHTML = '';
@@ -79,7 +88,7 @@ window.__page = function () {
     var labels = w.labels || {};
     var keys = Object.keys(labels);
     if (!keys.length) {
-      labelsEl.appendChild(gcp.el('li', { text: '(none)' }));
+      gcp.listEmpty(labelsEl, 'No labels yet.', 'Set one with the <code>Workflows</code> API.');
     } else {
       keys.forEach(function (k) {
         labelsEl.appendChild(gcp.el('li', null, [gcp.el('b', { text: k + ' = ' }), gcp.el('span', { text: cellText(labels[k]) })]));
@@ -88,53 +97,62 @@ window.__page = function () {
   }
   function loadDetail() {
     if (!state.name) { clearDetail(); return Promise.resolve(); }
-    return gcp.getJSON('/console/api/workflows/workflow?name=' + encodeURIComponent(state.name)).then(function (w) {
+    if (!showingItems(labelsEl)) gcp.listLoading(labelsEl);
+    return gcp.getJSON(workflowURL(state.name)).then(function (w) {
       clearError();
       renderDetail(w);
     }).catch(function (e) {
       showError(e.message);
+      gcp.listError(labelsEl, workflowURL(state.name), e.message);
     });
   }
   function loadList() {
-    return gcp.getJSON('/console/api/workflows/workflows').then(function (data) {
+    if (!showingItems(listEl)) gcp.listLoading(listEl);
+    return gcp.getJSON(workflowsURL).then(function (data) {
       var rows = data.workflows || [];
-      emptyEl.hidden = rows.length > 0;
-      listEl.innerHTML = '';
-      rows.forEach(function (w) {
-        var li = gcp.el('li', { 'data-key': w.name }, [
-          gcp.el('span', { text: w.id }),
-          statePill(w.state),
-        ]);
-        var meta = [];
-        if (w.revisionId) meta.push('rev ' + w.revisionId);
-        if (w.description) meta.push(shortDescription(w.description));
-        if (w.callLogLevel) meta.push(w.callLogLevel);
-        if (w.createTime) meta.push(w.createTime);
-        if (w.updateTime) meta.push(w.updateTime);
-        if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
-        var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-        rowDelBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          deleteWorkflow(w.name);
+      if (rows.length === 0) {
+        gcp.listEmpty(listEl, 'No workflows yet.', '<code>gcloud workflows deploy &lt;workflow&gt; --source &lt;file&gt;</code>');
+      } else {
+        listEl.innerHTML = '';
+        rows.forEach(function (w) {
+          var li = gcp.el('li', { 'data-key': w.name }, [
+            gcp.el('span', { text: w.id }),
+            statePill(w.state),
+          ]);
+          var meta = [];
+          if (w.revisionId) meta.push('rev ' + w.revisionId);
+          if (w.description) meta.push(shortDescription(w.description));
+          if (w.callLogLevel) meta.push(w.callLogLevel);
+          if (w.createTime) meta.push(w.createTime);
+          if (w.updateTime) meta.push(w.updateTime);
+          if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
+          var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
+          rowDelBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            deleteWorkflow(w.name);
+          });
+          li.appendChild(rowDelBtn);
+          li.style.cursor = 'pointer';
+          li.addEventListener('click', function () {
+            state.name = w.name;
+            setActive(listEl, state.name);
+            labelsEl.innerHTML = '';
+            loadDetail();
+          });
+          listEl.appendChild(li);
         });
-        li.appendChild(rowDelBtn);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () {
-          state.name = w.name;
-          setActive(listEl, state.name);
-          loadDetail();
-        });
-        listEl.appendChild(li);
-      });
+      }
       if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
         state.name = '';
         clearDetail();
       }
       setActive(listEl, state.name);
+    }).catch(function (e) {
+      gcp.listError(listEl, workflowsURL, e.message);
     });
   }
   function deleteWorkflow(name) {
-    return fetch('/console/api/workflows/workflow?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
+    return fetch(workflowURL(name), { method: 'DELETE' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
       if (state.name === name) { state.name = ''; clearDetail(); }
       clearError();
