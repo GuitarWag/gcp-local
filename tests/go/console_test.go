@@ -3974,3 +3974,132 @@ func TestConsoleTasksCreateTimeAndDelete(t *testing.T) {
 		t.Errorf("400 message = %q, want %q", missing.Error.Message, "name required")
 	}
 }
+
+// TestConsoleListStatesInBody asserts that every console page with list
+// containers renders the shared list-state shell as server-side markup:
+// each container carries an empty state with its sentence and a <code>
+// hint element, and the shared "list-state" class is present. Selection-gated
+// containers keep their pre-selection sentence in the static markup.
+func TestConsoleListStatesInBody(t *testing.T) {
+	em := testutil.Start(t)
+
+	type page struct {
+		path      string
+		sentences []string
+	}
+	pages := []page{
+		{"/console/pubsub", []string{
+			"No topics yet.",
+			"No subscriptions yet.",
+			"Select a subscription to see its messages.",
+		}},
+		{"/console/storage", []string{
+			"No buckets yet.",
+			"Select a bucket to see its objects.",
+		}},
+		{"/console/spanner", []string{
+			"No databases yet.",
+			"Select a database to see its tables.",
+			"Select a database to see recorded DDL.",
+			"No sessions yet.",
+		}},
+		{"/console/bigquery", []string{
+			"No datasets yet.",
+			"Select a dataset to see its tables.",
+		}},
+		{"/console/bigtable", []string{
+			"No tables yet.",
+			"Select a table to see its families.",
+			"Select a table to see its rows.",
+		}},
+		{"/console/cloudbuild", []string{
+			"No builds yet.",
+		}},
+		{"/console/cloudrun", []string{
+			"No services yet.",
+		}},
+		{"/console/functions", []string{
+			"No functions yet.",
+		}},
+		{"/console/cloudsql", []string{
+			"No instances yet.",
+			"Select an instance to see its databases.",
+			"Select an instance to see its backup runs.",
+		}},
+		{"/console/firestore", []string{
+			"No collections yet.",
+			"Select a collection to see its documents.",
+		}},
+		{"/console/iamadmin", []string{
+			"No service accounts yet.",
+			"Select a service account to see its keys.",
+		}},
+		{"/console/kms", []string{
+			"No key rings yet.",
+			"Select a key ring to see its keys.",
+			"Select a key to see its versions.",
+		}},
+		{"/console/logging", []string{
+			"No logs yet.",
+		}},
+		{"/console/metadata", []string{
+			"No signing keys yet.",
+		}},
+		{"/console/monitoring", []string{
+			"No time series yet.",
+		}},
+		{"/console/scheduler", []string{
+			"No jobs yet.",
+		}},
+		{"/console/secrets", []string{
+			"No secrets yet.",
+			"Select a secret to see its versions.",
+		}},
+		{"/console/serviceusage", []string{
+			"No services yet.",
+		}},
+		{"/console/tasks", []string{
+			"No queues yet.",
+			"Select a queue to see its tasks.",
+		}},
+		{"/console/workflows", []string{
+			"No workflows yet.",
+			"Select a workflow to see its labels.",
+		}},
+	}
+	for _, p := range pages {
+		p := p
+		t.Run(p.path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(p.path))
+			if err != nil {
+				t.Fatalf("get %s: %v", p.path, err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			text := string(body)
+			if !strings.Contains(text, "list-state") {
+				t.Errorf("%s: body missing shared list-state shell class", p.path)
+			}
+			for _, sentence := range p.sentences {
+				idx := strings.Index(text, sentence)
+				if idx < 0 {
+					t.Errorf("%s: body missing sentence %q", p.path, sentence)
+					continue
+				}
+				end := idx + 400
+				if end > len(text) {
+					end = len(text)
+				}
+				if !strings.Contains(text[idx:end], "<code>") {
+					t.Errorf("%s: no <code> hint element after sentence %q", p.path, sentence)
+				}
+			}
+		})
+	}
+}
