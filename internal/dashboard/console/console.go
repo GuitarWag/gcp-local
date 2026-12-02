@@ -133,6 +133,8 @@ type ConsoleBigQuery interface {
 
 type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
+	ConsoleDatabases(instance string) ([]map[string]any, error)
+	ConsoleBackupRuns(instance string) ([]map[string]any, error)
 }
 
 // ConsoleServiceUsage is the contract for the Service Usage page. Adapter

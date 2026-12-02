@@ -21,6 +21,7 @@ import (
 	"cloud.google.com/go/spanner"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	sppb "cloud.google.com/go/spanner/apiv1/spannerpb"
+	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
@@ -2888,4 +2889,174 @@ func TestConsoleSchedulerRunNow(t *testing.T) {
 			t.Errorf("code = %d, want 400", errBody.Error.Code)
 		}
 	})
+}
+
+// TestConsoleCloudSQLDatabasesBackupRuns seeds an instance, a database and a
+// backup run through the real sqladmin wire surface, then verifies the Cloud
+// SQL console page and the databases/backup-runs console endpoints. The page
+// and endpoints land in #586, so page and endpoint checks fail until then.
+func TestConsoleCloudSQLDatabasesBackupRuns(t *testing.T) {
+	em := testutil.Start(t)
+	svc := sqladminClient(t, em)
+
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name:            "db-console-bb",
+		DatabaseVersion: "POSTGRES_15",
+	}).Do(); err != nil {
+		t.Fatalf("insert instance: %v", err)
+	}
+	if _, err := svc.Databases.Insert(project, "db-console-bb", &sqladmin.Database{
+		Name:      "appdb",
+		Charset:   "UTF8",
+		Collation: "en_US.UTF-8",
+	}).Do(); err != nil {
+		t.Fatalf("insert database: %v", err)
+	}
+	if _, err := svc.BackupRuns.Insert(project, "db-console-bb", &sqladmin.BackupRun{
+		Description: "console bb backup",
+	}).Do(); err != nil {
+		t.Fatalf("insert backup run: %v", err)
+	}
+
+	// Console page references the new endpoints.
+	page, err := http.Get(em.URL("/console/cloudsql"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	if !strings.Contains(string(pageBody), "/console/api/cloudsql/databases") {
+		t.Errorf("page body does not contain /console/api/cloudsql/databases")
+	}
+	if !strings.Contains(string(pageBody), "/console/api/cloudsql/backup-runs") {
+		t.Errorf("page body does not contain /console/api/cloudsql/backup-runs")
+	}
+	if !strings.Contains(string(pageBody), "Cloud SQL") {
+		t.Errorf("page body does not contain Cloud SQL")
+	}
+
+	// Databases endpoint.
+	r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/databases?instance=db-console-bb"), nil)
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("databases status = %d: %s", r.StatusCode, body)
+	} else {
+		var res struct {
+			Databases []struct {
+				Name      string `json:"name"`
+				Charset   string `json:"charset"`
+				Collation string `json:"collation"`
+			} `json:"databases"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Errorf("decode databases: %v body=%s", err, body)
+		} else {
+			found := false
+			for _, row := range res.Databases {
+				if row.Name != "appdb" {
+					continue
+				}
+				found = true
+				if row.Charset != "UTF8" {
+					t.Errorf("appdb charset = %q, want UTF8", row.Charset)
+				}
+				if row.Collation != "en_US.UTF-8" {
+					t.Errorf("appdb collation = %q, want en_US.UTF-8", row.Collation)
+				}
+			}
+			if !found {
+				t.Errorf("no appdb row in databases response")
+			}
+		}
+	}
+
+	// Backup runs endpoint.
+	r, body = doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/backup-runs?instance=db-console-bb"), nil)
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("backup-runs status = %d: %s", r.StatusCode, body)
+	} else {
+		var res struct {
+			BackupRuns []struct {
+				ID          string `json:"id"`
+				Type        string `json:"type"`
+				Status      string `json:"status"`
+				Description string `json:"description"`
+			} `json:"backupRuns"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Errorf("decode backup-runs: %v body=%s", err, body)
+		} else {
+			found := false
+			for _, row := range res.BackupRuns {
+				if row.Description != "console bb backup" {
+					continue
+				}
+				found = true
+				if row.ID == "" {
+					t.Errorf("console bb backup row has empty id")
+				}
+				if row.Status != "SUCCESSFUL" {
+					t.Errorf("console bb backup status = %q, want SUCCESSFUL", row.Status)
+				}
+				if row.Type != "ON_DEMAND" {
+					t.Errorf("console bb backup type = %q, want ON_DEMAND", row.Type)
+				}
+			}
+			if !found {
+				t.Errorf("no console bb backup row in backup-runs response")
+			}
+		}
+	}
+
+	// Unknown instance -> 404 with a GCP-style body.
+	for _, path := range []string{"databases", "backup-runs"} {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/"+path+"?instance=no-such-instance"), nil)
+		if r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s unknown instance status = %d, want 404", path, r.StatusCode)
+			continue
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("%s decode error body: %v body=%s", path, err, body)
+			continue
+		}
+		if errBody.Error.Code != http.StatusNotFound {
+			t.Errorf("%s code = %d, want 404", path, errBody.Error.Code)
+		}
+	}
+
+	// Missing instance param -> 400 with a GCP-style body.
+	for _, path := range []string{"databases", "backup-runs"} {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/"+path), nil)
+		if r.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s missing instance status = %d, want 400", path, r.StatusCode)
+			continue
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("%s decode error body: %v body=%s", path, err, body)
+			continue
+		}
+		if errBody.Error.Code != http.StatusBadRequest {
+			t.Errorf("%s code = %d, want 400", path, errBody.Error.Code)
+		}
+		if !strings.Contains(errBody.Error.Message, "instance required") {
+			t.Errorf("%s message = %q, want it to contain \"instance required\"", path, errBody.Error.Message)
+		}
+	}
 }
