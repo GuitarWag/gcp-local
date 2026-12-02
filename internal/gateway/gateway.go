@@ -206,7 +206,7 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Spanner.Enabled {
-		svc, err := spanner.New(store, cfg)
+		svc, err := spanner.New(store, cfg, g.iam)
 		if err != nil {
 			return nil, fmt.Errorf("init spanner: %w", err)
 		}

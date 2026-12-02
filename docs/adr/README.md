@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [Spanner database IAM reuses the shared policy store](20261202-011933-spanner-database-iam-reuses-the-shared.md) | accepted | 2026-12-02 | service, factory |
 | [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | accepted | 2026-12-01 | factory |
 | [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | accepted | 2026-12-01 | factory |
 | [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | accepted | 2026-12-01 | factory |
@@ -34,43 +35,44 @@
 
 ```mermaid
 graph TD
-  n0["Pause the factory with a PAUSE file"]
-  n1["Start no new jobs when free memory is low"]
-  n2["Refresh the README test counts in the release cut"]
-  n3["Ratchet exceptions file for review-adjudicated guardrail gr…"]
-  n4["Logging gRPC surface reuses the SDK loggingpb package"]
-  n5["Close a resident that works on one pass too long"]
-  n6["Delete test binaries after the run and sweep old ones"]
-  n7["Stop an idle opencode-pty daemon that leaks pipes"]
-  n8["Count repeated time-limit stops as failed attempts"]
-  n9["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n10["bigtable: cluster-less backup storage"]
-  n11["Close a stuck team after repeated nudges"]
-  n12["Blocked issues for second PRs, resident pass check"]
-  n13["Longer time limit for review and accept, build queue limit"]
-  n14["CVE dependency remediation for CI dependency scanning"]
-  n15["Remove the FizzBee verify stage"]
-  n16["Nudge the boss of an idle factory team"]
-  n17["Console UI initiative role"]
-  n18["Visible factory agents: herdr runner with resident janitor …"]
-  n19["Holdout acceptance scenarios between review and merge"]
-  n20["CI guardrails: mechanical checks over written rules"]
-  n21["Autonomous agent factory: label state machine, no human gate"]
-  n22["Gemini emulator: config-driven fixture engine, no inference"]
-  n23["Spanner emulator: SQLite per database, buffered read-write …"]
-  n24["Adopt adrlog CLI for architecture decision records"]
-  n12 --> n21
-  n13 --> n21
-  n15 --> n21
-  n16 --> n18
-  n17 --> n21
-  n18 --> n21
-  n19 --> n21
-  n20 --> n21
-  n21 --> n24
-  n23 --> n24
-  n3 --> n20
-  n8 --> n13
-  n9 -. supersedes .-> n20
-  style n20 stroke-dasharray: 4
+  n0["Spanner database IAM reuses the shared policy store"]
+  n1["Pause the factory with a PAUSE file"]
+  n2["Start no new jobs when free memory is low"]
+  n3["Refresh the README test counts in the release cut"]
+  n4["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n5["Logging gRPC surface reuses the SDK loggingpb package"]
+  n6["Close a resident that works on one pass too long"]
+  n7["Delete test binaries after the run and sweep old ones"]
+  n8["Stop an idle opencode-pty daemon that leaks pipes"]
+  n9["Count repeated time-limit stops as failed attempts"]
+  n10["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n11["bigtable: cluster-less backup storage"]
+  n12["Close a stuck team after repeated nudges"]
+  n13["Blocked issues for second PRs, resident pass check"]
+  n14["Longer time limit for review and accept, build queue limit"]
+  n15["CVE dependency remediation for CI dependency scanning"]
+  n16["Remove the FizzBee verify stage"]
+  n17["Nudge the boss of an idle factory team"]
+  n18["Console UI initiative role"]
+  n19["Visible factory agents: herdr runner with resident janitor …"]
+  n20["Holdout acceptance scenarios between review and merge"]
+  n21["CI guardrails: mechanical checks over written rules"]
+  n22["Autonomous agent factory: label state machine, no human gate"]
+  n23["Gemini emulator: config-driven fixture engine, no inference"]
+  n24["Spanner emulator: SQLite per database, buffered read-write …"]
+  n25["Adopt adrlog CLI for architecture decision records"]
+  n10 -. supersedes .-> n21
+  n13 --> n22
+  n14 --> n22
+  n16 --> n22
+  n17 --> n19
+  n18 --> n22
+  n19 --> n22
+  n20 --> n22
+  n21 --> n22
+  n22 --> n25
+  n24 --> n25
+  n4 --> n21
+  n9 --> n14
+  style n21 stroke-dasharray: 4
 ```

@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/GuitarWag/gcp-local/internal/config"
+	"github.com/GuitarWag/gcp-local/internal/iam"
 )
 
 // sessionTTL matches the emulator's session lifetime.
@@ -31,11 +32,13 @@ const sessionTTL = time.Hour
 type Service struct {
 	project string
 	engine  *engine
+	iam     *iam.Store
 
-	mu       sync.Mutex
-	sessions map[string]*sessionRecord
-	txns     map[string]*txnRecord
-	seq      uint64
+	mu        sync.Mutex
+	sessions  map[string]*sessionRecord
+	txns      map[string]*txnRecord
+	schedules map[string]*backupScheduleRecord
+	seq       uint64
 }
 
 type sessionRecord struct {
@@ -46,12 +49,14 @@ type sessionRecord struct {
 	lastUsed    time.Time
 }
 
-func New(_ any, cfg *config.Config) (*Service, error) {
+func New(_ any, cfg *config.Config, iamStore *iam.Store) (*Service, error) {
 	return &Service{
-		project:  cfg.Project,
-		engine:   newEngine(),
-		sessions: make(map[string]*sessionRecord),
-		txns:     make(map[string]*txnRecord),
+		project:   cfg.Project,
+		engine:    newEngine(),
+		iam:       iamStore,
+		sessions:  make(map[string]*sessionRecord),
+		txns:      make(map[string]*txnRecord),
+		schedules: make(map[string]*backupScheduleRecord),
 	}, nil
 }
 

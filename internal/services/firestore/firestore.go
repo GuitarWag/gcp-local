@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -266,16 +268,14 @@ func (f *firestoreServer) BatchWrite(ctx context.Context, req *pb.BatchWriteRequ
 }
 
 func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_RunQueryServer) error {
-	parent := req.GetParent()
-	collID := ""
-	if sq := req.GetStructuredQuery(); sq != nil && len(sq.GetFrom()) > 0 {
-		collID = sq.GetFrom()[0].GetCollectionId()
+	parent, err := parseQueryParent(req.GetParent())
+	if err != nil {
+		return invalidArgument(err)
 	}
-	if collID == "" {
-		return status.Error(codes.InvalidArgument, "collection id required")
+	docs, err := f.svc.evalStructuredQuery(parent, req.GetStructuredQuery(), false)
+	if err != nil {
+		return serviceError(err)
 	}
-	parentColl := parent + "/" + collID
-	docs := f.svc.listColl(parentColl)
 	now := timestamppb.New(time.Now().UTC())
 	for _, d := range docs {
 		if err := stream.Send(&pb.RunQueryResponse{
@@ -286,6 +286,61 @@ func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_
 		}
 	}
 	return nil
+}
+
+func (f *firestoreServer) ListCollectionIds(_ context.Context, req *pb.ListCollectionIdsRequest) (*pb.ListCollectionIdsResponse, error) {
+	parent, exists, err := f.resolveParentDoc(req.GetParent())
+	if err != nil {
+		return nil, serviceError(err)
+	}
+	if !exists {
+		return &pb.ListCollectionIdsResponse{}, nil
+	}
+	prefix := parent + "/"
+	all, err := f.svc.store.List(nsDocs, prefix)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for k := range all {
+		segs := strings.Split(strings.TrimPrefix(k, prefix), "/")
+		if len(segs) >= 2 && !seen[segs[0]] {
+			seen[segs[0]] = true
+			ids = append(ids, segs[0])
+		}
+	}
+	slices.Sort(ids)
+	offset, err := parsePageToken(req.GetPageToken())
+	if err != nil {
+		return nil, invalidArgument(err)
+	}
+	if offset >= len(ids) {
+		return &pb.ListCollectionIdsResponse{}, nil
+	}
+	pageSize := int(req.GetPageSize())
+	if pageSize <= 0 {
+		return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:]}, nil
+	}
+	end := offset + pageSize
+	if end >= len(ids) {
+		return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:]}, nil
+	}
+	return &pb.ListCollectionIdsResponse{CollectionIds: ids[offset:end], NextPageToken: strconv.Itoa(end)}, nil
+}
+
+func splitPoints(docs []*storedDoc, partitionCount int64) []*storedDoc {
+	n := len(docs)
+	if n <= 1 {
+		return []*storedDoc{}
+	}
+	desired := min(int(partitionCount), n-1)
+	pages := desired + 1
+	out := make([]*storedDoc, 0, desired)
+	for i := 1; i < pages; i++ {
+		out = append(out, docs[(i*n)/pages])
+	}
+	return out
 }
 
 func (f *firestoreServer) BatchGetDocuments(req *pb.BatchGetDocumentsRequest, stream pb.Firestore_BatchGetDocumentsServer) error {
@@ -385,9 +440,9 @@ func storedValueFromProto(v *pb.Value) storedValue {
 	case *pb.Value_BooleanValue:
 		return storedValue{Kind: "bool", Bool: t.BooleanValue}
 	case *pb.Value_IntegerValue:
-		return storedValue{Kind: "int", Int: t.IntegerValue}
+		return storedValue{Kind: kindInt, Int: t.IntegerValue}
 	case *pb.Value_DoubleValue:
-		return storedValue{Kind: "double", Double: t.DoubleValue}
+		return storedValue{Kind: kindDouble, Double: t.DoubleValue}
 	case *pb.Value_StringValue:
 		return storedValue{Kind: "str", Str: t.StringValue}
 	case *pb.Value_BytesValue:
@@ -395,7 +450,7 @@ func storedValueFromProto(v *pb.Value) storedValue {
 	case *pb.Value_TimestampValue:
 		return storedValue{Kind: "ts", Timestamp: t.TimestampValue.AsTime()}
 	case *pb.Value_MapValue:
-		out := storedValue{Kind: "map", Map: map[string]storedValue{}}
+		out := storedValue{Kind: kindMap, Map: map[string]storedValue{}}
 		for k, vv := range t.MapValue.GetFields() {
 			out.Map[k] = storedValueFromProto(vv)
 		}
@@ -416,9 +471,9 @@ func protoFromStoredValue(sv storedValue) *pb.Value {
 		return &pb.Value{ValueType: &pb.Value_NullValue{}}
 	case "bool":
 		return &pb.Value{ValueType: &pb.Value_BooleanValue{BooleanValue: sv.Bool}}
-	case "int":
+	case kindInt:
 		return &pb.Value{ValueType: &pb.Value_IntegerValue{IntegerValue: sv.Int}}
-	case "double":
+	case kindDouble:
 		return &pb.Value{ValueType: &pb.Value_DoubleValue{DoubleValue: sv.Double}}
 	case "str":
 		return &pb.Value{ValueType: &pb.Value_StringValue{StringValue: sv.Str}}
@@ -426,7 +481,7 @@ func protoFromStoredValue(sv storedValue) *pb.Value {
 		return &pb.Value{ValueType: &pb.Value_BytesValue{BytesValue: []byte(sv.BytesB64)}}
 	case "ts":
 		return &pb.Value{ValueType: &pb.Value_TimestampValue{TimestampValue: timestamppb.New(sv.Timestamp)}}
-	case "map":
+	case kindMap:
 		m := &pb.MapValue{Fields: map[string]*pb.Value{}}
 		for k, vv := range sv.Map {
 			m.Fields[k] = protoFromStoredValue(vv)
