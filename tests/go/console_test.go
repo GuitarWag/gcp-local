@@ -3559,3 +3559,168 @@ func TestConsoleFirestoreDelete(t *testing.T) {
 		}
 	}
 }
+
+// TestConsoleTasksCreateTimeAndDelete seeds a task through the real Cloud
+// Tasks wire path and verifies the console page shows the Create time
+// column and delete action, the list API surfaces the task with a
+// non-empty createTime, and the delete endpoint removes it.
+func TestConsoleTasksCreateTimeAndDelete(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v2/projects/" + project + "/locations/us-central1/queues"
+
+	// Create queue via the real wire path.
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"name": "console-queue",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create queue: %d %s", resp.StatusCode, body)
+	}
+	var q struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &q); err != nil {
+		t.Fatalf("queue body not JSON: %v", err)
+	}
+	queue := q.Name
+	if queue == "" {
+		t.Fatalf("queue name empty: %s", body)
+	}
+
+	// Create a task with no httpRequest — no dispatch fires.
+	resp, body = doJSON(t, http.MethodPost, base+"/console-queue/tasks", map[string]any{
+		"task": map[string]any{},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create task: %d %s", resp.StatusCode, body)
+	}
+	var task struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &task); err != nil {
+		t.Fatalf("task body not JSON: %v", err)
+	}
+	taskName := task.Name
+	if taskName == "" {
+		t.Fatalf("task name empty: %s", body)
+	}
+
+	// Page markup carries the Create time column header and the Action
+	// delete hook.
+	page, err := http.Get(em.URL("/console/tasks"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer page.Body.Close()
+	pageBody, _ := io.ReadAll(page.Body)
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	for _, s := range []string{"Create time", "Action"} {
+		if !strings.Contains(html, s) {
+			t.Errorf("page body missing %q", s)
+		}
+	}
+
+	// List API returns the created task with a non-empty createTime.
+	listURL := em.URL("/console/api/tasks/tasks?queue=" + url.QueryEscape(queue))
+	resp, body = doJSON(t, http.MethodGet, listURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list status = %d %s", resp.StatusCode, body)
+	}
+	var list struct {
+		Tasks []struct {
+			Name       string `json:"name"`
+			CreateTime string `json:"createTime"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatalf("list body not JSON: %v", err)
+	}
+	found := false
+	for _, tk := range list.Tasks {
+		if tk.Name == taskName {
+			found = true
+			if strings.TrimSpace(tk.CreateTime) == "" {
+				t.Errorf("created task createTime empty")
+			}
+		}
+	}
+	if !found {
+		t.Errorf("created task %q absent from console list", taskName)
+	}
+
+	// Delete: 204 with an empty body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/tasks/task?name="+url.QueryEscape(taskName)), nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete status = %d %s", resp.StatusCode, body)
+	}
+	if len(strings.TrimSpace(string(body))) != 0 {
+		t.Errorf("delete body = %q, want empty", body)
+	}
+
+	// List again: the task must be absent.
+	resp, body = doJSON(t, http.MethodGet, listURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list after delete status = %d %s", resp.StatusCode, body)
+	}
+	list = struct {
+		Tasks []struct {
+			Name       string `json:"name"`
+			CreateTime string `json:"createTime"`
+		} `json:"tasks"`
+	}{}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatalf("list body not JSON: %v", err)
+	}
+	for _, tk := range list.Tasks {
+		if tk.Name == taskName {
+			t.Errorf("task %q still present after delete", taskName)
+		}
+	}
+
+	// Delete with an unknown name: 404 with a GCP-style body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/tasks/task?name="+url.QueryEscape(queue+"/tasks/task-doesnotexist")), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown name status = %d %s", resp.StatusCode, body)
+	}
+	var eResp struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &eResp); err != nil {
+		t.Fatalf("404 body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusNotFound {
+		t.Errorf("404 code = %d, want 404", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "task not found" {
+		t.Errorf("404 message = %q, want %q", eResp.Error.Message, "task not found")
+	}
+
+	// Delete with no name: 400 with a GCP-style body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/tasks/task"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no name status = %d %s", resp.StatusCode, body)
+	}
+	var missing struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &missing); err != nil {
+		t.Fatalf("400 body not JSON: %v", err)
+	}
+	if missing.Error.Code != http.StatusBadRequest {
+		t.Errorf("400 code = %d, want 400", missing.Error.Code)
+	}
+	if missing.Error.Message != "name required" {
+		t.Errorf("400 message = %q, want %q", missing.Error.Message, "name required")
+	}
+}
