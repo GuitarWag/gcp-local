@@ -30,19 +30,9 @@ window.__page = function () {
     return tbody.querySelector('tr:not(.list-state)') !== null;
   }
 
-  function staticGatedState(tbody, sentence, hintHTML, colspan) {
-    tbody.innerHTML = '';
-    var tr = gcp.el('tr', { class: 'list-state', 'data-list-state': 'empty' });
-    var td = gcp.el('td', { colspan: String(colspan) });
-    td.appendChild(gcp.el('p', { class: 'list-state-sentence', text: sentence }));
-    td.appendChild(gcp.el('p', { class: 'list-state-hint', html: hintHTML }));
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-  }
-
   function staticGated() {
-    staticGatedState(databasesTbody, DATABASES_STATIC_SENTENCE, DATABASES_STATIC_HINT, 3);
-    staticGatedState(backupTbody, BACKUP_STATIC_SENTENCE, BACKUP_STATIC_HINT, 8);
+    gcp.listEmpty(databasesTbody, DATABASES_STATIC_SENTENCE, DATABASES_STATIC_HINT);
+    gcp.listEmpty(backupTbody, BACKUP_STATIC_SENTENCE, BACKUP_STATIC_HINT);
   }
 
   function setActiveRow(name) {
