@@ -41,6 +41,15 @@ type resource struct {
 	Env        map[string]string `json:"env,omitempty"`
 	CreateTime time.Time         `json:"createTime"`
 	Kind       Kind              `json:"-"`
+	// Functions v2 fields (real Function shape).
+	Description   string          `json:"description,omitempty"`
+	BuildConfig   json.RawMessage `json:"buildConfig,omitempty"`
+	ServiceConfig json.RawMessage `json:"serviceConfig,omitempty"`
+	EventTrigger  json.RawMessage `json:"eventTrigger,omitempty"`
+	Environment   string          `json:"environment,omitempty"`
+	KmsKeyName    string          `json:"kmsKeyName,omitempty"`
+	SatisfiesPzs  *bool           `json:"satisfiesPzs,omitempty"`
+	UpdateTime    string          `json:"updateTime,omitempty"`
 	// v1-only fields (serving.knative.dev/v1). v2 responses strip them
 	// through v2View.
 	Spec        json.RawMessage   `json:"spec,omitempty"`

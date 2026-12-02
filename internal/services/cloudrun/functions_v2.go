@@ -218,8 +218,6 @@ func (s *Service) listFunctionsRuntimes(w http.ResponseWriter) {
 		rt["stage"] = "GA"
 		rt["environment"] = "GEN_2"
 		rt["warnings"] = []string{}
-		rt["deprecationDate"] = nil
-		rt["decommissionDate"] = nil
 		out = append(out, rt)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runtimes": out})
@@ -244,12 +242,13 @@ func (s *Service) functionsCreate(w http.ResponseWriter, r *http.Request, projec
 	}
 	name := s.resourceName(project, loc, id)
 	if _, err := s.store.Get(s.ns, name); err == nil {
-		s.recordFunctionOperation(w, project, loc, name, verbCreate, false, nil, 6, "function already exists")
+		s.recordFunctionOperation(w, project, loc, name, verbCreate, false, nil, 6, fmt.Sprintf("Function %s already exists.", name))
 		return
 	}
 	body.Name = name
 	body.Kind = s.kind
 	body.CreateTime = time.Now().UTC()
+	body.UpdateTime = time.Now().UTC().Format(time.RFC3339)
 	data, _ := json.Marshal(body)
 	if err := s.store.Put(s.ns, name, data); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -263,7 +262,7 @@ func (s *Service) functionsPatch(w http.ResponseWriter, r *http.Request, parts [
 	name := s.resourceName(project, loc, parts[5])
 	data, err := s.store.Get(s.ns, name)
 	if err != nil {
-		s.recordFunctionOperation(w, project, loc, name, verbUpdate, false, nil, 5, "function not found")
+		s.recordFunctionOperation(w, project, loc, name, verbUpdate, false, nil, 5, fmt.Sprintf("Function %s not found.", name))
 		return
 	}
 	var prev resource
@@ -277,6 +276,7 @@ func (s *Service) functionsPatch(w http.ResponseWriter, r *http.Request, parts [
 		return
 	}
 	applyFunctionsMask(&prev, body, r.URL.Query().Get("updateMask"))
+	prev.UpdateTime = time.Now().UTC().Format(time.RFC3339)
 	prev.Name = name
 	next, _ := json.Marshal(prev)
 	if err := s.store.Put(s.ns, name, next); err != nil {
@@ -288,15 +288,22 @@ func (s *Service) functionsPatch(w http.ResponseWriter, r *http.Request, parts [
 
 func applyFunctionsMask(prev *resource, body resource, mask string) {
 	fields := map[string]bool{
-		"backendUrl": true,
-		"command":    true,
-		"env":        true,
+		"backendUrl":    true,
+		"command":       true,
+		"env":           true,
+		"description":   true,
+		"buildConfig":   true,
+		"serviceConfig": true,
+		"eventTrigger":  true,
+		"environment":   true,
+		"kmsKeyName":    true,
+		"satisfiesPzs":  true,
 	}
 	if mask != "" {
 		fields = map[string]bool{}
 		for _, f := range strings.Split(mask, ",") {
 			if f = strings.TrimSpace(f); f != "" {
-				fields[f] = true
+				fields[normalizeMaskPath(f)] = true
 			}
 		}
 	}
@@ -309,13 +316,47 @@ func applyFunctionsMask(prev *resource, body resource, mask string) {
 	if fields["env"] {
 		prev.Env = body.Env
 	}
+	if fields["description"] {
+		prev.Description = body.Description
+	}
+	if fields["buildConfig"] {
+		prev.BuildConfig = body.BuildConfig
+	}
+	if fields["serviceConfig"] {
+		prev.ServiceConfig = body.ServiceConfig
+	}
+	if fields["eventTrigger"] {
+		prev.EventTrigger = body.EventTrigger
+	}
+	if fields["environment"] {
+		prev.Environment = body.Environment
+	}
+	if fields["kmsKeyName"] {
+		prev.KmsKeyName = body.KmsKeyName
+	}
+	if fields["satisfiesPzs"] {
+		prev.SatisfiesPzs = body.SatisfiesPzs
+	}
+}
+
+// normalizeMaskPath converts a snake_case updateMask path to its camelCase
+// form; unknown entries pass through unchanged and are ignored by the caller.
+func normalizeMaskPath(path string) string {
+	parts := strings.Split(path, "_")
+	for i, part := range parts {
+		if i == 0 || part == "" {
+			continue
+		}
+		parts[i] = strings.ToUpper(part[:1]) + part[1:]
+	}
+	return strings.Join(parts, "")
 }
 
 func (s *Service) functionsDelete(w http.ResponseWriter, parts []string) {
 	project, loc := parts[1], parts[3]
 	name := s.resourceName(project, loc, parts[5])
 	if _, err := s.store.Get(s.ns, name); err != nil {
-		s.recordFunctionOperation(w, project, loc, name, verbDelete, false, nil, 5, "function not found")
+		s.recordFunctionOperation(w, project, loc, name, verbDelete, false, nil, 5, fmt.Sprintf("Function %s not found.", name))
 		return
 	}
 	if err := s.store.Delete(s.ns, name); err != nil {
