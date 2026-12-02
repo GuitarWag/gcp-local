@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -23,10 +24,12 @@ window.__page = function () {
   var detailDescriptionEl = document.getElementById('detail-description');
   var sourceEl = document.getElementById('source');
   var labelsEl = document.getElementById('labels');
+  var execListEl = document.getElementById('executions');
+  var execDetailEl = document.getElementById('execution-detail');
   var errorEl = document.getElementById('detail-error');
   var deleteBtn = document.getElementById('delete-btn');
   var workflowsURL = '/console/api/workflows/workflows';
-  var state = { name: '' };
+  var state = { name: '', execSelected: '' };
 
   function showingItems(el) {
     for (var i = 0; i < el.children.length; i++) {
@@ -59,6 +62,36 @@ window.__page = function () {
   }
   function statePill(stateName) {
     return gcp.el('span', { class: stateName === 'ACTIVE' ? 'pill ok' : 'pill muted', text: stateName || 'UNKNOWN' });
+  }
+  function executionPill(stateName) {
+    var cls = 'pill muted';
+    if (stateName === 'SUCCEEDED') cls = 'pill ok';
+    else if (stateName === 'FAILED') cls = 'pill error';
+    else if (stateName === 'CANCELLED') cls = 'pill muted';
+    else if (stateName === 'ACTIVE') cls = 'pill starting';
+    return gcp.el('span', { class: cls, text: stateName || 'UNKNOWN' });
+  }
+  function truncateText(s) {
+    var v = cellText(s);
+    return v.length > 500 ? v.slice(0, 500) + '...' : v;
+  }
+  function renderExecutionDetail(row) {
+    if (!row) {
+      execDetailEl.hidden = true;
+      execDetailEl.textContent = '';
+      return;
+    }
+    var msg = '';
+    if (row.state === 'SUCCEEDED') {
+      msg = truncateText(row.result);
+    } else if (row.state === 'FAILED' || row.state === 'CANCELLED') {
+      var err = row.error || {};
+      msg = truncateText(err.payload);
+    } else if (row.state === 'ACTIVE') {
+      msg = 'Result and error are not available while the execution is ACTIVE.';
+    }
+    execDetailEl.hidden = !msg;
+    execDetailEl.textContent = msg;
   }
   function cellText(v) { return v == null ? '' : String(v); }
   function shortDescription(v) {
@@ -106,6 +139,59 @@ window.__page = function () {
       gcp.listError(labelsEl, workflowURL(state.name), e.message);
     });
   }
+  function loadExecutions() {
+    if (!state.name) {
+      gcp.listEmpty(execListEl, 'Select a workflow to see its executions.', '<code>gcloud workflows run &lt;workflow&gt;</code>');
+      execDetailEl.hidden = true;
+      execDetailEl.textContent = '';
+      state.execSelected = '';
+      return Promise.resolve();
+    }
+    var execURL = '/console/api/workflows/executions?name=' + encodeURIComponent(state.name) + '&limit=100';
+    if (!showingItems(execListEl)) gcp.listLoading(execListEl);
+    return gcp.getJSON(execURL).then(function (data) {
+      clearError();
+      var rows = data.executions || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(execListEl, 'No executions yet.', '<code>gcloud workflows run &lt;workflow&gt;</code>');
+      } else {
+        execListEl.innerHTML = '';
+        rows.forEach(function (row) {
+          var meta = [];
+          if (row.startTime) meta.push(row.startTime);
+          if (row.endTime) meta.push(row.endTime);
+          if (row.duration) meta.push(row.duration);
+          var li = gcp.el('li', { 'data-key': row.name }, [
+            executionPill(row.state),
+            gcp.el('span', { text: row.id || '' }),
+          ]);
+          if (meta.length) li.appendChild(gcp.el('small', { text: meta.join(' · ') }));
+          li.style.cursor = 'pointer';
+          li.addEventListener('click', function () {
+            state.execSelected = row.name;
+            setActive(execListEl, state.execSelected);
+            renderExecutionDetail(row);
+          });
+          execListEl.appendChild(li);
+        });
+      }
+      if (state.execSelected && !rows.some(function (r) { return r.name === state.execSelected; })) {
+        state.execSelected = '';
+        execDetailEl.hidden = true;
+        execDetailEl.textContent = '';
+      } else if (state.execSelected) {
+        var selected = rows.filter(function (r) { return r.name === state.execSelected; })[0];
+        renderExecutionDetail(selected);
+      } else {
+        execDetailEl.hidden = true;
+        execDetailEl.textContent = '';
+      }
+      setActive(execListEl, state.execSelected);
+    }).catch(function (e) {
+      showError(e.message);
+      gcp.listError(execListEl, execURL, e.message);
+    });
+  }
   function loadList() {
     if (!showingItems(listEl)) gcp.listLoading(listEl);
     return gcp.getJSON(workflowsURL).then(function (data) {
@@ -135,6 +221,7 @@ window.__page = function () {
           li.style.cursor = 'pointer';
           li.addEventListener('click', function () {
             state.name = w.name;
+            state.execSelected = '';
             setActive(listEl, state.name);
             labelsEl.innerHTML = '';
             loadDetail();
@@ -167,7 +254,8 @@ window.__page = function () {
   });
   gcp.poll(function () {
     return loadList().then(function () {
-      if (state.name) return loadDetail();
+      if (state.name) return loadDetail().then(function () { return loadExecutions(); });
+      return loadExecutions();
     });
   }, 3000);
 };
@@ -193,6 +281,26 @@ func (s *Service) apiWorkflows(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"workflows": workflows})
+	case "executions":
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		name := r.URL.Query().Get(workflowNameKey)
+		if name == "" {
+			writeErr(w, http.StatusBadRequest, "name required")
+			return
+		}
+		limit := 0
+		if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+			limit = n
+		}
+		rows, err := s.opts.Workflows.ConsoleExecutions(name, limit)
+		if err != nil {
+			writeWorkflowErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"executions": rows})
 	case "workflow":
 		var name string
 		if r.Method == http.MethodDelete || r.Method == http.MethodGet {
