@@ -19,10 +19,25 @@ func (s *Service) ConsoleResources() ([]map[string]any, error) {
 		if json.Unmarshal(v, &r) != nil {
 			continue
 		}
+		cmd := r.Command
+		if len(cmd) == 0 {
+			cmd = nil
+		}
+		env := r.Env
+		if env == nil {
+			env = map[string]string{}
+		}
+		labels := r.Labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
 		out = append(out, map[string]any{
 			"name":       r.Name,
 			"backendUrl": r.BackendURL,
 			"createTime": r.CreateTime,
+			"command":    cmd,
+			"env":        env,
+			"labels":     labels,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

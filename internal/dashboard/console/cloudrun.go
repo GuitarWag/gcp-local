@@ -1,6 +1,8 @@
 package console
 
 import (
+	"bytes"
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"strings"
@@ -9,42 +11,166 @@ import (
 // Cloud Run and Cloud Functions share the same Service type — only the
 // labels and underlying namespace differ. We render them with the same
 // template parameterised by Kind ("service" or "function").
+const (
+	cloudrunPageID          = "cloudrun"
+	functionsPageID         = "functions"
+	cloudrunBootstrapTagID  = "cloudrun-bootstrap"
+	functionsBootstrapTagID = "functions-bootstrap"
+)
+
+const bootstrapJSONKey = "BootstrapJSON"
 
 const cloudrunPageJS = `
 window.__page = function () {
-  var tEl = document.getElementById('resources');
   var basePath = window.__consoleBasePath;
+  var resources = [];
+  var selectedName = '';
+
+  var tEl = document.getElementById('resources');
+
+  function bootstrapResources() {
+    var el = document.getElementById(basePath + '-bootstrap');
+    if (!el || !el.textContent || !el.textContent.trim()) return null;
+    try {
+      var data = JSON.parse(el.textContent);
+      if (data && Array.isArray(data.resources)) return data.resources;
+    } catch (e) { /* fall back to the list endpoint */ }
+    return null;
+  }
+
+  function selected() {
+    for (var i = 0; i < resources.length; i++) {
+      if (resources[i].name === selectedName) return resources[i];
+    }
+    return null;
+  }
+
+  function kvRow(key, value) {
+    return gcp.el('tr', null, [
+      gcp.el('td', { text: key, class: 'muted' }),
+      gcp.el('td', { text: value, class: 'mono' }),
+    ]);
+  }
+
+  function kvTable(id, obj) {
+    var tbody = document.getElementById(id);
+    tbody.innerHTML = '';
+    var keys = obj ? Object.keys(obj).sort() : [];
+    if (keys.length === 0) {
+      tbody.appendChild(gcp.el('tr', null, [
+        gcp.el('td', { text: '(none)', class: 'muted', colspan: '2' }),
+      ]));
+      return;
+    }
+    keys.forEach(function (k) { tbody.appendChild(kvRow(k, obj[k])); });
+  }
+
+  function renderPanel() {
+    var empty = document.getElementById('panel-empty');
+    var panel = document.getElementById('panel');
+    var r = selected();
+    if (!r) {
+      empty.hidden = false;
+      panel.hidden = true;
+      return;
+    }
+    empty.hidden = true;
+    panel.hidden = false;
+
+    var kv = document.getElementById('panel-kv');
+    kv.innerHTML = '';
+    kv.appendChild(kvRow('Name', r.name || ''));
+    kv.appendChild(kvRow('Backend URL', r.backendUrl || '(no backend configured)'));
+    kv.appendChild(kvRow('Created', r.createTime || ''));
+
+    var cmd = document.getElementById('panel-command');
+    if (Array.isArray(r.command) && r.command.length > 0) {
+      cmd.textContent = r.command.join('\n');
+      cmd.style.color = '';
+    } else {
+      cmd.textContent = '(no command)';
+      cmd.style.color = 'var(--text-tertiary)';
+    }
+
+    kvTable('panel-env', r.env);
+    kvTable('panel-labels', r.labels);
+  }
+
+  function render() {
+    tEl.innerHTML = '';
+    resources.forEach(function (r) {
+      var tr = gcp.el('tr', null, [
+        gcp.el('td', { text: r.name || '' }),
+        gcp.el('td', { text: r.backendUrl || '(no backend configured)' }),
+        gcp.el('td', { text: r.createTime || '' }),
+      ]);
+      tr.style.cursor = 'pointer';
+      if (r.name === selectedName) {
+        tr.style.background = 'var(--primary-light)';
+        tr.style.boxShadow = 'inset 3px 0 0 0 var(--primary)';
+      }
+      tr.addEventListener('click', function () {
+        selectedName = r.name;
+        render();
+      });
+      tEl.appendChild(tr);
+    });
+    renderPanel();
+  }
+
   function load() {
     return gcp.getJSON('/console/api/' + basePath + '/list').then(function (data) {
-      tEl.innerHTML = '';
-      (data.resources || []).forEach(function (r) {
-        var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: r.name || '' }),
-          gcp.el('td', { text: r.backendUrl || '(no backend configured)' }),
-          gcp.el('td', { text: r.createTime || '' }),
-        ]);
-        tEl.appendChild(tr);
-      });
+      resources = data.resources || [];
+      render();
     });
   }
+
+  var bootstrap = bootstrapResources();
+  if (bootstrap) resources = bootstrap;
+  render();
   gcp.poll(load, 3000);
 };
 `
 
 func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "cloudrun.html", "Cloud Run", "cloudrun", map[string]any{
-		"PageScript":    template.JS("window.__consoleBasePath = 'cloudrun';" + cloudrunPageJS),
-		"ResourceLabel": "Services",
-		"ResourceNote":  "Cloud Run services. Real Cloud Run boots containers; this emulator proxies invoke requests to a configured backendUrl.",
+	s.render(w, "cloudrun.html", "Cloud Run", cloudrunPageID, map[string]any{
+		pageScriptKey:    template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" + cloudrunPageJS),
+		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.CloudRun)),
+		"BootstrapID":    cloudrunBootstrapTagID,
+		"ResourceLabel":  "Services",
+		"ResourceNote":   "Cloud Run services. Real Cloud Run boots containers; this emulator proxies invoke requests to a configured backendUrl.",
+		"SelectText":     "Select a service to see its command, env and labels.",
 	})
 }
 
 func (s *Service) pageFunctions(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "cloudrun.html", "Cloud Functions", "functions", map[string]any{
-		"PageScript":    template.JS("window.__consoleBasePath = 'functions';" + cloudrunPageJS),
-		"ResourceLabel": "Functions",
-		"ResourceNote":  "Cloud Functions. Same proxy model as Cloud Run; no subprocess execution.",
+	s.render(w, "cloudrun.html", "Cloud Functions", functionsPageID, map[string]any{
+		pageScriptKey:    template.JS("window.__consoleBasePath = '" + functionsPageID + "';" + cloudrunPageJS),
+		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.Functions)),
+		"BootstrapID":    functionsBootstrapTagID,
+		"ResourceLabel":  "Functions",
+		"ResourceNote":   "Cloud Functions. Same proxy model as Cloud Run; no subprocess execution.",
+		"SelectText":     "Select a function to see its command, env and labels.",
 	})
+}
+
+// cloudrunBootstrap server-renders the current resources into the page so
+// the HTML body carries the seeded data. A store error or failed marshal
+// embeds nothing, and the page falls back to the list endpoint.
+func (s *Service) cloudrunBootstrap(svc ConsoleCloudRun) string {
+	resources, err := svc.ConsoleResources()
+	if err != nil {
+		return ""
+	}
+	raw, err := json.Marshal(map[string]any{"resources": resources})
+	if err != nil {
+		return ""
+	}
+	// Escape HTML delimiters so a value with </script> cannot close the tag.
+	raw = bytes.ReplaceAll(raw, []byte("&"), []byte("\\u0026"))
+	raw = bytes.ReplaceAll(raw, []byte("<"), []byte("\\u003c"))
+	raw = bytes.ReplaceAll(raw, []byte(">"), []byte("\\u003e"))
+	return string(raw)
 }
 
 func (s *Service) apiCloudRun(w http.ResponseWriter, r *http.Request) {

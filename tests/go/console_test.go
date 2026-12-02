@@ -2891,6 +2891,136 @@ func TestConsoleSchedulerRunNow(t *testing.T) {
 	})
 }
 
+// consoleFullResource is the decoded shape of one row from the cloudrun/
+// functions console list endpoint. The page test asserts the same fields
+// appear in the rendered body once the page server-renders the bootstrap.
+type consoleFullResource struct {
+	Name       string            `json:"name"`
+	BackendURL string            `json:"backendUrl"`
+	CreateTime string            `json:"createTime"`
+	Command    []string          `json:"command"`
+	Env        map[string]string `json:"env"`
+	Labels     map[string]string `json:"labels"`
+}
+
+// checkConsoleFullResourceDetail seeds one resource over the real v2 wire
+// surface, then checks the console page and list endpoint carry its full
+// detail. collection is "services" or "functions"; pageID and apiID are
+// the page/API path segments ("cloudrun" and "functions").
+func checkConsoleFullResourceDetail(t *testing.T, em *testutil.Emulator, collection, pageID, apiID, id string) {
+	t.Helper()
+
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v2/projects/local-project/locations/us-central1/"+collection), map[string]any{
+		"name":       id,
+		"backendUrl": "http://127.0.0.1:1",
+		"command":    []string{"/bin/sh", "-c", "echo hi"},
+		"env":        map[string]string{"ECHO_TOKEN": "abc123"},
+		"labels":     map[string]string{"team": "alpha"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed %s: %d %s", collection, resp.StatusCode, body)
+	}
+
+	// Second resource with no command, env or labels: the list must
+	// report command null and env/labels {}.
+	emptyID := id + "-empty"
+	resp, body = doJSON(t, http.MethodPost, em.URL("/v2/projects/local-project/locations/us-central1/"+collection), map[string]any{
+		"name":       emptyID,
+		"backendUrl": "http://127.0.0.1:2",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed empty %s: %d %s", collection, resp.StatusCode, body)
+	}
+
+	// Page: 200, text/html, body carries the command argv, env and label.
+	pageResp, err := http.Get(em.URL("/console/" + pageID))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer pageResp.Body.Close()
+	if pageResp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", pageResp.StatusCode)
+	}
+	if ct := pageResp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	pageBody, _ := io.ReadAll(pageResp.Body)
+	pageText := string(pageBody)
+	for _, tok := range []string{"/bin/sh", "-c", "echo hi", "ECHO_TOKEN", "abc123", "team", "alpha"} {
+		if !strings.Contains(pageText, tok) {
+			t.Errorf("page body missing %q", tok)
+		}
+	}
+
+	// List API: 200; the matching row carries the full resource fields.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/"+apiID+"/list"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+	var list struct {
+		Resources []consoleFullResource `json:"resources"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		t.Fatalf("decode list: %v body=%s", err, body)
+	}
+	wantName := "projects/local-project/locations/us-central1/" + collection + "/" + id
+	emptyName := "projects/local-project/locations/us-central1/" + collection + "/" + emptyID
+	var row, emptyRow *consoleFullResource
+	for i := range list.Resources {
+		switch list.Resources[i].Name {
+		case wantName:
+			row = &list.Resources[i]
+		case emptyName:
+			emptyRow = &list.Resources[i]
+		}
+	}
+	if row == nil {
+		t.Fatalf("seeded resource %s missing from list: %s", wantName, body)
+	}
+	if emptyRow == nil {
+		t.Fatalf("seeded empty resource %s missing from list: %s", emptyName, body)
+	}
+	if row.BackendURL != "http://127.0.0.1:1" {
+		t.Errorf("backendUrl = %q, want %q", row.BackendURL, "http://127.0.0.1:1")
+	}
+	if row.CreateTime == "" {
+		t.Errorf("createTime empty for %s", wantName)
+	}
+	if len(row.Command) != 3 || row.Command[0] != "/bin/sh" || row.Command[1] != "-c" || row.Command[2] != "echo hi" {
+		t.Errorf("command = %v, want [/bin/sh -c echo hi]", row.Command)
+	}
+	if row.Env["ECHO_TOKEN"] != "abc123" {
+		t.Errorf("env.ECHO_TOKEN = %q, want abc123 (env=%v)", row.Env["ECHO_TOKEN"], row.Env)
+	}
+	if row.Labels["team"] != "alpha" {
+		t.Errorf("labels.team = %q, want alpha (labels=%v)", row.Labels["team"], row.Labels)
+	}
+	if emptyRow.Command != nil {
+		t.Errorf("empty command = %v, want null", emptyRow.Command)
+	}
+	if len(emptyRow.Env) != 0 {
+		t.Errorf("empty env = %v, want {}", emptyRow.Env)
+	}
+	if len(emptyRow.Labels) != 0 {
+		t.Errorf("empty labels = %v, want {}", emptyRow.Labels)
+	}
+}
+
+// TestConsoleCloudrunFullResourceDetail verifies the Cloud Run console page
+// renders the full stored resource and the console list endpoint carries
+// the same fields. Page assertions fail until the page subtask lands the
+// bootstrap block.
+func TestConsoleCloudrunFullResourceDetail(t *testing.T) {
+	em := testutil.Start(t)
+	checkConsoleFullResourceDetail(t, em, "services", "cloudrun", "cloudrun", "console-full-detail-svc")
+}
+
+// TestConsoleFunctionsFullResourceDetail is the Cloud Functions twin.
+func TestConsoleFunctionsFullResourceDetail(t *testing.T) {
+	em := testutil.Start(t)
+	checkConsoleFullResourceDetail(t, em, "functions", "functions", "functions", "console-full-detail-fn")
+}
+
 // TestConsoleCloudSQLDatabasesBackupRuns seeds an instance, a database and a
 // backup run through the real sqladmin wire surface, then verifies the Cloud
 // SQL console page and the databases/backup-runs console endpoints. The page

@@ -1,8 +1,20 @@
 {{define "content"}}
+<script type="application/json" id="{{.BootstrapID}}">{{.BootstrapJSON}}</script>
 <h3>{{.ResourceLabel}}</h3>
 <table class="compact">
   <thead><tr><th>Name</th><th>Backend URL</th><th>Created</th></tr></thead>
   <tbody id="resources"></tbody>
 </table>
+<div id="panel-empty" class="empty">{{.SelectText}}</div>
+<div id="panel" hidden style="margin-top: 20px;">
+  <h3>Details</h3>
+  <table class="compact"><tbody id="panel-kv"></tbody></table>
+  <h3>Command</h3>
+  <pre class="payload" id="panel-command"></pre>
+  <h3>Env</h3>
+  <table class="compact"><tbody id="panel-env"></tbody></table>
+  <h3>Labels</h3>
+  <table class="compact"><tbody id="panel-labels"></tbody></table>
+</div>
 <div class="hint-block" style="margin-top: 16px;">{{.ResourceNote}}</div>
 {{end}}
