@@ -2,9 +2,13 @@
 <div class="split">
   <div class="col">
     <h3>Key Rings</h3>
-    <ul id="rings" class="kv"></ul>
+    <ul id="rings" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No key rings yet.</p><p class="list-state-hint">Create one with <code>gcloud kms keyrings create &lt;ring&gt; --location &lt;location&gt;</code></p></li>
+    </ul>
     <h3>Crypto Keys</h3>
-    <ul id="keys" class="kv"></ul>
+    <ul id="keys" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a key ring to see its keys.</p><p class="list-state-hint"><code>gcloud kms keys create &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt; --purpose encryption</code></p></li>
+    </ul>
   </div>
   <div class="col">
     <h3 id="cipher-title">Encrypt / Decrypt</h3>
@@ -21,9 +25,10 @@
     <h3>Versions</h3>
     <table class="compact" id="versions-table">
       <thead><tr><th>Number</th><th>state</th><th>algorithm</th><th>protectionLevel</th><th>createTime</th><th>generateTime</th><th>destroyTime</th></tr></thead>
-      <tbody></tbody>
+      <tbody>
+        <tr class="list-state" data-list-state="empty"><td colspan="7"><p class="list-state-sentence">Select a key to see its versions.</p><p class="list-state-hint"><code>gcloud kms keys versions create --key &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt;</code></p></td></tr>
+      </tbody>
     </table>
-    <p id="versions-empty">no versions</p>
   </div>
 </div>
 {{end}}
