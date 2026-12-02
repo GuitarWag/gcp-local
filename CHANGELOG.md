@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-02
+
+### Added
+
+- **BigQuery console row counts.** The BigQuery page lists the row count of each table next to its field count, so you can see how full a table is without running a query. Closes #619.
+
+### Changed
+
+- **golangci: scoped gosec exclusion for cloudsql sslcerts.go.** The
+  sslCerts surface derives `sha1Fingerprint` as the sha1 hex of the cert
+  PEM, the X.509 fingerprint the real sqladmin API exposes. sha1
+  identifies the synthetic certificate; it is not a security primitive.
+  Part of #623. Closes #649.
+
 ## [0.49.0] - 2026-12-02
 
 ### Added
@@ -1435,7 +1449,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.50.0
 [0.49.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.49.0
 [0.48.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.48.0
 [0.47.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.47.0
