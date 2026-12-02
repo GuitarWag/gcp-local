@@ -1,2 +1,0 @@
-Added minor
-- **Cloud Functions v2 operations and locations.** v2 functions create, patch and delete calls now return long-running Operations, and operations.get and operations.list are served. Location and runtime discovery is served: locations.list (including the v1 locations path that the shared location client uses) and runtimes.list. generateUploadUrl is served, and its upload URL accepts zip archive uploads. Closes #625.
