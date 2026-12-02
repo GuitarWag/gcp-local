@@ -12,7 +12,12 @@ window.__page = function () {
   var verEl = document.getElementById('versions');
   var verTitle = document.getElementById('versions-title');
   var payloadTitle = document.getElementById('payload-title');
+  var payloadBar = document.getElementById('payload-bar');
+  var payloadMeta = document.getElementById('payload-meta');
+  var payloadCopy = document.getElementById('payload-copy');
   var payloadEl = document.getElementById('payload');
+  var versionsCount = document.getElementById('versions-count');
+  var versionsBreadcrumb = document.getElementById('versions-breadcrumb');
   var state = { secret: '' };
 
   function setActive(ul, key) {
@@ -20,14 +25,32 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
+
+  function hidePayload() {
+    payloadBar.hidden = true;
+    payloadMeta.textContent = '';
+    payloadCopy.innerHTML = '';
+  }
+
   function loadSecrets() {
     return gcp.getJSON('/console/api/secrets/secrets').then(function (data) {
       secEl.innerHTML = '';
       (data.secrets || []).forEach(function (s) {
-        var li = gcp.el('li', { 'data-key': s.name, text: s.id });
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.secret = s.name; setActive(secEl, s.name); verTitle.textContent = 'Versions · ' + s.id; loadVersions(); payloadEl.textContent = 'Reveal a version to see its payload.'; });
-        secEl.appendChild(li);
+        var meta = s.createTime ? gcp.time(s.createTime, { relative: true }).textContent : '';
+        var row = gcp.listRow(s.id, meta, { full: s.name, active: state.secret === s.name, chevron: true });
+        row.dataset.key = s.name;
+        row.addEventListener('click', function () {
+          state.secret = s.name;
+          setActive(secEl, s.name);
+          verTitle.textContent = 'Versions';
+          hidePayload();
+          payloadEl.textContent = 'Reveal a version to see its payload.';
+          versionsBreadcrumb.innerHTML = '';
+          versionsBreadcrumb.appendChild(gcp.breadcrumb('Secrets', s.id));
+          versionsBreadcrumb.hidden = false;
+          loadVersions();
+        });
+        secEl.appendChild(row);
       });
     });
   }
@@ -35,23 +58,31 @@ window.__page = function () {
     if (!state.secret) return;
     return gcp.getJSON('/console/api/secrets/versions?secret=' + encodeURIComponent(state.secret)).then(function (data) {
       verEl.innerHTML = '';
-      (data.versions || []).forEach(function (v) {
+      var rows = data.versions || [];
+      rows.forEach(function (v) {
         var btn = gcp.el('button', { class: 'secondary', text: 'reveal' });
         btn.addEventListener('click', function () { revealPayload(v.version); });
+        var createTd = gcp.el('td');
+        createTd.appendChild(gcp.time(v.createTime || ''));
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: String(v.version) }),
+          gcp.el('td', { class: 'num', text: String(v.version) }),
           gcp.el('td', { text: v.state || '' }),
-          gcp.el('td', { text: v.createTime || '' }),
+          createTd,
           gcp.el('td', null, [btn]),
         ]);
         verEl.appendChild(tr);
       });
+      if (versionsCount) versionsCount.textContent = rows.length + (rows.length === 1 ? ' version' : ' versions');
     });
   }
   function revealPayload(v) {
     payloadTitle.textContent = 'Payload · version ' + v;
     return gcp.getJSON('/console/api/secrets/payload?secret=' + encodeURIComponent(state.secret) + '&version=' + encodeURIComponent(String(v))).then(function (data) {
       payloadEl.textContent = data.payload || '';
+      payloadMeta.textContent = 'version ' + v;
+      payloadCopy.innerHTML = '';
+      payloadCopy.appendChild(gcp.copyButton(data.payload || ''));
+      payloadBar.hidden = false;
     }).catch(function (e) { payloadEl.textContent = 'error: ' + e.message; });
   }
   loadSecrets();

@@ -2,7 +2,7 @@
 <div class="split">
   <div class="col">
     <h3>Service Accounts</h3>
-    <ul id="accounts" class="kv"></ul>
+    <ul id="accounts" style="list-style: none; padding: 0; margin: 0;"></ul>
     <h3>Create Service Account</h3>
     <form id="create-form">
       <label>account id<input name="accountId" required placeholder="my-service-account"></label>
@@ -13,7 +13,12 @@
     <pre class="payload" id="create-out" hidden></pre>
   </div>
   <div class="col">
+    <div id="keys-bar" class="row between" hidden>
+      <nav id="keys-breadcrumb" class="breadcrumb"></nav>
+      <span id="keys-copy"></span>
+    </div>
     <h3 id="keys-title">Keys</h3>
+    <p class="result-count" id="keys-count"></p>
     <table class="compact">
       <thead><tr><th>Key ID</th><th>Algorithm</th><th>Type</th><th>Valid After</th><th>Valid Before</th><th></th></tr></thead>
       <tbody id="keys"></tbody>

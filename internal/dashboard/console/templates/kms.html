@@ -2,9 +2,9 @@
 <div class="split">
   <div class="col">
     <h3>Key Rings</h3>
-    <ul id="rings" class="kv"></ul>
+    <ul id="rings" style="list-style: none; padding: 0; margin: 0;"></ul>
     <h3>Crypto Keys</h3>
-    <ul id="keys" class="kv"></ul>
+    <ul id="keys" style="list-style: none; padding: 0; margin: 0;"></ul>
   </div>
   <div class="col">
     <h3 id="cipher-title">Encrypt / Decrypt</h3>
@@ -12,13 +12,22 @@
       <label>plaintext<textarea name="plaintext" rows="3" placeholder="text to encrypt"></textarea></label>
       <button type="submit">Encrypt</button>
     </form>
+    <div id="cipher-bar" class="row between" hidden>
+      <span class="dim">ciphertext</span>
+      <span id="cipher-copy"></span>
+    </div>
     <pre class="payload" id="ciphertext-out">ciphertext appears here</pre>
     <form id="dec-form">
       <label>ciphertext (base64)<textarea name="ciphertext" rows="3" placeholder="base64 ciphertext"></textarea></label>
       <button type="submit">Decrypt</button>
     </form>
+    <div id="plain-bar" class="row between" hidden>
+      <span class="dim">plaintext</span>
+      <span id="plain-copy"></span>
+    </div>
     <pre class="payload" id="plaintext-out">plaintext appears here</pre>
     <h3>Versions</h3>
+    <p class="result-count" id="versions-count"></p>
     <table class="compact" id="versions-table">
       <thead><tr><th>Number</th><th>state</th><th>algorithm</th><th>protectionLevel</th><th>createTime</th><th>generateTime</th><th>destroyTime</th></tr></thead>
       <tbody></tbody>

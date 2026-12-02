@@ -2,12 +2,17 @@
 <div class="split">
   <div class="col">
     <h3>Collections</h3>
-    <ul id="collections" class="kv"></ul>
+    <ul id="collections" style="list-style: none; padding: 0; margin: 0;"></ul>
     <h3>Documents</h3>
-    <ul id="docs" class="kv"></ul>
+    <ul id="docs" style="list-style: none; padding: 0; margin: 0;"></ul>
   </div>
   <div class="col">
+    <nav id="doc-breadcrumb" class="breadcrumb" hidden></nav>
     <h3 id="doc-title">Document</h3>
+    <div id="doc-name" class="row between" hidden>
+      <span id="doc-name-code" class="code"></span>
+      <span id="doc-copy"></span>
+    </div>
     <button id="delete-btn" type="button">Delete document</button>
     <div id="doc-meta" class="kv"></div>
     <pre class="payload" id="doc-fields">Select a document.</pre>
