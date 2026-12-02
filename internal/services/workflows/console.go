@@ -112,3 +112,72 @@ func (s *Service) ConsoleDeleteWorkflow(name string) error {
 	}
 	return nil
 }
+
+// ConsoleExecutions lists the executions of one workflow, newest
+// startTime first (ties broken by name descending), as projected rows.
+func (s *Service) ConsoleExecutions(name string, limit int) ([]map[string]any, error) {
+	project, loc, wfID, err := ParseWorkflowName(name)
+	if err != nil {
+		return nil, consoleErr(http.StatusNotFound, "workflow not found")
+	}
+	if _, err := s.store.Get(NamespaceWorkflows, name); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, consoleErr(http.StatusNotFound, "workflow not found")
+		}
+		return nil, storeErr(err)
+	}
+	all, err := s.store.List(NamespaceExecutions, executionPrefix(project, loc, wfID))
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	items := make([]Execution, 0, len(all))
+	for _, v := range all {
+		var exe Execution
+		if json.Unmarshal(v, &exe) == nil {
+			items = append(items, exe)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].StartTime.Equal(items[j].StartTime) {
+			return items[i].StartTime.After(items[j].StartTime)
+		}
+		return items[i].Name > items[j].Name
+	})
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	out := make([]map[string]any, 0, len(items))
+	for i := range items {
+		exe := &items[i]
+		id := exe.Name
+		if j := strings.LastIndexByte(id, '/'); j >= 0 {
+			id = id[j+1:]
+		}
+		row := map[string]any{
+			"id":        id,
+			"name":      exe.Name,
+			"state":     exe.State,
+			"startTime": exe.StartTime.Format(time.RFC3339Nano),
+		}
+		if exe.State != stateActive {
+			if exe.EndTime != nil {
+				row["endTime"] = exe.EndTime.Format(time.RFC3339Nano)
+			}
+			row["duration"] = exe.Duration
+		}
+		if exe.State == stateSucceeded {
+			row["result"] = exe.Result
+		}
+		if (exe.State == stateFailed || exe.State == stateCancelled) && exe.Error != nil {
+			row["error"] = map[string]any{"payload": exe.Error.Payload, "context": exe.Error.Context}
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
