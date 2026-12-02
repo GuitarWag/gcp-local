@@ -117,3 +117,18 @@ func (s *Service) ConsoleDocument(name string) (map[string]any, error) {
 		"fields":     fields,
 	}, nil
 }
+
+// ConsoleDeleteDocument deletes the named document and broadcasts the
+// same DocumentDelete a wire DeleteDocument does. Returns
+// "document not found" on a missing document; any other store error is
+// returned unchanged so the console handler can map it to 500.
+func (s *Service) ConsoleDeleteDocument(name string) error {
+	if err := s.store.Delete(nsDocs, name); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return errors.New("document not found")
+		}
+		return err
+	}
+	s.broadcastDelete(name)
+	return nil
+}

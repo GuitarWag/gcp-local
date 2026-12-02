@@ -97,6 +97,7 @@ type ConsoleFirestore interface {
 	ConsoleCollections() ([]string, error)
 	ConsoleDocuments(collection string) ([]map[string]any, error)
 	ConsoleDocument(path string) (map[string]any, error)
+	ConsoleDeleteDocument(name string) error
 }
 
 type ConsoleSecrets interface {
