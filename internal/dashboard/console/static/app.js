@@ -88,7 +88,10 @@
     var stopped = false;
     function tick() {
       if (stopped) return;
-      Promise.resolve(fn()).catch(function () { /* swallow */ }).then(function () {
+      // re-render would wipe an open confirm step
+      var busy = document.querySelector('.confirm-step');
+      var run = busy ? Promise.resolve() : Promise.resolve(fn()).catch(function () { /* swallow */ });
+      run.then(function () {
         if (!stopped) setTimeout(tick, ms);
       });
     }

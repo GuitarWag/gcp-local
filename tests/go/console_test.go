@@ -172,6 +172,22 @@ func TestConsoleSafeDeletePattern(t *testing.T) {
 		})
 	}
 
+	// Poll guard: document-level check for an open confirm step.
+	t.Run("poll-guard", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("get app.js: %v", err)
+		}
+		js, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		if !strings.Contains(string(js), "document.querySelector('.confirm-step')") {
+			t.Errorf("app.js missing confirm-step poll guard: %s", js)
+		}
+	})
+
 	// Shared stylesheet: red-outline destructive class and muted disabled state.
 	t.Run("stylesheet", func(t *testing.T) {
 		resp, err := http.Get(em.URL("/console/static/app.css"))
