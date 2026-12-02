@@ -8,6 +8,14 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-02
+
+### Added
+
+- **KMS console page shows cryptoKey versions.** The KMS page at `/console/kms` now renders the versions of the selected crypto key: number, state, algorithm, protection level, createTime, generateTime and destroyTime (when set), through a new `/console/api/kms/versions` endpoint. Closes #516.
+
+- **Scheduler console: Run now.** The scheduler page in the web console shows a per-job "Run now" button that fires the job immediately through `POST /console/api/scheduler/run?name=<job>`, and shows the fired outcome inline. Unknown jobs return a 404 and jobs with no HTTP target return a 400, both with GCP-style error bodies. Closes #544.
+
 ## [0.41.0] - 2026-12-02
 
 ### Added
@@ -1371,7 +1379,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.42.0
 [0.41.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.41.0
 [0.40.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.40.0
 [0.39.1]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.39.1
