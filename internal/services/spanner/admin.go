@@ -127,6 +127,8 @@ func (a *adminServer) DropDatabase(_ context.Context, req *adminpb.DropDatabaseR
 		return nil, err
 	}
 	a.svc.dropDatabaseRecord(req.GetDatabase())
+	a.svc.cleanupPolicy(req.GetDatabase())
+	a.svc.dropSchedulesForDatabase(req.GetDatabase())
 	return &emptypb.Empty{}, nil
 }
 

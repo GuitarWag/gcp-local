@@ -110,11 +110,13 @@ type ConsoleTasks interface {
 
 type ConsoleScheduler interface {
 	ConsoleJobs() ([]map[string]any, error)
+	ConsoleRunJob(name string) (map[string]any, error)
 }
 
 type ConsoleKMS interface {
 	ConsoleKeyRings() ([]map[string]any, error)
 	ConsoleCryptoKeys(keyring string) ([]map[string]any, error)
+	ConsoleCryptoKeyVersions(key string) ([]map[string]any, error)
 	ConsoleEncrypt(key, plaintext string) (string, error)
 	ConsoleDecrypt(key, ciphertext string) (string, error)
 }
@@ -131,6 +133,8 @@ type ConsoleBigQuery interface {
 
 type ConsoleCloudSQL interface {
 	ConsoleInstances() ([]map[string]any, error)
+	ConsoleDatabases(instance string) ([]map[string]any, error)
+	ConsoleBackupRuns(instance string) ([]map[string]any, error)
 }
 
 // ConsoleServiceUsage is the contract for the Service Usage page. Adapter

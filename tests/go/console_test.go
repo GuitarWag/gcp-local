@@ -7,10 +7,13 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"cloud.google.com/go/spanner"
 	adminpb "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	sppb "cloud.google.com/go/spanner/apiv1/spannerpb"
+	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/GuitarWag/gcp-local/tests/go/testutil"
@@ -381,6 +385,164 @@ func TestConsoleKMSEncryptDecrypt(t *testing.T) {
 	_ = json.Unmarshal(body, &decOut)
 	if decOut.Plaintext != "very secret" {
 		t.Errorf("round-trip plaintext = %q want %q", decOut.Plaintext, "very secret")
+	}
+}
+
+// TestConsoleKMSVersions seeds two versions via REST, then verifies the
+// console KMS page references the versions endpoint, the versions API
+// returns the seeded versions (sorted ascending by number), and the
+// destroy verb reflects through the endpoint.
+func TestConsoleKMSVersions(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v1/projects/local-project/locations/global"
+
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings?keyRingId=ring-v", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("keyring: %d %s", r.StatusCode, b)
+	}
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys?cryptoKeyId=key-v", map[string]any{
+		"purpose": "ASYMMETRIC_SIGN",
+	}); r.StatusCode != http.StatusOK {
+		t.Fatalf("cryptokey: %d %s", r.StatusCode, b)
+	}
+
+	keyName := "projects/local-project/locations/global/keyRings/ring-v/cryptoKeys/key-v"
+	versionNumbers := make([]int, 0, 2)
+	for i := 0; i < 2; i++ {
+		r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys/key-v/cryptoKeyVersions", map[string]any{
+			"algorithm": "EC_SIGN_P256_SHA256",
+		})
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("cryptokeyversion: %d %s", r.StatusCode, b)
+		}
+		var v struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(b, &v); err != nil {
+			t.Fatalf("decode version: %v", err)
+		}
+		seg := v.Name
+		if idx := strings.LastIndexByte(v.Name, '/'); idx >= 0 {
+			seg = v.Name[idx+1:]
+		}
+		n, err := strconv.Atoi(seg)
+		if err != nil {
+			t.Fatalf("version number in %q: %v", v.Name, err)
+		}
+		versionNumbers = append(versionNumbers, n)
+	}
+
+	// Console page references the versions endpoint.
+	page, err := http.Get(em.URL("/console/kms"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	if !strings.Contains(string(pageBody), "/console/api/kms/versions") {
+		t.Errorf("page body does not contain /console/api/kms/versions")
+	}
+
+	type versionRow struct {
+		Number          int    `json:"number"`
+		State           string `json:"state"`
+		Algorithm       string `json:"algorithm"`
+		ProtectionLevel string `json:"protectionLevel"`
+		CreateTime      string `json:"createTime"`
+		GenerateTime    string `json:"generateTime"`
+		DestroyTime     string `json:"destroyTime"`
+	}
+	fetchVersions := func() ([]versionRow, bool) {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/kms/versions?key="+url.QueryEscape(keyName)), nil)
+		if r.StatusCode != http.StatusOK {
+			t.Errorf("versions endpoint status = %d: %s", r.StatusCode, body)
+			return nil, false
+		}
+		var res struct {
+			Versions []versionRow `json:"versions"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Fatalf("decode versions: %v", err)
+		}
+		return res.Versions, true
+	}
+
+	rows, ok := fetchVersions()
+	if ok {
+		if len(rows) != 2 {
+			t.Errorf("versions rows = %d, want 2", len(rows))
+		}
+		for i, row := range rows {
+			if row.Number == 0 {
+				t.Errorf("row %d has no number", i)
+			}
+			if row.State == "" {
+				t.Errorf("row %d has no state", i)
+			}
+			if row.Algorithm != "EC_SIGN_P256_SHA256" {
+				t.Errorf("row %d algorithm = %q, want EC_SIGN_P256_SHA256", i, row.Algorithm)
+			}
+			if row.CreateTime == "" {
+				t.Errorf("row %d has no createTime", i)
+			}
+			if row.DestroyTime != "" {
+				t.Errorf("row %d has destroyTime before destroy: %q", i, row.DestroyTime)
+			}
+		}
+		for i := 1; i < len(rows); i++ {
+			if rows[i].Number < rows[i-1].Number {
+				t.Errorf("rows not ascending by number: %d after %d", rows[i].Number, rows[i-1].Number)
+			}
+		}
+		for i, want := range versionNumbers {
+			if i < len(rows) && rows[i].Number != want {
+				t.Errorf("row %d number = %d, want %d", i, rows[i].Number, want)
+			}
+		}
+	}
+
+	// Destroy the first version and re-fetch.
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys/key-v/cryptoKeyVersions/"+strconv.Itoa(versionNumbers[0])+":destroy", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("destroy: %d %s", r.StatusCode, b)
+	}
+	rows2, ok2 := fetchVersions()
+	if ok2 {
+		for _, row := range rows2 {
+			if row.Number == versionNumbers[0] {
+				if row.State != "DESTROY_SCHEDULED" {
+					t.Errorf("row %d state = %q, want DESTROY_SCHEDULED", row.Number, row.State)
+				}
+				if row.DestroyTime == "" {
+					t.Errorf("row %d missing destroyTime after destroy", row.Number)
+				}
+			}
+			if row.Number == versionNumbers[1] && row.DestroyTime != "" {
+				t.Errorf("row %d has unexpected destroyTime after destroying version %d: %q", row.Number, versionNumbers[0], row.DestroyTime)
+			}
+		}
+	}
+
+	// Missing key param is a 400 with an error code.
+	r, body := doJSON(t, http.MethodGet, em.URL("/console/api/kms/versions"), nil)
+	if r.StatusCode != http.StatusBadRequest {
+		t.Errorf("no-key status = %d, want 400", r.StatusCode)
+	} else {
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("decode error body: %v", err)
+		} else if errBody.Error.Code != 400 {
+			t.Errorf("error.code = %d, want 400", errBody.Error.Code)
+		}
 	}
 }
 
@@ -2596,5 +2758,305 @@ func TestConsoleMonitoringLastValue(t *testing.T) {
 	}
 	if !strings.Contains(pageText, "renderLastValue") {
 		t.Errorf("page body missing the lastValue rendering script")
+	}
+}
+
+// TestConsoleSchedulerRunNow verifies the console's Run now action end to
+// end: the page references the run-now endpoint, a job fired through
+// POST /console/api/scheduler/run reaches the HTTP target, and unknown or
+// target-less jobs return GCP-style errors.
+func TestConsoleSchedulerRunNow(t *testing.T) {
+	em := testutil.Start(t)
+
+	var hits int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	t.Run("page", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/scheduler"))
+		if err != nil {
+			t.Fatalf("get page: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("page status = %d", resp.StatusCode)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "/console/api/scheduler/run") {
+			t.Errorf("page body missing the run-now endpoint call: %s", body)
+		}
+		if !strings.Contains(string(body), "Cloud Scheduler") {
+			t.Errorf("page body missing the page title: %s", body)
+		}
+	})
+
+	base := "http://" + em.Host + "/v1/projects/" + project + "/locations/us-central1/jobs"
+
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"name":     "run-now-job",
+		"schedule": "0 9 * * 1-5",
+		"httpTarget": map[string]any{
+			"uri":        target.URL,
+			"httpMethod": "POST",
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create job: %d %s", resp.StatusCode, body)
+	}
+	var created struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatalf("decode created job: %v body=%s", err, body)
+	}
+	if created.Name == "" {
+		t.Fatalf("created job missing name: %s", body)
+	}
+
+	t.Run("run-now", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(created.Name)), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("run now: %d %s", resp.StatusCode, body)
+		}
+		var result struct {
+			Name    string `json:"name"`
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatalf("decode run-now result: %v body=%s", err, body)
+		}
+		if result.Name != created.Name {
+			t.Errorf("name = %q, want %q", result.Name, created.Name)
+		}
+		if result.Outcome != "ok" {
+			t.Errorf("outcome = %q, want ok", result.Outcome)
+		}
+		if got := atomic.LoadInt32(&hits); got != 1 {
+			t.Errorf("target hits = %d, want 1", got)
+		}
+	})
+
+	t.Run("unknown-job", func(t *testing.T) {
+		unknown := "projects/local-project/locations/us-central1/jobs/nope"
+		resp, body := doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(unknown)), nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("unknown job status = %d, want 404: %s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode error body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != http.StatusNotFound {
+			t.Errorf("code = %d, want 404", errBody.Error.Code)
+		}
+	})
+
+	t.Run("no-target-job", func(t *testing.T) {
+		resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+			"name":     "no-target-job",
+			"schedule": "0 9 * * 1-5",
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("create no-target job: %d %s", resp.StatusCode, body)
+		}
+		var noTarget struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(body, &noTarget); err != nil {
+			t.Fatalf("decode no-target job: %v body=%s", err, body)
+		}
+		resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/scheduler/run?name="+url.QueryEscape(noTarget.Name)), nil)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("no-target job status = %d, want 400: %s", resp.StatusCode, body)
+		}
+		var errBody struct {
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Fatalf("decode error body: %v body=%s", err, body)
+		}
+		if errBody.Error.Code != http.StatusBadRequest {
+			t.Errorf("code = %d, want 400", errBody.Error.Code)
+		}
+	})
+}
+
+// TestConsoleCloudSQLDatabasesBackupRuns seeds an instance, a database and a
+// backup run through the real sqladmin wire surface, then verifies the Cloud
+// SQL console page and the databases/backup-runs console endpoints. The page
+// and endpoints land in #586, so page and endpoint checks fail until then.
+func TestConsoleCloudSQLDatabasesBackupRuns(t *testing.T) {
+	em := testutil.Start(t)
+	svc := sqladminClient(t, em)
+
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name:            "db-console-bb",
+		DatabaseVersion: "POSTGRES_15",
+	}).Do(); err != nil {
+		t.Fatalf("insert instance: %v", err)
+	}
+	if _, err := svc.Databases.Insert(project, "db-console-bb", &sqladmin.Database{
+		Name:      "appdb",
+		Charset:   "UTF8",
+		Collation: "en_US.UTF-8",
+	}).Do(); err != nil {
+		t.Fatalf("insert database: %v", err)
+	}
+	if _, err := svc.BackupRuns.Insert(project, "db-console-bb", &sqladmin.BackupRun{
+		Description: "console bb backup",
+	}).Do(); err != nil {
+		t.Fatalf("insert backup run: %v", err)
+	}
+
+	// Console page references the new endpoints.
+	page, err := http.Get(em.URL("/console/cloudsql"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	if !strings.Contains(string(pageBody), "/console/api/cloudsql/databases") {
+		t.Errorf("page body does not contain /console/api/cloudsql/databases")
+	}
+	if !strings.Contains(string(pageBody), "/console/api/cloudsql/backup-runs") {
+		t.Errorf("page body does not contain /console/api/cloudsql/backup-runs")
+	}
+	if !strings.Contains(string(pageBody), "Cloud SQL") {
+		t.Errorf("page body does not contain Cloud SQL")
+	}
+
+	// Databases endpoint.
+	r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/databases?instance=db-console-bb"), nil)
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("databases status = %d: %s", r.StatusCode, body)
+	} else {
+		var res struct {
+			Databases []struct {
+				Name      string `json:"name"`
+				Charset   string `json:"charset"`
+				Collation string `json:"collation"`
+			} `json:"databases"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Errorf("decode databases: %v body=%s", err, body)
+		} else {
+			found := false
+			for _, row := range res.Databases {
+				if row.Name != "appdb" {
+					continue
+				}
+				found = true
+				if row.Charset != "UTF8" {
+					t.Errorf("appdb charset = %q, want UTF8", row.Charset)
+				}
+				if row.Collation != "en_US.UTF-8" {
+					t.Errorf("appdb collation = %q, want en_US.UTF-8", row.Collation)
+				}
+			}
+			if !found {
+				t.Errorf("no appdb row in databases response")
+			}
+		}
+	}
+
+	// Backup runs endpoint.
+	r, body = doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/backup-runs?instance=db-console-bb"), nil)
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("backup-runs status = %d: %s", r.StatusCode, body)
+	} else {
+		var res struct {
+			BackupRuns []struct {
+				ID          string `json:"id"`
+				Type        string `json:"type"`
+				Status      string `json:"status"`
+				Description string `json:"description"`
+			} `json:"backupRuns"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Errorf("decode backup-runs: %v body=%s", err, body)
+		} else {
+			found := false
+			for _, row := range res.BackupRuns {
+				if row.Description != "console bb backup" {
+					continue
+				}
+				found = true
+				if row.ID == "" {
+					t.Errorf("console bb backup row has empty id")
+				}
+				if row.Status != "SUCCESSFUL" {
+					t.Errorf("console bb backup status = %q, want SUCCESSFUL", row.Status)
+				}
+				if row.Type != "ON_DEMAND" {
+					t.Errorf("console bb backup type = %q, want ON_DEMAND", row.Type)
+				}
+			}
+			if !found {
+				t.Errorf("no console bb backup row in backup-runs response")
+			}
+		}
+	}
+
+	// Unknown instance -> 404 with a GCP-style body.
+	for _, path := range []string{"databases", "backup-runs"} {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/"+path+"?instance=no-such-instance"), nil)
+		if r.StatusCode != http.StatusNotFound {
+			t.Errorf("%s unknown instance status = %d, want 404", path, r.StatusCode)
+			continue
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("%s decode error body: %v body=%s", path, err, body)
+			continue
+		}
+		if errBody.Error.Code != http.StatusNotFound {
+			t.Errorf("%s code = %d, want 404", path, errBody.Error.Code)
+		}
+	}
+
+	// Missing instance param -> 400 with a GCP-style body.
+	for _, path := range []string{"databases", "backup-runs"} {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/cloudsql/"+path), nil)
+		if r.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s missing instance status = %d, want 400", path, r.StatusCode)
+			continue
+		}
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("%s decode error body: %v body=%s", path, err, body)
+			continue
+		}
+		if errBody.Error.Code != http.StatusBadRequest {
+			t.Errorf("%s code = %d, want 400", path, errBody.Error.Code)
+		}
+		if !strings.Contains(errBody.Error.Message, "instance required") {
+			t.Errorf("%s message = %q, want it to contain \"instance required\"", path, errBody.Error.Message)
+		}
 	}
 }
