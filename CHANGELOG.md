@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-02
+
+### Added
+
+- **Cloud Storage console delete.** The Cloud Storage console page gains a Delete action for the selected object — a Delete button in the preview pane, backed by the new `DELETE /console/api/storage/object` endpoint, which removes the object and refreshes the list. Closes #603.
+
 ## [0.46.0] - 2026-12-02
 
 ### Added
@@ -1417,7 +1423,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.47.0
 [0.46.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.46.0
 [0.45.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.45.0
 [0.44.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.44.0
