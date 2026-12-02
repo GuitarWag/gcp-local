@@ -177,6 +177,10 @@ type ConsoleWorkflows interface {
 	// ConsoleDeleteWorkflow deletes the workflow. name is the full
 	// resource name; a missing name errors with status 404.
 	ConsoleDeleteWorkflow(name string) error
+	// ConsoleExecutions returns the executions of one workflow — newest
+	// first — as projected rows. name is the full workflow resource name;
+	// a missing workflow errors with status 404.
+	ConsoleExecutions(name string, limit int) ([]map[string]any, error)
 }
 
 // ConsoleCloudBuild is the contract for the Cloud Build page. Adapter
