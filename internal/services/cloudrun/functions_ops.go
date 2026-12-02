@@ -13,7 +13,15 @@ import (
 // Functions v2 operations: one completed Operation record per mutation,
 // keyed by projects/{p}/locations/{l}/operations/{opId}. Records hold name,
 // done, metadata (target, verb, createTime, endTime, apiVersion) and
-// response or error. They are write-once and read-only.
+// response or error. Metadata and responses are Any-encoded with their
+// type URL, the way the real API serves them. They are write-once and
+// read-only.
+
+const (
+	metadataType         = "type.googleapis.com/google.cloud.functions.v2.OperationMetadata"
+	functionResponseType = "type.googleapis.com/google.cloud.functions.v2.Function"
+	emptyResponseType    = "type.googleapis.com/google.protobuf.Empty"
+)
 
 func functionsOperationKey(project, loc, opID string) string {
 	return fmt.Sprintf(functionsOperationPath, project, loc) + opID
@@ -28,6 +36,7 @@ func functionsOperation(project, loc, target, verb string, success bool, respons
 		Name: functionsOperationKey(project, loc, randomHexID()),
 		Done: true,
 		Metadata: &operationMetadata{
+			Type:       metadataType,
 			Target:     target,
 			Verb:       verb,
 			CreateTime: ts,
@@ -36,7 +45,16 @@ func functionsOperation(project, loc, target, verb string, success bool, respons
 		},
 	}
 	if success {
-		op.Response = &response
+		resp := map[string]any{}
+		if verb == verbDelete {
+			resp["@type"] = emptyResponseType
+		} else {
+			for k, v := range response {
+				resp[k] = v
+			}
+			resp["@type"] = functionResponseType
+		}
+		op.Response = &resp
 	} else {
 		op.Error = &operationError{Code: errCode, Message: errMsg}
 	}

@@ -37,6 +37,7 @@ const (
 // operationMetadata mirrors the metadata of a completed functions
 // Operation. Operations are write-once and read-only (see functions_ops.go).
 type operationMetadata struct {
+	Type       string `json:"@type"`
 	Target     string `json:"target"`
 	Verb       string `json:"verb"`
 	CreateTime string `json:"createTime"`

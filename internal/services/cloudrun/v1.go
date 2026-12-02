@@ -36,6 +36,11 @@ const (
 )
 
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if s.kind == KindFunction && len(parts) == 3 && parts[2] == "locations" {
+		// /v1/projects/{p}/locations serves the same payload as the v2 route.
+		s.listFunctionsLocations(w, r, parts[1])
+		return true
+	}
 	if s.kind != KindService || len(parts) < 5 || parts[2] != "locations" {
 		return false
 	}
