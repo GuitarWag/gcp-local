@@ -4,9 +4,9 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
-| [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | proposed | 2026-12-01 | factory |
-| [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | proposed | 2026-12-01 | factory |
-| [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | proposed | 2026-12-01 | factory |
+| [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | accepted | 2026-12-01 | factory |
+| [Start no new jobs when free memory is low](20261201-114905-start-no-new-jobs-when-free.md) | accepted | 2026-12-01 | factory |
+| [Refresh the README test counts in the release cut](20261201-114633-refresh-the-readme-test-counts-in.md) | accepted | 2026-12-01 | factory |
 | [Ratchet exceptions file for review-adjudicated guardrail growth](20261201-100603-ratchet-exceptions-file-for-review-adjudicated.md) | accepted | 2026-12-01 | process, ci |
 | [Logging gRPC surface reuses the SDK loggingpb package](20261201-063028-logging-grpc-surface-reuses-the-sdk.md) | accepted | 2026-12-01 |  |
 | [Close a resident that works on one pass too long](20261130-160801-close-a-resident-that-works-on.md) | accepted | 2026-11-30 |  |

@@ -1,7 +1,7 @@
 ---
 id: 20261201-135059-pause-the-factory-with-a-pause
 title: Pause the factory with a PAUSE file
-status: proposed
+status: accepted
 date: 2026-12-01
 branch: factory/pause
 worktree: gcp-local-wt-pause

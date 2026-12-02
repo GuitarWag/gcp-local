@@ -1,7 +1,7 @@
 ---
 id: 20261201-114905-start-no-new-jobs-when-free
 title: Start no new jobs when free memory is low
-status: proposed
+status: accepted
 date: 2026-12-01
 branch: factory/memory-admission
 worktree: gcp-local-wt-mem
