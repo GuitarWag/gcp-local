@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-02
+
+### Added
+
+The monitoring service now serves more of the monitoring v3 REST surface beyond time series, all on `/v3/projects/{p}`. Metric descriptors are now create/get/list/delete with duplicate-409 handling, with monitored resource descriptors and notification channel descriptors alongside them. Alert policies are created, read, listed, patched (with updateMask) and deleted, alerts are read-only (list and get), and notification channels can be created, read, listed, patched and deleted, including force-deleting a channel still referenced by an alert policy. Closes #508.
+
 ## [0.42.0] - 2026-12-02
 
 ### Added
@@ -1379,7 +1385,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.43.0
 [0.42.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.42.0
 [0.41.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.41.0
 [0.40.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.40.0
