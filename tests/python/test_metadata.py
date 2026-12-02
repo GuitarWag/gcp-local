@@ -56,6 +56,13 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
 
     import google.auth.transport.requests as g_requests
 
+    # _GCE_METADATA_HOST is captured when the module is imported, so an
+    # earlier test that imported it already froze the default host. Patch
+    # the captured value to stay independent of import order.
+    monkeypatch.setattr(
+        _metadata, "_GCE_METADATA_HOST", emulator_url.replace("http://", "")
+    )
+
     request = g_requests.Request()
     # Skip _metadata.ping() — it probes 169.254.169.254 by default rather
     # than GCE_METADATA_HOST, so without also overriding GCE_METADATA_IP it
