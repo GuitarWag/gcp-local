@@ -1,22 +1,18 @@
 package cloudrun
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
-
-	"github.com/GuitarWag/gcp-local/internal/httpresp"
 )
 
 // Functions v2 adds operations, locations, runtimes and upload URL
 // handling on top of the existing bare-resource v2 surface. Only the
 // KindFunction path uses these; the Cloud Run services path keeps its
-// bare-resource v2 responses.
+// bare-resource v2 responses. Operation handling lives in functions_ops.go,
+// upload handling in functions_upload.go.
 const (
 	nsFunctionsOperations = "functions/operations"
 	nsFunctionsUploads    = "functions/uploads"
@@ -39,7 +35,7 @@ const (
 )
 
 // operationMetadata mirrors the metadata of a completed functions
-// Operation. Operations are write-once and read-only.
+// Operation. Operations are write-once and read-only (see functions_ops.go).
 type operationMetadata struct {
 	Target     string `json:"target"`
 	Verb       string `json:"verb"`
@@ -64,22 +60,6 @@ type functionOperation struct {
 	Error    *operationError    `json:"error,omitempty"`
 }
 
-// pendingUpload is the record stored when generateUploadURL is called.
-type pendingUpload struct {
-	Project     string `json:"project"`
-	Location    string `json:"location"`
-	KmsKeyName  string `json:"kmsKeyName,omitempty"`
-	Environment string `json:"environment,omitempty"`
-	Bucket      string `json:"bucket"`
-	Object      string `json:"object"`
-	Generation  string `json:"generation"`
-	CreatedAt   string `json:"createdAt"`
-}
-
-func functionsOperationKey(project, loc, opID string) string {
-	return fmt.Sprintf(functionsOperationPath, project, loc) + opID
-}
-
 func functionViewMap(res resource) map[string]any {
 	data, err := json.Marshal(v2View(res))
 	if err != nil {
@@ -90,54 +70,6 @@ func functionViewMap(res resource) map[string]any {
 		return map[string]any{}
 	}
 	return out
-}
-
-// functionsOperation builds one completed Operation record. It does not
-// persist it; call putFunctionOperation for that.
-func functionsOperation(project, loc, target, verb string, success bool, response map[string]any, errCode int, errMsg string) functionOperation {
-	now := time.Now().UTC()
-	ts := now.Format(time.RFC3339)
-	op := functionOperation{
-		Name: functionsOperationKey(project, loc, randomHexID()),
-		Done: true,
-		Metadata: &operationMetadata{
-			Target:     target,
-			Verb:       verb,
-			CreateTime: ts,
-			EndTime:    ts,
-			APIVersion: functionsAPIVersion,
-		},
-	}
-	if success {
-		op.Response = &response
-	} else {
-		op.Error = &operationError{Code: errCode, Message: errMsg}
-	}
-	return op
-}
-
-func (s *Service) putFunctionOperation(w http.ResponseWriter, op functionOperation) bool {
-	data, err := json.Marshal(op)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
-	if err := s.store.Put(nsFunctionsOperations, op.Name, data); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
-	return true
-}
-
-// recordFunctionOperation stores the operation and writes the response
-// (200 + the Operation). On store failure it writes an error response
-// instead.
-func (s *Service) recordFunctionOperation(w http.ResponseWriter, project, loc, target, verb string, success bool, response map[string]any, errCode int, errMsg string) {
-	op := functionsOperation(project, loc, target, verb, success, response, errCode, errMsg)
-	if !s.putFunctionOperation(w, op) {
-		return
-	}
-	writeJSON(w, http.StatusOK, op)
 }
 
 func (s *Service) functionsHandleV2(w http.ResponseWriter, r *http.Request, parts []string) bool {
@@ -381,148 +313,4 @@ func (s *Service) functionsDelete(w http.ResponseWriter, parts []string) {
 	s.runner.stop(name)
 	empty := map[string]any{}
 	s.recordFunctionOperation(w, project, loc, name, verbDelete, true, empty, 0, "")
-}
-
-func (s *Service) listFunctionsOperations(w http.ResponseWriter, project, loc string) {
-	prefix := fmt.Sprintf(functionsOperationPath, project, loc)
-	all, _ := s.store.List(nsFunctionsOperations, prefix)
-	ops := []functionOperation{}
-	for _, v := range all {
-		var op functionOperation
-		if json.Unmarshal(v, &op) == nil {
-			ops = append(ops, op)
-		}
-	}
-	sort.Slice(ops, func(i, j int) bool {
-		ci := ""
-		cj := ""
-		if ops[i].Metadata != nil {
-			ci = ops[i].Metadata.CreateTime
-		}
-		if ops[j].Metadata != nil {
-			cj = ops[j].Metadata.CreateTime
-		}
-		if ci != cj {
-			return ci > cj
-		}
-		return ops[i].Name < ops[j].Name
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"operations": ops})
-}
-
-func (s *Service) getFunctionOperation(w http.ResponseWriter, project, loc, id string) {
-	key := functionsOperationKey(project, loc, id)
-	data, err := s.store.Get(nsFunctionsOperations, key)
-	if err != nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Operation %s not found.", key))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-}
-
-// generateUploadURL returns a signed-URL-style response. The upload path
-// is served by the emulator itself; the pending record lets the PUT route
-// answer with 404 for unknown tokens.
-func (s *Service) generateUploadURL(w http.ResponseWriter, r *http.Request, project, loc string) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "read body")
-		return
-	}
-	req := struct {
-		KmsKeyName  string `json:"kmsKeyName"`
-		Environment string `json:"environment"`
-	}{}
-	if len(bytes.TrimSpace(body)) > 0 {
-		if err := json.Unmarshal(body, &req); err != nil {
-			writeErr(w, http.StatusBadRequest, "invalid json")
-			return
-		}
-	}
-	token := randomHexID()
-	bucket := defaultUploadBucket
-	object := token + "/source.zip"
-	generation := "1"
-	rec := pendingUpload{
-		Project:     project,
-		Location:    loc,
-		KmsKeyName:  req.KmsKeyName,
-		Environment: req.Environment,
-		Bucket:      bucket,
-		Object:      object,
-		Generation:  generation,
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
-	}
-	b, _ := json.Marshal(rec)
-	if err := s.store.Put(nsFunctionsUploads, token, b); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	uploadURL := fmt.Sprintf("%s://%s/v2/projects/%s/locations/%s/%s?token=%s", scheme, r.Host, project, loc, segFunctionsUpload, token)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"uploadUrl": uploadURL,
-		"storageSource": map[string]any{
-			"bucket":     bucket,
-			"object":     object,
-			"generation": generation,
-		},
-	})
-}
-
-// uploadArchive stores the uploaded archive under the object named in the
-// pending upload record. Nothing is built from the archive.
-func (s *Service) uploadArchive(w http.ResponseWriter, r *http.Request) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		writeErr(w, http.StatusBadRequest, "token required")
-		return
-	}
-	data, err := s.store.Get(nsFunctionsUploads, token)
-	if err != nil {
-		writeGCPError(w, http.StatusNotFound, 5, "unknown upload token")
-		return
-	}
-	var rec pendingUpload
-	if err := json.Unmarshal(data, &rec); err != nil {
-		writeErr(w, http.StatusInternalServerError, "upload record decode failed")
-		return
-	}
-	ct := r.Header.Get("Content-Type")
-	if !strings.Contains(ct, "application/zip") {
-		writeErr(w, http.StatusBadRequest, "content-type application/zip required")
-		return
-	}
-	archive, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "read body")
-		return
-	}
-	if err := s.store.Put(nsFunctionsArchives, rec.Object, archive); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"bucket":     rec.Bucket,
-		"object":     rec.Object,
-		"generation": rec.Generation,
-		"bytes":      len(archive),
-	})
-}
-
-// writeGCPError writes a GCP-style error with a gRPC-style code so
-// operations.get can answer an unknown operation with HTTP 404 while the
-// error code stays 5.
-func writeGCPError(w http.ResponseWriter, httpCode, grpcCode int, msg string) {
-	httpresp.JSON(w, httpCode, map[string]any{
-		"error": map[string]any{
-			"code":    grpcCode,
-			"message": msg,
-		},
-	})
 }
