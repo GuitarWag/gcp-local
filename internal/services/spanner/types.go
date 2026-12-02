@@ -155,6 +155,10 @@ func spannerValue(raw any, typ *sppb.Type) (*structpbValue, error) {
 // Error helpers — Spanner-shaped gRPC errors
 // ---------------------------------------------------------------------------
 
+func errFailedPrecondition(format string, args ...any) error {
+	return status.Error(codes.FailedPrecondition, "spanner: "+fmt.Sprintf(format, args...))
+}
+
 func errNotFound(format string, args ...any) error {
 	return status.Error(codes.NotFound, "spanner: "+fmt.Sprintf(format, args...))
 }
