@@ -13,6 +13,7 @@ window.__page = function () {
   var docTitle = document.getElementById('doc-title');
   var docMeta = document.getElementById('doc-meta');
   var docFields = document.getElementById('doc-fields');
+  var deleteBtn = document.getElementById('delete-btn');
   var state = { collection: '', doc: '' };
 
   function setActive(ul, key) {
@@ -20,13 +21,33 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
+  function errorMessage(text) {
+    try {
+      var body = JSON.parse(text);
+      if (body && body.error && body.error.message) return body.error.message;
+    } catch (e) { /* not JSON */ }
+    return text || 'request failed';
+  }
+  var outcomeEl = gcp.el('div', { style: 'font-size:12.5px; padding:6px 8px; border-radius:6px; margin:8px 0;' });
+  outcomeEl.hidden = true;
+  deleteBtn.parentNode.insertBefore(outcomeEl, deleteBtn.nextSibling);
+  function showOutcome(msg, kind) {
+    outcomeEl.style.color = kind === 'error' ? '#d93025' : '#1e8e3e';
+    outcomeEl.style.background = kind === 'error' ? '#fce8e6' : '#e6f4ea';
+    outcomeEl.textContent = msg;
+    outcomeEl.hidden = false;
+  }
+  function clearOutcome() {
+    outcomeEl.hidden = true;
+    outcomeEl.textContent = '';
+  }
   function loadCollections() {
     return gcp.getJSON('/console/api/firestore/collections').then(function (data) {
       collEl.innerHTML = '';
       (data.collections || []).forEach(function (c) {
         var li = gcp.el('li', { 'data-key': c, text: c });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.collection = c; state.doc = ''; setActive(collEl, c); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; });
+        li.addEventListener('click', function () { state.collection = c; state.doc = ''; clearOutcome(); setActive(collEl, c); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; });
         collEl.appendChild(li);
       });
     });
@@ -38,7 +59,7 @@ window.__page = function () {
       (data.documents || []).forEach(function (d) {
         var li = gcp.el('li', { 'data-key': d.name, text: d.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.doc = d.name; setActive(docsEl, d.name); loadDoc(); });
+        li.addEventListener('click', function () { state.doc = d.name; clearOutcome(); setActive(docsEl, d.name); loadDoc(); });
         docsEl.appendChild(li);
       });
     });
@@ -53,6 +74,23 @@ window.__page = function () {
       docFields.textContent = JSON.stringify(data.fields || {}, null, 2);
     }).catch(function (e) { docFields.textContent = 'error: ' + e.message; });
   }
+
+  deleteBtn.addEventListener('click', function () {
+    if (!state.doc) { showOutcome('select a document first', 'error'); return; }
+    var name = state.doc;
+    fetch('/console/api/firestore/document?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
+      showOutcome('deleted ' + name, 'ok');
+      loadDocs();
+      if (state.doc === name) {
+        docTitle.textContent = 'Document';
+        docMeta.innerHTML = '';
+        docFields.textContent = 'Select a document.';
+        state.doc = '';
+        setActive(docsEl, '');
+      }
+    }).catch(function (e) { showOutcome(e.message, 'error'); });
+  });
 
   loadCollections();
 };
@@ -83,9 +121,25 @@ func (s *Service) apiFirestore(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"documents": docs})
 	case "document":
+		if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
 		name := r.URL.Query().Get("name")
 		if name == "" {
 			writeErr(w, http.StatusBadRequest, "name required")
+			return
+		}
+		if r.Method == http.MethodDelete {
+			if err := s.opts.Firestore.ConsoleDeleteDocument(name); err != nil {
+				if err.Error() == "document not found" {
+					writeErr(w, http.StatusNotFound, err.Error())
+				} else {
+					writeErr(w, http.StatusInternalServerError, err.Error())
+				}
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		doc, err := s.opts.Firestore.ConsoleDocument(name)
