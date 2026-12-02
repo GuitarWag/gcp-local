@@ -252,6 +252,26 @@ func (s *Service) ListSchemas(view SchemaView) ([]*schemaResource, error) {
 	return out, nil
 }
 
+// ListSchemaRevisions returns one schemaResource per revision of the named
+// schema, newest first (head first).
+func (s *Service) ListSchemaRevisions(name string, view SchemaView) ([]*schemaResource, error) {
+	schemaName, revisionID := splitSchemaName(name)
+	if revisionID != "" {
+		return nil, schemaInvalidArgument("listRevisions takes a schema name, not a revision")
+	}
+	blob, err := s.loadSchema(schemaName)
+	if err != nil {
+		return nil, err
+	}
+	v := normalizeView(view, SchemaViewBasic)
+	out := make([]*schemaResource, 0, len(blob.Revisions))
+	for i := len(blob.Revisions) - 1; i >= 0; i-- {
+		rev := blob.Revisions[i]
+		out = append(out, resourceFromRevision(blob, &rev, v))
+	}
+	return out, nil
+}
+
 // CommitSchema appends a new head revision from {type, definition}.
 func (s *Service) CommitSchema(name, schemaType, definition string) (*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
