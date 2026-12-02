@@ -3549,3 +3549,123 @@ func TestConsoleBigQueryRowCounts(t *testing.T) {
 		t.Errorf("table order = %v, %v; want t_a, t_b (sorted by id)", out.Tables[0]["id"], out.Tables[1]["id"])
 	}
 }
+
+// TestConsoleFirestoreDelete seeds a collection and document through the
+// real gRPC SDK, then verifies the console delete action end to end: the
+// page carries the delete button hook, the list reflects the document,
+// DELETE removes it, and the error surfaces match the contract.
+func TestConsoleFirestoreDelete(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	doc := client.Collection("users").Doc("alice")
+	if _, err := doc.Set(ctx, map[string]any{
+		"name": "Alice",
+		"age":  30,
+	}); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	snap, err := doc.Get(ctx)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	fullName := snap.Ref.Path
+	if fullName == "" {
+		t.Fatalf("snapshot ref path empty")
+	}
+
+	// Page: 200, text/html, and the delete button hook.
+	page, err := http.Get(em.URL("/console/firestore"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	if !strings.Contains(string(pageBody), `id="delete-btn"`) {
+		t.Errorf("page body missing delete-btn: %s", pageBody)
+	}
+
+	// List before delete: body carries the document id and full name.
+	resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/firestore/documents?collection=users"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("documents status = %d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "alice") {
+		t.Errorf("documents body missing alice: %s", body)
+	}
+	if !strings.Contains(string(body), fullName) {
+		t.Errorf("documents body missing full name %s: %s", fullName, body)
+	}
+
+	// Delete: 204 with an empty body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/firestore/document?name="+url.QueryEscape(fullName)), nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete status = %d body=%s", resp.StatusCode, body)
+	}
+	if len(strings.TrimSpace(string(body))) != 0 {
+		t.Errorf("delete body = %q, want empty", body)
+	}
+
+	// List after delete: the document is gone.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/firestore/documents?collection=users"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("documents after delete status = %d body=%s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "alice") {
+		t.Errorf("documents after delete still contain alice: %s", body)
+	}
+
+	// Unknown name: 404 with a GCP-style error body.
+	unknown := "projects/local-project/databases/(default)/documents/users/ghost"
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/firestore/document?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("delete unknown status = %d, want 404 body=%s", resp.StatusCode, body)
+	}
+	var notFound struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Errorf("decode 404 body: %v body=%s", err, body)
+	} else {
+		if notFound.Error.Code != http.StatusNotFound {
+			t.Errorf("404 code = %d, want 404", notFound.Error.Code)
+		}
+		if notFound.Error.Message == "" {
+			t.Errorf("404 message empty")
+		}
+	}
+
+	// No name at all: 400 with a GCP-style error body.
+	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/firestore/document"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("delete missing name status = %d, want 400 body=%s", resp.StatusCode, body)
+	}
+	var missing struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &missing); err != nil {
+		t.Errorf("decode 400 body: %v body=%s", err, body)
+	} else {
+		if missing.Error.Code != http.StatusBadRequest {
+			t.Errorf("400 code = %d, want 400", missing.Error.Code)
+		}
+		if missing.Error.Message == "" {
+			t.Errorf("400 message empty")
+		}
+	}
+}
