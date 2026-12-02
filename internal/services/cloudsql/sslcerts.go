@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -50,7 +49,7 @@ func sslCertSelfLink(r *http.Request, project, instance, fingerprint string) str
 // block rather than a real X509 certificate.
 func syntheticPEM(seed string) string {
 	h := sha1.Sum([]byte(seed))
-	body := make([]byte, 0, 0)
+	body := make([]byte, 0)
 	cur := h[:]
 	for i := 0; i < 6; i++ {
 		body = append(body, cur...)
@@ -204,23 +203,8 @@ type sslCertDetail struct {
 }
 
 func (s *Service) listSSLCerts(w http.ResponseWriter, project, instance string) {
-	all, err := s.store.List(nsSSLCerts, fmt.Sprintf("projects/%s/instances/%s/sslCerts/", project, instance))
-	if err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "list sslCerts: "+err.Error())
-		return
-	}
-	items := make([]SslCert, 0, len(all))
-	for _, v := range all {
-		var cert SslCert
-		if json.Unmarshal(v, &cert) == nil {
-			items = append(items, cert)
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].SHA1Fingerprint < items[j].SHA1Fingerprint })
-	writeJSON(w, http.StatusOK, struct {
-		Kind  string    `json:"kind"`
-		Items []SslCert `json:"items"`
-	}{Kind: "sql#sslCertsList", Items: items})
+	writeList(s, w, nsSSLCerts, fmt.Sprintf("projects/%s/instances/%s/sslCerts/", project, instance), "sslCerts", "sql#sslCertsList",
+		func(a, b SslCert) bool { return a.SHA1Fingerprint < b.SHA1Fingerprint })
 }
 
 func (s *Service) getSSLCert(w http.ResponseWriter, project, instance, fingerprint string) {

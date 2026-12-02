@@ -15,10 +15,14 @@ import (
 
 const nsUsers = "cloudsql/users"
 
+// Passwords live in their own namespace: a sibling key under the users
+// prefix would leak into listUsers' listing. They share the same key shape.
+const nsUserAuth = "cloudsql/userPasswords"
+
 const kindUser = "sql#user"
 
-// User is the sqladmin v1beta4 User resource. The emulator never returns the
-// password: it lives only in the stored record, never in a response.
+// User is the sqladmin v1beta4 User resource. Password bytes are never
+// carried on this struct: they live in the userPasswords namespace.
 type User struct {
 	Kind          string   `json:"kind"`
 	Name          string   `json:"name"`
@@ -30,10 +34,12 @@ type User struct {
 	SelfLink      string   `json:"selfLink,omitempty"`
 }
 
-// storedUser carries the password alongside the public user shape.
-type storedUser struct {
+// userBody is the decode-only request shape. The password is accepted here
+// and stored in the userPasswords namespace, never on the user record; the
+// wrapper itself is never marshaled.
+type userBody struct {
 	User
-	Password string `json:"password,omitempty"`
+	Password string `json:"password"`
 }
 
 func userKey(project, instance, name string) string {
@@ -45,17 +51,15 @@ func userSelfLink(r *http.Request, project, instance, name string) string {
 		schemeOf(r), r.Host, project, instance, name)
 }
 
-// publicUser projects a stored record onto the wire shape, dropping the
-// password and guaranteeing non-nil role slices.
-func publicUser(rec storedUser) User {
-	u := rec.User
-	if u.DatabaseRoles == nil {
-		u.DatabaseRoles = []string{}
+// publicUser guarantees non-nil role slices on the stored record.
+func publicUser(rec User) User {
+	if rec.DatabaseRoles == nil {
+		rec.DatabaseRoles = []string{}
 	}
-	if u.ServerRoles == nil {
-		u.ServerRoles = []string{}
+	if rec.ServerRoles == nil {
+		rec.ServerRoles = []string{}
 	}
-	return u
+	return rec
 }
 
 func (s *Service) handleUsers(w http.ResponseWriter, r *http.Request, project, instance, tail string) {
@@ -88,7 +92,7 @@ func (s *Service) handleUsers(w http.ResponseWriter, r *http.Request, project, i
 
 func (s *Service) insertUser(w http.ResponseWriter, r *http.Request, project, instance string) {
 	now := time.Now().UTC()
-	var body storedUser
+	var body userBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
@@ -115,7 +119,7 @@ func (s *Service) insertUser(w http.ResponseWriter, r *http.Request, project, in
 		writeErr(w, http.StatusConflict, fmt.Sprintf("user %q already exists", body.Name))
 		return
 	}
-	data, err := json.Marshal(body)
+	data, err := json.Marshal(body.User)
 	if err != nil {
 		s.mu.Unlock()
 		httpresp.Err(w, http.StatusInternalServerError, "marshal user: "+err.Error())
@@ -125,6 +129,13 @@ func (s *Service) insertUser(w http.ResponseWriter, r *http.Request, project, in
 		s.mu.Unlock()
 		httpresp.Err(w, http.StatusInternalServerError, "store user: "+err.Error())
 		return
+	}
+	if body.Password != "" {
+		if err := s.store.Put(nsUserAuth, key, []byte(body.Password)); err != nil {
+			s.mu.Unlock()
+			httpresp.Err(w, http.StatusInternalServerError, "store user password: "+err.Error())
+			return
+		}
 	}
 	s.mu.Unlock()
 
@@ -139,7 +150,7 @@ func (s *Service) listUsers(w http.ResponseWriter, project, instance string) {
 	}
 	items := make([]User, 0, len(all))
 	for _, v := range all {
-		var rec storedUser
+		var rec User
 		if json.Unmarshal(v, &rec) == nil {
 			items = append(items, publicUser(rec))
 		}
@@ -161,7 +172,7 @@ func (s *Service) getUser(w http.ResponseWriter, _ *http.Request, project, insta
 		httpresp.Err(w, http.StatusInternalServerError, "get user: "+err.Error())
 		return
 	}
-	var rec storedUser
+	var rec User
 	if json.Unmarshal(data, &rec) != nil {
 		httpresp.Err(w, http.StatusInternalServerError, "stored user is corrupt")
 		return
@@ -171,7 +182,7 @@ func (s *Service) getUser(w http.ResponseWriter, _ *http.Request, project, insta
 
 func (s *Service) updateUser(w http.ResponseWriter, r *http.Request, project, instance string) {
 	now := time.Now().UTC()
-	var body storedUser
+	var body userBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
@@ -196,31 +207,18 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request, project, in
 
 	key := userKey(project, instance, name)
 	s.mu.Lock()
-	data, err := s.store.Get(nsUsers, key)
-
-	var rec storedUser
-	exists := err == nil
-	if exists {
-		if json.Unmarshal(data, &rec) != nil {
-			s.mu.Unlock()
-			httpresp.Err(w, http.StatusInternalServerError, "stored user is corrupt")
-			return
-		}
-		if host != "" && rec.Host != host {
-			s.mu.Unlock()
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("host for user %q cannot be updated", name))
-			return
-		}
-		if body.Password != "" {
-			rec.Password = body.Password
-		}
-	} else if !errors.Is(err, state.ErrNotFound) {
+	rec, exists, ok := s.loadUserForUpdate(w, key, project, instance, name, host)
+	if !ok {
 		s.mu.Unlock()
-		httpresp.Err(w, http.StatusInternalServerError, "get user: "+err.Error())
 		return
-	} else {
-		rec = storedUser{User: User{Kind: kindUser, Name: name, Host: host, Project: project, Instance: instance}}
-		rec.Password = body.Password
+	}
+
+	if body.Password != "" {
+		if err := s.store.Put(nsUserAuth, key, []byte(body.Password)); err != nil {
+			s.mu.Unlock()
+			httpresp.Err(w, http.StatusInternalServerError, "store user password: "+err.Error())
+			return
+		}
 	}
 
 	rec.SelfLink = userSelfLink(r, project, instance, name)
@@ -241,6 +239,30 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request, project, in
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeUpdateUser, name, rec.SelfLink, now))
+}
+
+// loadUserForUpdate reads the stored user or returns a fresh record for a
+// name that does not exist yet. It writes the error response and returns
+// ok=false when the request cannot proceed (corrupt record, host mismatch,
+// or a storage error).
+func (s *Service) loadUserForUpdate(w http.ResponseWriter, key, project, instance, name, host string) (rec User, exists, ok bool) {
+	data, err := s.store.Get(nsUsers, key)
+	if errors.Is(err, state.ErrNotFound) {
+		return User{Kind: kindUser, Name: name, Host: host, Project: project, Instance: instance}, false, true
+	}
+	if err != nil {
+		httpresp.Err(w, http.StatusInternalServerError, "get user: "+err.Error())
+		return User{}, false, false
+	}
+	if json.Unmarshal(data, &rec) != nil {
+		httpresp.Err(w, http.StatusInternalServerError, "stored user is corrupt")
+		return User{}, false, false
+	}
+	if host != "" && rec.Host != host {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("host for user %q cannot be updated", name))
+		return User{}, false, false
+	}
+	return rec, true, true
 }
 
 // applyRoles resolves the final role list for an update: a new user gets
@@ -325,5 +347,6 @@ func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request, project, in
 	if !s.deleteStored(w, nsUsers, key, "user", name) {
 		return
 	}
+	_ = s.store.Delete(nsUserAuth, key)
 	writeJSON(w, http.StatusOK, s.newOperation(r, project, opTypeDeleteUser, name, userSelfLink(r, project, instance, name), now))
 }

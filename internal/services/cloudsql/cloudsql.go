@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -137,21 +138,21 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 		case 4, 5:
 			switch parts[3] {
 			case "databases":
-				s.handleDatabases(w, r, parts[0], parts[2], tailSegment(parts, 4))
+				s.handleDatabases(w, r, parts[0], parts[2], itemTail(parts))
 			case "backupRuns":
-				s.handleBackupRuns(w, r, parts[0], parts[2], tailSegment(parts, 4))
+				s.handleBackupRuns(w, r, parts[0], parts[2], itemTail(parts))
 			case "users":
-				s.handleUsers(w, r, parts[0], parts[2], tailSegment(parts, 4))
+				s.handleUsers(w, r, parts[0], parts[2], itemTail(parts))
 			case "sslCerts":
-				s.handleSSLCerts(w, r, parts[0], parts[2], tailSegment(parts, 4))
+				s.handleSSLCerts(w, r, parts[0], parts[2], itemTail(parts))
 			case "createEphemeral":
-				if tailSegment(parts, 4) != "" {
+				if itemTail(parts) != "" {
 					http.NotFound(w, r)
 					return
 				}
 				s.handleCreateEphemeral(w, r, parts[0], parts[2])
 			case "restart", "failover", "promoteReplica", "startReplica", "stopReplica", "clone", "resetSslConfig":
-				if tailSegment(parts, 4) != "" {
+				if itemTail(parts) != "" {
 					http.NotFound(w, r)
 					return
 				}
@@ -175,13 +176,35 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// tailSegment returns the item id after the collection segment, or "" when
+// itemTail returns the item id after the collection segment, or "" when
 // the request targets the collection itself.
-func tailSegment(parts []string, i int) string {
-	if len(parts) <= i || parts[i] == "" {
+func itemTail(parts []string) string {
+	if len(parts) <= 4 || parts[4] == "" {
 		return ""
 	}
-	return parts[i]
+	return parts[4]
+}
+
+// writeList lists records of type T stored under ns under prefix, sorts
+// them with less, and writes a {kind, items} document with items never nil.
+func writeList[T any](s *Service, w http.ResponseWriter, ns, prefix, label, kind string, less func(a, b T) bool) {
+	all, err := s.store.List(ns, prefix)
+	if err != nil {
+		httpresp.Err(w, http.StatusInternalServerError, fmt.Sprintf("list %s: %s", label, err.Error()))
+		return
+	}
+	items := make([]T, 0, len(all))
+	for _, v := range all {
+		var item T
+		if json.Unmarshal(v, &item) == nil {
+			items = append(items, item)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return less(items[i], items[j]) })
+	writeJSON(w, http.StatusOK, struct {
+		Kind  string `json:"kind"`
+		Items []T    `json:"items"`
+	}{Kind: kind, Items: items})
 }
 
 func (s *Service) collection(w http.ResponseWriter, r *http.Request, project string) {
@@ -347,11 +370,11 @@ func (s *Service) stopInstance(key string) {
 	}
 }
 
-// cascadeInstanceDelete removes the databases and backupRuns records the
-// instance owns, so recreating the same instance name cannot resurrect them.
+// cascadeInstanceDelete removes the records the instance owns, so
+// recreating the same instance name cannot resurrect them.
 func (s *Service) cascadeInstanceDelete(project, instance string) {
 	prefix := fmt.Sprintf("projects/%s/instances/%s/", project, instance)
-	for _, ns := range []string{nsDatabases, nsBackupRuns, nsUsers, nsSSLCerts} {
+	for _, ns := range []string{nsDatabases, nsBackupRuns, nsUsers, nsUserAuth, nsSSLCerts} {
 		all, _ := s.store.List(ns, prefix)
 		for key := range all {
 			_ = s.store.Delete(ns, key)
