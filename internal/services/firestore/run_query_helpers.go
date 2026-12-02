@@ -14,6 +14,11 @@ const (
 	kindInt    = "int"
 	kindDouble = "double"
 	kindMap    = "map"
+	kindNull   = "null"
+	kindStr    = "str"
+	kindBytes  = "bytes"
+	kindBool   = "bool"
+	kindArray  = "array"
 )
 
 func (s *Service) listCollectionDocs(parent, collID string, allDesc bool) ([]*storedDoc, error) {

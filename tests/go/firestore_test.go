@@ -2,6 +2,7 @@ package gcplocaltest
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -179,8 +180,8 @@ func TestFirestoreFilteredAggregationQueries(t *testing.T) {
 	defer cancel()
 	seedCities(t, client, ctx)
 
-	result, err := client.Collection("cities").Where("population", ">", 200).
-		NewAggregationQuery().
+	query := client.Collection("cities").Where("population", ">", 200)
+	result, err := query.NewAggregationQuery().
 		WithCount("total").
 		WithSum("population", "total_pop").
 		WithAvg("population", "avg_pop").
@@ -209,6 +210,82 @@ func TestFirestoreFilteredAggregationQueries(t *testing.T) {
 	}
 	if got := avgVal.GetDoubleValue(); got != 1750.0/3 {
 		t.Errorf("avg = %v, want %v", got, 1750.0/3)
+	}
+}
+
+func TestFirestoreFilterOpsAggregation(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cities := client.Collection("filter-ops")
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	seed := []struct {
+		id     string
+		fields map[string]any
+	}{
+		{"a", map[string]any{"population": int64(100), "tags": []string{"x", "y"}, "flag": true, "nickname": nil}},
+		{"b", map[string]any{"population": int64(250), "tags": []string{"y"}, "flag": false, "nickname": nil}},
+		{"c", map[string]any{"population": int64(500), "tags": []string{"z"}, "meta": map[string]any{"k": "v"}, "when": when}},
+		{"d", map[string]any{"population": int64(1000), "nickname": "dee", "blob": []byte{1, 2}}},
+	}
+	for _, s := range seed {
+		if _, err := cities.Doc(s.id).Set(ctx, s.fields); err != nil {
+			t.Fatalf("seed %s: %v", s.id, err)
+		}
+	}
+
+	count := func(q firestore.Query) int64 {
+		t.Helper()
+		result, err := q.NewAggregationQuery().WithCount("n").Get(ctx)
+		if err != nil {
+			t.Fatalf("count aggregation: %v", err)
+		}
+		v, ok := result["n"].(*firestorepb.Value)
+		if !ok {
+			t.Fatalf("count type = %T", result["n"])
+		}
+		return v.GetIntegerValue()
+	}
+
+	cases := []struct {
+		name string
+		q    firestore.Query
+		want int64
+	}{
+		{"equal", cities.Where("population", "==", 250), 1},
+		{"not-equal", cities.Where("population", "!=", 250), 3},
+		{"less-than", cities.Where("population", "<", 250), 1},
+		{"less-or-equal", cities.Where("population", "<=", 250), 2},
+		{"greater-or-equal", cities.Where("population", ">=", 500), 2},
+		{"cross-type-no-match", cities.Where("population", ">", "abc"), 0},
+		{"in", cities.Where("population", "in", []int{100, 1000}), 2},
+		{"not-in", cities.Where("population", "not-in", []int{100, 250}), 2},
+		{"array-contains", cities.Where("tags", "array-contains", "x"), 1},
+		{"array-contains-any", cities.Where("tags", "array-contains-any", []string{"x", "z"}), 2},
+		{"string-greater", cities.Where("nickname", ">", "a"), 1},
+		{"string-equal", cities.Where("nickname", "==", "dee"), 1},
+		{"bool-equal", cities.Where("flag", "==", true), 1},
+		{"null-equal", cities.Where("nickname", "==", nil), 2},
+		{"null-not-equal", cities.Where("nickname", "!=", nil), 1},
+		{"nan-equal", cities.Where("population", "==", math.NaN()), 0},
+		{"nan-not-equal", cities.Where("population", "!=", math.NaN()), 4},
+		{"timestamp-greater", cities.Where("when", ">", when.Add(-time.Hour)), 1},
+		{"bytes-greater", cities.Where("blob", ">", []byte{1}), 1},
+		{"map-equal", cities.Where("meta", "==", map[string]any{"k": "v"}), 1},
+		{"array-equal", cities.Where("tags", "==", []string{"x", "y"}), 1},
+		{"and-composite", cities.Where("population", ">", 100).Where("population", "<", 1000), 2},
+		{"or-composite", cities.WhereEntity(firestore.OrFilter{Filters: []firestore.EntityFilter{
+			firestore.PropertyFilter{Path: "population", Operator: "==", Value: 100},
+			firestore.PropertyFilter{Path: "population", Operator: "==", Value: 1000},
+		}}), 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := count(tc.q); got != tc.want {
+				t.Errorf("count = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

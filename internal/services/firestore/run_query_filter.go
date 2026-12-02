@@ -106,9 +106,9 @@ func unaryFilterMatches(d *storedDoc, uf *pb.StructuredQuery_UnaryFilter) (bool,
 	case pb.StructuredQuery_UnaryFilter_IS_NOT_NAN:
 		return !(v.Kind == kindDouble && math.IsNaN(v.Double)), nil
 	case pb.StructuredQuery_UnaryFilter_IS_NULL:
-		return v.Kind == "null", nil
+		return v.Kind == kindNull, nil
 	case pb.StructuredQuery_UnaryFilter_IS_NOT_NULL:
-		return v.Kind != "null", nil
+		return v.Kind != kindNull, nil
 	default:
 		return false, fmt.Errorf("unsupported structured query clause")
 	}
@@ -143,11 +143,11 @@ func compareStoredValues(a, b storedValue) (int, bool) {
 		return 0, false
 	}
 	switch a.Kind {
-	case "str":
+	case kindStr:
 		return strings.Compare(a.Str, b.Str), true
 	case "ts":
 		return a.Timestamp.Compare(b.Timestamp), true
-	case "bytes":
+	case kindBytes:
 		return bytes.Compare([]byte(a.BytesB64), []byte(b.BytesB64)), true
 	}
 	return 0, false
@@ -163,15 +163,15 @@ func storedValuesEqual(a, b storedValue) bool {
 		return false
 	}
 	switch a.Kind {
-	case "null":
+	case kindNull:
 		return true
-	case "bool":
+	case kindBool:
 		return a.Bool == b.Bool
-	case "str":
+	case kindStr:
 		return a.Str == b.Str
 	case "ts":
 		return a.Timestamp.Equal(b.Timestamp)
-	case "bytes":
+	case kindBytes:
 		return a.BytesB64 == b.BytesB64
 	case kindMap:
 		if len(a.Map) != len(b.Map) {
@@ -184,7 +184,7 @@ func storedValuesEqual(a, b storedValue) bool {
 			}
 		}
 		return true
-	case "array":
+	case kindArray:
 		if len(a.Array) != len(b.Array) {
 			return false
 		}
@@ -199,7 +199,7 @@ func storedValuesEqual(a, b storedValue) bool {
 }
 
 func listContains(list, v storedValue) bool {
-	if list.Kind != "array" {
+	if list.Kind != kindArray {
 		return false
 	}
 	for _, cand := range list.Array {
@@ -211,7 +211,7 @@ func listContains(list, v storedValue) bool {
 }
 
 func arrayContains(v, needle storedValue) bool {
-	if v.Kind != "array" {
+	if v.Kind != kindArray {
 		return false
 	}
 	for _, cand := range v.Array {
@@ -223,7 +223,7 @@ func arrayContains(v, needle storedValue) bool {
 }
 
 func arrayContainsAny(v, list storedValue) bool {
-	if v.Kind != "array" || list.Kind != "array" {
+	if v.Kind != kindArray || list.Kind != kindArray {
 		return false
 	}
 	for _, cand := range v.Array {
