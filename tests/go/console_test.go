@@ -1,9 +1,11 @@
 package gcplocaltest
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -389,6 +391,144 @@ func TestConsoleStorageDelete(t *testing.T) {
 	resp, body = doJSON(t, http.MethodDelete, em.URL("/console/api/storage/object"), nil)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("no params status = %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestConsoleStorageDownload seeds a large object through the wire, then
+// verifies the download endpoint returns the full body without truncation
+// and carries the expected headers and errors.
+func TestConsoleStorageDownload(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host
+
+	resp, body := doJSON(t, http.MethodPost, base+"/storage/v1/b?project=local-project", map[string]any{"name": "ui-dl-bucket"})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create bucket: %d %s", resp.StatusCode, body)
+	}
+
+	// XML PUT — same upload path the SDK uses against the emulator. The body
+	// is larger than the 8 KiB preview cap so the test proves the download
+	// endpoint is not truncated.
+	tailMarker := "dl-tail-marker-unique-END"
+	objectBody := []byte(strings.Repeat("down-load-line; ", 800) + tailMarker)
+	if len(objectBody) <= 8192 {
+		t.Fatalf("test body too small: %d bytes", len(objectBody))
+	}
+	req, _ := http.NewRequest(http.MethodPut, base+"/ui-dl-bucket/dl.txt", bytes.NewReader(objectBody))
+	req.Header.Set("Content-Type", "text/plain")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("xml put: %v", err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("xml put status = %d", r.StatusCode)
+	}
+
+	// Page: renders with the download control and endpoint reference.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	if !strings.Contains(html, `id="download"`) {
+		t.Errorf("page body missing id=\"download\"")
+	}
+	if !strings.Contains(html, "/console/api/storage/download") {
+		t.Errorf("page body missing /console/api/storage/download")
+	}
+
+	// Happy path: full body plus content type, disposition and length.
+	resp, gotBody := doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket&object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download status = %d %s", resp.StatusCode, gotBody)
+	}
+	if !bytes.Equal(gotBody, objectBody) {
+		t.Errorf("download body mismatch: got %d bytes, want %d", len(gotBody), len(objectBody))
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/plain" {
+		t.Errorf("download content-type = %q, want text/plain", ct)
+	}
+	wantDisposition := fmt.Sprintf(`attachment; filename=%q`, "dl.txt")
+	if cd := resp.Header.Get("Content-Disposition"); cd != wantDisposition {
+		t.Errorf("content-disposition = %q, want %q", cd, wantDisposition)
+	}
+	if cl := resp.Header.Get("Content-Length"); cl != strconv.Itoa(len(objectBody)) {
+		t.Errorf("content-length = %q, want %d", cl, len(objectBody))
+	}
+
+	// Error: unknown object — 404 with a GCP-style body.
+	resp, eBody := doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket&object=missing.txt"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing object status = %d", resp.StatusCode)
+	}
+	var eResp struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusNotFound {
+		t.Errorf("error code = %d, want 404", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "object not found: missing.txt" {
+		t.Errorf("error message = %q, want \"object not found: missing.txt\"", eResp.Error.Message)
+	}
+
+	// Error: unknown bucket — 400.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=unknown-bucket&object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown bucket status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "bucket not found: unknown-bucket" {
+		t.Errorf("error message = %q, want \"bucket not found: unknown-bucket\"", eResp.Error.Message)
+	}
+
+	// Error: bucket param only — 400 object required.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no object status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "object required" {
+		t.Errorf("error message = %q, want \"object required\"", eResp.Error.Message)
+	}
+
+	// Error: object param only — 400 bucket required.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no bucket status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "bucket required" {
+		t.Errorf("error message = %q, want \"bucket required\"", eResp.Error.Message)
 	}
 }
 
