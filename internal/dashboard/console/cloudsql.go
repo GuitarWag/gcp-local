@@ -150,7 +150,6 @@ window.__page = function () {
 };
 `
 
-
 func (s *Service) pageCloudSQL(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudsql.html", "Cloud SQL", "cloudsql", map[string]any{
 		"PageScript": template.JS(cloudsqlPageJS),
