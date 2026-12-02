@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"math/big"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -2873,8 +2875,11 @@ func TestConsoleServiceUsageAPI(t *testing.T) {
 		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
 			t.Errorf("overview body missing the sidebar entry: %s", body)
 		}
-		if !strings.Contains(string(body), `<a href="/console/serviceusage">Service Usage</a>`) {
-			t.Errorf("overview body missing the overview row: %s", body)
+		if !strings.Contains(string(body), `<a class="row-link" href="/console/serviceusage"`) {
+			t.Errorf("overview body missing the overview row link: %s", body)
+		}
+		if !strings.Contains(string(body), `>Service Usage</span>`) {
+			t.Errorf("overview body missing the overview row label: %s", body)
 		}
 	})
 
@@ -4145,5 +4150,255 @@ func TestConsoleWorkflowsExecutionsErrors(t *testing.T) {
 	resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(unknown)), map[string]any{})
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST status = %d, want 405 body=%s", resp.StatusCode, body)
+	}
+}
+
+// --- Overview counts acceptance tests (#719) ----------------------------
+
+// consoleRows splits the overview <tbody> into one chunk per row.
+func consoleRows(t *testing.T, html string) []string {
+	t.Helper()
+	start := strings.Index(html, "<tbody>")
+	end := strings.Index(html, "</tbody>")
+	if start < 0 || end < 0 {
+		t.Fatalf("overview table missing tbody: %s", html)
+	}
+	var rows []string
+	for _, r := range strings.Split(html[start:end], "<tr>") {
+		if strings.Contains(r, "</tr>") {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+// rowForLabel returns the rendered row whose cell-label span carries label.
+func rowForLabel(t *testing.T, rows []string, label string) string {
+	t.Helper()
+	marker := `<span class="cell-label">` + label + `</span>`
+	for _, row := range rows {
+		if strings.Contains(row, marker) {
+			return row
+		}
+	}
+	t.Fatalf("row with label %q not found", label)
+	return ""
+}
+
+// rowLabel extracts the cell-label span text from a rendered row.
+func rowLabel(t *testing.T, row string) string {
+	t.Helper()
+	re := regexp.MustCompile(`<span class="cell-label">([^<]*)</span>`)
+	m := re.FindStringSubmatch(row)
+	if m == nil {
+		t.Fatalf("row missing cell-label: %s", row)
+	}
+	return m[1]
+}
+
+// supportPill extracts the level and the title attribute from a row's
+// support pill.
+func supportPill(t *testing.T, row string) (level, title string) {
+	t.Helper()
+	re := regexp.MustCompile(`class="pill support support-([a-z]+)" title="([^"]*)"`)
+	m := re.FindStringSubmatch(row)
+	if m == nil {
+		t.Fatalf("row missing support pill: %s", row)
+	}
+	// The template HTML-escapes the title attribute; decode it so the
+	// comparison against the README note compares plain text.
+	return m[1], html.UnescapeString(m[2])
+}
+
+// READMEServiceNote reads the service's README "Services" table note,
+// verbatim. The rendered support pill title is compared against this
+// source, not the emulator-owned support.go, so a README/code drift is
+// caught.
+func READMEServiceNote(t *testing.T, service string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatalf("read README.md: %v", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "|") {
+			continue
+		}
+		cells := strings.Split(trimmed, "|")
+		if len(cells) < 4 {
+			continue
+		}
+		if strings.TrimSpace(cells[1]) == service {
+			return strings.TrimSpace(cells[3])
+		}
+	}
+	t.Fatalf("no README services row for %q", service)
+	return ""
+}
+
+// TestConsoleOverviewCountsRender verifies the /console overview page
+// renders the pinned contract: column order, the Pub/Sub env var cell,
+// the support pill carrying the README note verbatim, links on enabled
+// rows, and disabled rows without links or a count cell.
+func TestConsoleOverviewCountsRender(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type = %q", ct)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	// Column order: Service, Status, Support, Count, Endpoint.
+	tableStart := strings.Index(html, "<table")
+	if tableStart < 0 {
+		t.Fatal("overview contains no table")
+	}
+	headEnd := strings.Index(html[tableStart:], "</thead>")
+	if headEnd < 0 {
+		t.Fatal("overview table missing </thead>")
+	}
+	thead := html[tableStart : tableStart+headEnd]
+	pos := 0
+	for _, h := range []string{"Service", "Status", "Support", "Count", "Endpoint"} {
+		i := strings.Index(thead[pos:], h)
+		if i < 0 {
+			t.Errorf("thead missing %q in column order: %s", h, thead)
+			break
+		}
+		pos += i + len(h)
+	}
+
+	rows := consoleRows(t, html)
+	if len(rows) == 0 {
+		t.Fatal("overview rendered no rows")
+	}
+
+	pubSub := rowForLabel(t, rows, "Pub/Sub")
+	if !strings.Contains(pubSub, `<code class="env">PUBSUB_EMULATOR_HOST</code>`) {
+		t.Errorf("Pub/Sub row missing <code>PUBSUB_EMULATOR_HOST</code>: %s", pubSub)
+	}
+	level, title := supportPill(t, pubSub)
+	if level != "working" {
+		t.Errorf("Pub/Sub support pill level = %q, want working", level)
+	}
+	wantNote := READMEServiceNote(t, "Pub/Sub")
+	if title != wantNote {
+		t.Errorf("Pub/Sub support pill title = %q, want README note %q", title, wantNote)
+	}
+	if !strings.Contains(pubSub, `href="/console/pubsub"`) {
+		t.Errorf("Pub/Sub row missing link: %s", pubSub)
+	}
+	if c := strings.Count(pubSub, "<td"); c != 5 {
+		t.Errorf("Pub/Sub row cells = %d, want 5: %s", c, pubSub)
+	}
+
+	for _, row := range rows {
+		label := rowLabel(t, row)
+		if strings.Contains(row, `<a class="row-link"`) {
+			if !strings.Contains(row, `href="/console/`) {
+				t.Errorf("enabled row %s missing /console link", label)
+			}
+			continue
+		}
+		if strings.Contains(row, "<a ") {
+			t.Errorf("disabled row %s contains a link", label)
+		}
+		if !strings.Contains(row, ">Disabled<") {
+			t.Errorf("disabled row %s missing Disabled pill", label)
+		}
+		if strings.Contains(row, `<td class="count"`) {
+			t.Errorf("disabled row %s contains a count cell", label)
+		}
+		if c := strings.Count(row, "<td"); c != 4 {
+			t.Errorf("disabled row %s cells = %d, want 4: %s", label, c, row)
+		}
+	}
+}
+
+// TestConsoleOverviewCountsAcceptance creates two topics through the Go
+// Pub/Sub client and verifies the /console overview row shows the count.
+func TestConsoleOverviewCountsAcceptance(t *testing.T) {
+	em := testutil.Start(t)
+	client := newPubSubClient(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := client.CreateTopic(ctx, "console-count-topic-1"); err != nil {
+		t.Fatalf("create topic 1: %v", err)
+	}
+	if _, err := client.CreateTopic(ctx, "console-count-topic-2"); err != nil {
+		t.Fatalf("create topic 2: %v", err)
+	}
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	rows := consoleRows(t, string(body))
+	pubSub := rowForLabel(t, rows, "Pub/Sub")
+	if !strings.Contains(pubSub, "2 topics") {
+		t.Errorf("Pub/Sub row missing \"2 topics\": %s", pubSub)
+	}
+}
+
+// TestConsoleOverviewDisabledRowsAcceptance verifies the default config
+// renders Gemini and Memorystore as disabled rows with no count cell and
+// no links, and that a direct disabled page returns 404.
+func TestConsoleOverviewDisabledRowsAcceptance(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	rows := consoleRows(t, string(body))
+
+	for _, label := range []string{"Gemini", "Memorystore"} {
+		row := rowForLabel(t, rows, label)
+		if !strings.Contains(row, ">Disabled<") {
+			t.Errorf("%s row missing Disabled pill: %s", label, row)
+		}
+		if strings.Contains(row, `<td class="count"`) {
+			t.Errorf("%s row contains a count cell: %s", label, row)
+		}
+		if strings.Contains(row, "<a ") {
+			t.Errorf("%s row contains a link: %s", label, row)
+		}
+	}
+
+	resp2, err := http.Get(em.URL("/console/gemini"))
+	if err != nil {
+		t.Fatalf("get /console/gemini: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
 	}
 }
