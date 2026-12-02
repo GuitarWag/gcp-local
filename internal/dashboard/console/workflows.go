@@ -254,10 +254,14 @@ window.__page = function () {
     }
     return loadList();
   }
+  var frozenDelete = null;
   gcp.confirmStep(deleteBtn, {
-    question: function () { return 'Delete workflow ' + state.id + '?'; },
-    onConfirm: function () { return requestDelete(state.name); },
-    onSuccess: function () { return handleDeleteSuccess(state.name, state.id); },
+    question: function () {
+      frozenDelete = { name: state.name, id: state.id };
+      return 'Delete workflow ' + frozenDelete.id + '?';
+    },
+    onConfirm: function () { return requestDelete(frozenDelete.name); },
+    onSuccess: function () { return handleDeleteSuccess(frozenDelete.name, frozenDelete.id); },
     onError: function (e) { showError(e.message); },
   });
   gcp.poll(function () {

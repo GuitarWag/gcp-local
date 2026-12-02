@@ -75,23 +75,29 @@ window.__page = function () {
     }).catch(function (e) { docFields.textContent = 'error: ' + e.message; });
   }
 
+  var frozenDelete = null;
   gcp.confirmStep(deleteBtn, {
-    question: function () { return 'Delete document ' + state.docId + '?'; },
+    question: function () {
+      frozenDelete = { doc: state.doc, docId: state.docId };
+      return 'Delete document ' + frozenDelete.docId + '?';
+    },
     onConfirm: function () {
-      return fetch('/console/api/firestore/document?name=' + encodeURIComponent(state.doc), { method: 'DELETE' }).then(function (r) {
+      return fetch('/console/api/firestore/document?name=' + encodeURIComponent(frozenDelete.doc), { method: 'DELETE' }).then(function (r) {
         if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
       });
     },
     onSuccess: function () {
-      showOutcome('deleted ' + state.docId, 'ok');
-      state.doc = '';
-      state.docId = '';
+      showOutcome('deleted ' + frozenDelete.docId, 'ok');
+      if (state.doc === frozenDelete.doc) {
+        state.doc = '';
+        state.docId = '';
+        docTitle.textContent = 'Document';
+        docMeta.innerHTML = '';
+        docFields.textContent = 'Select a document.';
+        setActive(docsEl, '');
+        deleteBtn.disabled = true;
+      }
       loadDocs();
-      docTitle.textContent = 'Document';
-      docMeta.innerHTML = '';
-      docFields.textContent = 'Select a document.';
-      setActive(docsEl, '');
-      deleteBtn.disabled = true;
     },
     onError: function (e) { showOutcome(e.message, 'error'); },
   });
