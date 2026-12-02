@@ -26,25 +26,14 @@ describe("pubsub schemas (high-level)", () => {
   });
 
   it("get / list / validateMessage / delete via high-level API", async () => {
-    const client = await ps.getSchemaClient();
-    // The high-level `schema.create()` passes the full name as schemaId,
-    // which the emulator does not tolerate, so create via the low-level client.
-    const [created] = await client.createSchema({
-      parent: PROJECT_PATH,
-      schemaId: "ts-lifecycle",
-      schema: { type: SchemaTypes.Avro, definition: AVRO_DEFINITION },
-    });
-    expect(created.name).toBe(`${PROJECT_PATH}/schemas/ts-lifecycle`);
-    expect(created.definition).toBe(AVRO_DEFINITION);
-    const originalRevision = created.revisionId!;
-    expect(originalRevision).toBeTruthy();
+    await ps.schema("ts-lifecycle").create(SchemaTypes.Avro, AVRO_DEFINITION);
 
     const schema = ps.schema("ts-lifecycle");
     const full = await schema.get();
     expect(full.name).toBe(`${PROJECT_PATH}/schemas/ts-lifecycle`);
     expect(String(full.type)).toMatch(/AVRO/i);
     expect(full.definition).toBe(AVRO_DEFINITION);
-    expect(full.revisionId).toBe(originalRevision);
+    expect(full.revisionId).toBeTruthy();
 
     const basic = await schema.get(SchemaViews.Basic);
     expect(basic.name).toBe(`${PROJECT_PATH}/schemas/ts-lifecycle`);

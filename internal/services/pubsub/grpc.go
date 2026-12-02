@@ -296,18 +296,6 @@ func schemaViewFromPB(v pb.SchemaView) SchemaView {
 	return ""
 }
 
-func schemaError(err error) error {
-	switch {
-	case errors.Is(err, ErrSchemaNotFound):
-		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, ErrAlreadyExists):
-		return status.Error(codes.AlreadyExists, err.Error())
-	case errors.Is(err, ErrSchemaInvalidArgument):
-		return status.Error(codes.InvalidArgument, err.Error())
-	}
-	return status.Error(codes.Internal, err.Error())
-}
-
 func resourceToPB(r *schemaResource) (*pb.Schema, error) {
 	if r == nil {
 		return nil, nil
@@ -366,34 +354,27 @@ func paginateSchemas(rs []*schemaResource, pageSize int32, pageToken string) ([]
 	return items[offset:end], next, nil
 }
 
-func revNameWithID(name, revID string) (string, error) {
-	if strings.Contains(name, "@") {
-		return name, nil
-	}
-	if revID == "" {
-		return "", status.Error(codes.InvalidArgument, "revision_id required")
-	}
-	return name + "@" + revID, nil
-}
-
 func (s *schemaServer) CreateSchema(_ context.Context, req *pb.CreateSchemaRequest) (*pb.Schema, error) {
-	parent := req.GetParent()
-	if parent == "" {
-		parent = "projects/" + s.svc.project
-	}
 	sch := req.GetSchema()
 	if sch == nil {
 		return nil, status.Error(codes.InvalidArgument, "schema required")
-	}
-	schemaID := req.GetSchemaId()
-	if schemaID == "" {
-		return nil, status.Error(codes.InvalidArgument, "schema_id required")
 	}
 	schemaType, err := schemaTypeFromPB(sch.GetType())
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.svc.createSchema(parent+"/schemas/"+schemaID, schemaType, sch.GetDefinition())
+	schemaID := req.GetSchemaId()
+	if schemaID == "" {
+		schemaID, err = newSchemaID()
+		if err != nil {
+			return nil, err
+		}
+	}
+	name, err := fullSchemaName(req.GetParent(), schemaID)
+	if err != nil {
+		return nil, schemaError(err)
+	}
+	res, err := s.svc.createSchema(name, schemaType, sch.GetDefinition())
 	return schemaResp(res, err)
 }
 
@@ -403,7 +384,10 @@ func (s *schemaServer) GetSchema(_ context.Context, req *pb.GetSchemaRequest) (*
 }
 
 func (s *schemaServer) ListSchemas(_ context.Context, req *pb.ListSchemasRequest) (*pb.ListSchemasResponse, error) {
-	res, err := s.svc.listSchemas(schemaViewFromPB(req.GetView()))
+	if req.GetParent() == "" {
+		return nil, status.Error(codes.InvalidArgument, "parent required")
+	}
+	res, err := s.svc.listSchemas(strings.TrimPrefix(req.GetParent(), "projects/"), schemaViewFromPB(req.GetView()))
 	if err != nil {
 		return nil, schemaError(err)
 	}

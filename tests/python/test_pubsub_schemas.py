@@ -70,6 +70,12 @@ def test_pubsub_schemas_sdk(schema_client):
             assert s.definition in ("", None)
             assert s.revision_id == original_revision
 
+    # Cross-project list must not leak local-project schemas
+    cross = schema_client.list_schemas(
+        request=st.ListSchemasRequest(parent="projects/other-project")
+    )
+    assert not any(s.name.startswith("projects/local-project/") for s in cross.schemas)
+
     # Commit a new revision; it becomes the head
     committed = schema_client.commit_schema(
         name=f"{PROJECT_PATH}/schemas/py-lifecycle",
@@ -348,3 +354,14 @@ def test_pubsub_schemas_rest(emulator_url):
     assert r.status_code == 204, r.text
     r = requests.get(f"{base}/py-rest")
     assert r.status_code == 404, r.text
+
+    # Create without schemaId assigns a generated id; GET returns it
+    r = requests.post(
+        base,
+        json={"type": "AVRO", "definition": AVRO_DEFINITION},
+    )
+    assert r.status_code == 200, r.text
+    generated = r.json()
+    assert generated["name"].startswith(f"{PROJECT_PATH}/schemas/schema-")
+    r = requests.get(f"{emulator_url}/v1/{generated['name']}")
+    assert r.status_code == 200, r.text

@@ -75,7 +75,7 @@ func (s *Service) handleSchemaCollection(w http.ResponseWriter, r *http.Request,
 	case http.MethodPost:
 		s.handleSchemaCreate(w, r, project)
 	case http.MethodGet:
-		s.handleSchemaList(w, r)
+		s.handleSchemaList(w, r, project)
 	default:
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -88,8 +88,12 @@ func (s *Service) handleSchemaCreate(w http.ResponseWriter, r *http.Request, pro
 	}
 	schemaID := strings.TrimSpace(r.URL.Query().Get("schemaId"))
 	if schemaID == "" {
-		s.writeErr(w, http.StatusBadRequest, "missing schemaId query parameter")
-		return
+		var err error
+		schemaID, err = newSchemaID()
+		if err != nil {
+			s.handleSchemaError(w, err)
+			return
+		}
 	}
 	var body struct {
 		Name                string `json:"name"` // ignored
@@ -101,7 +105,11 @@ func (s *Service) handleSchemaCreate(w http.ResponseWriter, r *http.Request, pro
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	resourceName := fmt.Sprintf("projects/%s/schemas/%s", project, schemaID)
+	resourceName, err := fullSchemaName("projects/"+project, schemaID)
+	if err != nil {
+		s.handleSchemaError(w, err)
+		return
+	}
 	res, err := s.createSchema(resourceName, body.Type, body.Definition)
 	if err != nil {
 		s.handleSchemaError(w, err)
@@ -110,7 +118,7 @@ func (s *Service) handleSchemaCreate(w http.ResponseWriter, r *http.Request, pro
 	s.writeSchemaResource(w, http.StatusOK, res, body.CompiledProtoSchema)
 }
 
-func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request) {
+func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request, project string) {
 	view, err := schemaViewFromQuery(r)
 	if err != nil {
 		s.writeErr(w, http.StatusBadRequest, err.Error())
@@ -121,7 +129,7 @@ func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	schemas, err := s.listSchemas(view)
+	schemas, err := s.listSchemas(project, view)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return

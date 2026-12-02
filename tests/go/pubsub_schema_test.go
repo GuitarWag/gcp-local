@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/pubsub"
+	pb "cloud.google.com/go/pubsub/apiv1/pubsubpb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -370,10 +372,10 @@ func TestSchemaREST(t *testing.T) {
 		t.Fatalf("get: %d %s", resp.StatusCode, body)
 	}
 	var full struct {
-		Name        string `json:"name"`
-		Definition  string `json:"definition"`
-		RevisionID  string `json:"revisionId"`
-		Type        string `json:"type"`
+		Name       string `json:"name"`
+		Definition string `json:"definition"`
+		RevisionID string `json:"revisionId"`
+		Type       string `json:"type"`
 	}
 	if err := json.Unmarshal(body, &full); err != nil {
 		t.Fatalf("decode get response: %v %s", err, body)
@@ -534,5 +536,114 @@ func TestSchemaREST(t *testing.T) {
 	resp, _ = doJSON(t, http.MethodGet, base+"/go-rest", nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("get after delete status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestSchemaCreateEdgeCases covers the create/list edge cases: required parent,
+// full-name schemaId in the request, and project-scoped listing.
+func TestSchemaCreateEdgeCases(t *testing.T) {
+	em := testutil.Start(t)
+	t.Setenv("PUBSUB_EMULATOR_HOST", em.Host)
+	t.Setenv("PUBSUB_PROJECT_ID", project)
+	ctx := context.Background()
+
+	conn, err := grpc.NewClient(em.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	raw := pb.NewSchemaServiceClient(conn)
+	client, err := pubsub.NewSchemaClient(ctx, project,
+		option.WithGRPCConn(conn),
+		option.WithoutAuthentication(),
+	)
+	if err != nil {
+		t.Fatalf("schema client: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	// empty parent -> InvalidArgument
+	_, err = raw.CreateSchema(ctx, &pb.CreateSchemaRequest{
+		SchemaId: "go-no-parent",
+		Schema:   &pb.Schema{Type: pb.Schema_AVRO, Definition: testAvroDefinition},
+	})
+	expectCode(t, err, codes.InvalidArgument, "empty parent")
+
+	// schemaId given as the full resource name
+	fullName := "projects/" + project + "/schemas/go-fullname"
+	created, err := raw.CreateSchema(ctx, &pb.CreateSchemaRequest{
+		Parent:   "projects/" + project,
+		SchemaId: fullName,
+		Schema:   &pb.Schema{Type: pb.Schema_AVRO, Definition: testAvroDefinition},
+	})
+	if err != nil {
+		t.Fatalf("create with full-name schemaId: %v", err)
+	}
+	if created.Name != fullName {
+		t.Errorf("created.Name = %q, want %q", created.Name, fullName)
+	}
+	if _, err := client.Schema(ctx, "go-fullname", pubsub.SchemaViewUnspecified); err != nil {
+		t.Errorf("get go-fullname via high-level client: %v", err)
+	}
+
+	// cross-project list isolation
+	_, err = raw.CreateSchema(ctx, &pb.CreateSchemaRequest{
+		Parent:   "projects/other-project",
+		SchemaId: "go-cross",
+		Schema:   &pb.Schema{Type: pb.Schema_AVRO, Definition: testAvroDefinition},
+	})
+	if err != nil {
+		t.Fatalf("create cross-project schema: %v", err)
+	}
+	namesIn := func(parent string) []string {
+		t.Helper()
+		resp, err := raw.ListSchemas(ctx, &pb.ListSchemasRequest{Parent: parent})
+		if err != nil {
+			t.Fatalf("list %s: %v", parent, err)
+		}
+		out := make([]string, 0)
+		for _, s := range resp.GetSchemas() {
+			out = append(out, s.GetName())
+		}
+		return out
+	}
+	for _, n := range namesIn("projects/" + project) {
+		if strings.Contains(n, "go-cross") {
+			t.Errorf("local list contains cross-project schema %q", n)
+		}
+	}
+	otherNames := namesIn("projects/other-project")
+	found := false
+	for _, n := range otherNames {
+		if n == "projects/other-project/schemas/go-cross" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("other-project list missing go-cross: %v", otherNames)
+	}
+
+	// REST create without schemaId assigns a generated id; GET returns it
+	base := "http://" + em.Host + "/v1/projects/test-project/schemas"
+	resp, body := doJSON(t, http.MethodPost, base, map[string]any{
+		"type":       "AVRO",
+		"definition": testAvroDefinition,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("REST create without schemaId: %d %s", resp.StatusCode, body)
+	}
+	var createdRest struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &createdRest); err != nil {
+		t.Fatalf("decode REST create response: %v %s", err, body)
+	}
+	if !strings.HasPrefix(createdRest.Name, "projects/test-project/schemas/schema-") {
+		t.Errorf("REST created name = %q, want prefix projects/test-project/schemas/schema-", createdRest.Name)
+	}
+	resp, body = doJSON(t, http.MethodGet, "http://"+em.Host+"/v1/"+createdRest.Name, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("REST get generated schema: %d %s", resp.StatusCode, body)
 	}
 }

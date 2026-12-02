@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Schema revisions are 8 random characters drawn from abcdef1234567890.
@@ -49,6 +51,19 @@ func schemaInvalidArgument(reason string) error {
 	return fmt.Errorf("%w: %s", ErrSchemaInvalidArgument, reason)
 }
 
+// schemaError maps core schema errors onto gRPC status codes.
+func schemaError(err error) error {
+	switch {
+	case errors.Is(err, ErrSchemaNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, ErrAlreadyExists):
+		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, ErrSchemaInvalidArgument):
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	return status.Error(codes.Internal, err.Error())
+}
+
 // schemaResource is the plain-struct result of the core schema methods.
 type schemaResource struct {
 	Name               string `json:"name"`
@@ -69,6 +84,18 @@ func splitSchemaName(name string) (schemaName string, revisionID string) {
 		return name[:idx], name[idx+1:]
 	}
 	return name, ""
+}
+
+// revNameWithID joins a schema name and a separate revision_id field into
+// the "name@revisionId" form the core methods take.
+func revNameWithID(name, revID string) (string, error) {
+	if strings.Contains(name, "@") {
+		return name, nil
+	}
+	if revID == "" {
+		return "", status.Error(codes.InvalidArgument, "revision_id required")
+	}
+	return name + "@" + revID, nil
 }
 
 func validateSchemaType(schemaType string) error {
@@ -94,6 +121,33 @@ func newRevisionID() (string, error) {
 		buf[i] = revisionIDAlphabet[buf[i]%byte(len(revisionIDAlphabet))]
 	}
 	return string(buf), nil
+}
+
+// fullSchemaName resolves the schema resource name from the request parent
+// and schema id. A schema id that already carries the full
+// "projects/{p}/schemas/{id}" form is used verbatim: the @google-cloud
+// TypeScript SDK sends that form from its high-level schema.create.
+func fullSchemaName(parent, schemaID string) (string, error) {
+	schemaID = strings.TrimSpace(schemaID)
+	if strings.HasPrefix(schemaID, "projects/") && strings.Contains(schemaID, "/schemas/") {
+		return schemaID, nil
+	}
+	if strings.Contains(schemaID, "/") {
+		return "", schemaInvalidArgument("invalid schema id: " + schemaID)
+	}
+	if strings.TrimSpace(parent) == "" {
+		return "", schemaInvalidArgument("parent is required")
+	}
+	return parent + "/schemas/" + schemaID, nil
+}
+
+// newSchemaID generates an id for a create request that omits schemaId.
+func newSchemaID() (string, error) {
+	id, err := newRevisionID()
+	if err != nil {
+		return "", err
+	}
+	return "schema-" + id, nil
 }
 
 func newRevision(schemaType, definition string) (schemaRevision, error) {
@@ -229,9 +283,9 @@ func (s *Service) getSchema(name string, view SchemaView) (*schemaResource, erro
 	return resourceFromRevision(blob, rev, normalizeView(view, SchemaViewFull)), nil
 }
 
-// listSchemas returns one entry per schema, sorted by name.
-func (s *Service) listSchemas(view SchemaView) ([]*schemaResource, error) {
-	all, err := s.store.List(nsSchemas, "")
+// listSchemas returns one entry per schema in the named project, sorted by name.
+func (s *Service) listSchemas(project string, view SchemaView) ([]*schemaResource, error) {
+	all, err := s.store.List(nsSchemas, "projects/"+project+"/schemas/")
 	if err != nil {
 		return nil, err
 	}
