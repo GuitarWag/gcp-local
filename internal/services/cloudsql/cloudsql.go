@@ -140,12 +140,34 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request) {
 				s.handleDatabases(w, r, parts[0], parts[2], tailSegment(parts, 4))
 			case "backupRuns":
 				s.handleBackupRuns(w, r, parts[0], parts[2], tailSegment(parts, 4))
+			case "users":
+				s.handleUsers(w, r, parts[0], parts[2], tailSegment(parts, 4))
+			case "sslCerts":
+				s.handleSSLCerts(w, r, parts[0], parts[2], tailSegment(parts, 4))
+			case "createEphemeral":
+				if tailSegment(parts, 4) != "" {
+					http.NotFound(w, r)
+					return
+				}
+				s.handleCreateEphemeral(w, r, parts[0], parts[2])
+			case "restart", "failover", "promoteReplica", "startReplica", "stopReplica", "clone", "resetSslConfig":
+				if tailSegment(parts, 4) != "" {
+					http.NotFound(w, r)
+					return
+				}
+				s.handleInstanceLifecycle(w, r, parts[0], parts[2], parts[3])
 			default:
 				http.NotFound(w, r)
 			}
 		default:
 			http.NotFound(w, r)
 		}
+	case "tiers":
+		if len(parts) != 2 {
+			http.NotFound(w, r)
+			return
+		}
+		s.handleTiers(w, r, parts[0])
 	case "operations":
 		s.handleOperations(w, r, parts[0])
 	default:
@@ -329,7 +351,7 @@ func (s *Service) stopInstance(key string) {
 // instance owns, so recreating the same instance name cannot resurrect them.
 func (s *Service) cascadeInstanceDelete(project, instance string) {
 	prefix := fmt.Sprintf("projects/%s/instances/%s/", project, instance)
-	for _, ns := range []string{nsDatabases, nsBackupRuns} {
+	for _, ns := range []string{nsDatabases, nsBackupRuns, nsUsers, nsSSLCerts} {
 		all, _ := s.store.List(ns, prefix)
 		for key := range all {
 			_ = s.store.Delete(ns, key)
