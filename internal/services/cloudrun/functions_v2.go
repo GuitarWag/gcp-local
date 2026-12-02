@@ -18,6 +18,7 @@ const (
 	nsFunctionsUploads    = "functions/uploads"
 	nsFunctionsArchives   = "functions/archives"
 
+	segLocations           = "locations"
 	segFunctions           = "functions"
 	segFunctionsOps        = "operations"
 	segFunctionsRuntimes   = "runtimes"
@@ -74,43 +75,19 @@ func functionViewMap(res resource) map[string]any {
 }
 
 func (s *Service) functionsHandleV2(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) == 3 && parts[2] == "locations" {
+	if len(parts) == 3 && parts[2] == segLocations {
 		s.listFunctionsLocations(w, r, parts[1])
 		return true
 	}
-	if len(parts) < 5 || parts[2] != "locations" {
+	if len(parts) < 5 || parts[2] != segLocations {
 		return false
 	}
 	project, loc := parts[1], parts[3]
 	switch parts[4] {
 	case segFunctionsOps:
-		if len(parts) == 5 {
-			if r.Method != http.MethodGet {
-				writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-				return true
-			}
-			s.listFunctionsOperations(w, project, loc)
-			return true
-		}
-		if len(parts) == 6 {
-			if r.Method != http.MethodGet {
-				writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-				return true
-			}
-			s.getFunctionOperation(w, project, loc, parts[5])
-			return true
-		}
-		return false
+		return s.functionsOperations(w, r, project, loc, parts)
 	case segFunctionsRuntimes:
-		if len(parts) != 5 {
-			return false
-		}
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-			return true
-		}
-		s.listFunctionsRuntimes(w)
-		return true
+		return s.functionsRuntimes(w, r, parts)
 	case segFunctionsUploadURL:
 		if len(parts) != 5 {
 			return false
@@ -135,6 +112,40 @@ func (s *Service) functionsHandleV2(w http.ResponseWriter, r *http.Request, part
 		return s.functionsItems(w, r, parts)
 	}
 	return false
+}
+
+// functionsOperations dispatches the operations collection and item paths.
+func (s *Service) functionsOperations(w http.ResponseWriter, r *http.Request, project, loc string, parts []string) bool {
+	if len(parts) == 5 {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return true
+		}
+		s.listFunctionsOperations(w, project, loc)
+		return true
+	}
+	if len(parts) == 6 {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return true
+		}
+		s.getFunctionOperation(w, project, loc, parts[5])
+		return true
+	}
+	return false
+}
+
+// functionsRuntimes dispatches the runtimes collection path.
+func (s *Service) functionsRuntimes(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) != 5 {
+		return false
+	}
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return true
+	}
+	s.listFunctionsRuntimes(w)
+	return true
 }
 
 // functionsItems routes the /functions collection and item paths. It
@@ -184,12 +195,12 @@ func (s *Service) listFunctionsLocations(w http.ResponseWriter, r *http.Request,
 	}
 	locations := []map[string]any{
 		{
-			"locationId":  defaultLocation,
-			"displayName": "Iowa",
-			"name":        fmt.Sprintf("projects/%s/locations/%s", project, defaultLocation),
+			"locationId":   defaultLocation,
+			keyDisplayName: "Iowa",
+			keyName:        fmt.Sprintf("projects/%s/locations/%s", project, defaultLocation),
 		},
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"locations": locations})
+	writeJSON(w, http.StatusOK, map[string]any{segLocations: locations})
 }
 
 // listFunctionsRuntimes never fails. Dates and warnings are left empty on
@@ -197,10 +208,10 @@ func (s *Service) listFunctionsLocations(w http.ResponseWriter, r *http.Request,
 // deprecated.
 func (s *Service) listFunctionsRuntimes(w http.ResponseWriter) {
 	runtimes := []map[string]any{
-		{"name": "nodejs20", "displayName": "Node.js 20"},
-		{"name": "python312", "displayName": "Python 3.12"},
-		{"name": "go1.22", "displayName": "Go 1.22"},
-		{"name": "java21", "displayName": "Java 21"},
+		{keyName: "nodejs20", keyDisplayName: "Node.js 20"},
+		{keyName: "python312", keyDisplayName: "Python 3.12"},
+		{keyName: "go1.22", keyDisplayName: "Go 1.22"},
+		{keyName: "java21", keyDisplayName: "Java 21"},
 	}
 	out := make([]map[string]any, 0, len(runtimes))
 	for _, rt := range runtimes {

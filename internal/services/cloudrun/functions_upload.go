@@ -68,9 +68,9 @@ func (s *Service) generateUploadURL(w http.ResponseWriter, r *http.Request, proj
 	writeJSON(w, http.StatusOK, map[string]any{
 		"uploadUrl": uploadURL,
 		"storageSource": map[string]any{
-			"bucket":     bucket,
-			"object":     object,
-			"generation": generation,
+			"bucket":      bucket,
+			"object":      object,
+			keyGeneration: generation,
 		},
 	})
 }
@@ -108,9 +108,9 @@ func (s *Service) uploadArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bucket":     rec.Bucket,
-		"object":     rec.Object,
-		"generation": rec.Generation,
-		"bytes":      len(archive),
+		"bucket":      rec.Bucket,
+		"object":      rec.Object,
+		keyGeneration: rec.Generation,
+		"bytes":       len(archive),
 	})
 }
