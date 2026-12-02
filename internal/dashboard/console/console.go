@@ -116,6 +116,7 @@ type ConsoleScheduler interface {
 type ConsoleKMS interface {
 	ConsoleKeyRings() ([]map[string]any, error)
 	ConsoleCryptoKeys(keyring string) ([]map[string]any, error)
+	ConsoleCryptoKeyVersions(key string) ([]map[string]any, error)
 	ConsoleEncrypt(key, plaintext string) (string, error)
 	ConsoleDecrypt(key, ciphertext string) (string, error)
 }

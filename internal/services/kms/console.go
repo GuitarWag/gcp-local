@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ConsoleKeyRings lists every key ring.
@@ -64,6 +66,53 @@ func (s *Service) ConsoleCryptoKeys(keyring string) ([]map[string]any, error) {
 		b, _ := out[j]["name"].(string)
 		return a < b
 	})
+	return out, nil
+}
+
+// ConsoleCryptoKeyVersions lists the versions of a crypto key, ascending by
+// version number. A key with no versions yields an empty slice.
+func (s *Service) ConsoleCryptoKeyVersions(key string) ([]map[string]any, error) {
+	prefix := key + "/cryptoKeyVersions/"
+	all, err := s.store.List(nsCryptoKeyVersions, prefix)
+	if err != nil {
+		return nil, err
+	}
+	type storedVersion struct {
+		st cryptoKeyVersionStored
+		n  int
+		ok bool
+	}
+	rows := make([]storedVersion, 0, len(all))
+	for _, v := range all {
+		var st cryptoKeyVersionStored
+		if json.Unmarshal(v, &st) != nil {
+			continue
+		}
+		n, nerr := strconv.Atoi(strings.TrimPrefix(st.Name, prefix))
+		rows = append(rows, storedVersion{st: st, n: n, ok: nerr == nil})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].ok && rows[j].ok {
+			return rows[i].n < rows[j].n
+		}
+		return rows[i].st.Name < rows[j].st.Name
+	})
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		st := r.st
+		row := map[string]any{
+			"number":          r.n,
+			"state":           st.State,
+			"algorithm":       st.Algorithm,
+			"protectionLevel": st.ProtectionLevel,
+			"createTime":      st.CreateTime.Format(time.RFC3339Nano),
+			"generateTime":    st.GenerateTime.Format(time.RFC3339Nano),
+		}
+		if !st.DestroyTime.IsZero() {
+			row["destroyTime"] = st.DestroyTime.Format(time.RFC3339Nano)
+		}
+		out = append(out, row)
+	}
 	return out, nil
 }
 

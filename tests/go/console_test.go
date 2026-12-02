@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -383,6 +384,164 @@ func TestConsoleKMSEncryptDecrypt(t *testing.T) {
 	_ = json.Unmarshal(body, &decOut)
 	if decOut.Plaintext != "very secret" {
 		t.Errorf("round-trip plaintext = %q want %q", decOut.Plaintext, "very secret")
+	}
+}
+
+// TestConsoleKMSVersions seeds two versions via REST, then verifies the
+// console KMS page references the versions endpoint, the versions API
+// returns the seeded versions (sorted ascending by number), and the
+// destroy verb reflects through the endpoint.
+func TestConsoleKMSVersions(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v1/projects/local-project/locations/global"
+
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings?keyRingId=ring-v", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("keyring: %d %s", r.StatusCode, b)
+	}
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys?cryptoKeyId=key-v", map[string]any{
+		"purpose": "ASYMMETRIC_SIGN",
+	}); r.StatusCode != http.StatusOK {
+		t.Fatalf("cryptokey: %d %s", r.StatusCode, b)
+	}
+
+	keyName := "projects/local-project/locations/global/keyRings/ring-v/cryptoKeys/key-v"
+	versionNumbers := make([]int, 0, 2)
+	for i := 0; i < 2; i++ {
+		r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys/key-v/cryptoKeyVersions", map[string]any{
+			"algorithm": "EC_SIGN_P256_SHA256",
+		})
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("cryptokeyversion: %d %s", r.StatusCode, b)
+		}
+		var v struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(b, &v); err != nil {
+			t.Fatalf("decode version: %v", err)
+		}
+		seg := v.Name
+		if idx := strings.LastIndexByte(v.Name, '/'); idx >= 0 {
+			seg = v.Name[idx+1:]
+		}
+		n, err := strconv.Atoi(seg)
+		if err != nil {
+			t.Fatalf("version number in %q: %v", v.Name, err)
+		}
+		versionNumbers = append(versionNumbers, n)
+	}
+
+	// Console page references the versions endpoint.
+	page, err := http.Get(em.URL("/console/kms"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	if !strings.Contains(string(pageBody), "/console/api/kms/versions") {
+		t.Errorf("page body does not contain /console/api/kms/versions")
+	}
+
+	type versionRow struct {
+		Number          int    `json:"number"`
+		State           string `json:"state"`
+		Algorithm       string `json:"algorithm"`
+		ProtectionLevel string `json:"protectionLevel"`
+		CreateTime      string `json:"createTime"`
+		GenerateTime    string `json:"generateTime"`
+		DestroyTime     string `json:"destroyTime"`
+	}
+	fetchVersions := func() ([]versionRow, bool) {
+		r, body := doJSON(t, http.MethodGet, em.URL("/console/api/kms/versions?key="+url.QueryEscape(keyName)), nil)
+		if r.StatusCode != http.StatusOK {
+			t.Errorf("versions endpoint status = %d: %s", r.StatusCode, body)
+			return nil, false
+		}
+		var res struct {
+			Versions []versionRow `json:"versions"`
+		}
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Fatalf("decode versions: %v", err)
+		}
+		return res.Versions, true
+	}
+
+	rows, ok := fetchVersions()
+	if ok {
+		if len(rows) != 2 {
+			t.Errorf("versions rows = %d, want 2", len(rows))
+		}
+		for i, row := range rows {
+			if row.Number == 0 {
+				t.Errorf("row %d has no number", i)
+			}
+			if row.State == "" {
+				t.Errorf("row %d has no state", i)
+			}
+			if row.Algorithm != "EC_SIGN_P256_SHA256" {
+				t.Errorf("row %d algorithm = %q, want EC_SIGN_P256_SHA256", i, row.Algorithm)
+			}
+			if row.CreateTime == "" {
+				t.Errorf("row %d has no createTime", i)
+			}
+			if row.DestroyTime != "" {
+				t.Errorf("row %d has destroyTime before destroy: %q", i, row.DestroyTime)
+			}
+		}
+		for i := 1; i < len(rows); i++ {
+			if rows[i].Number < rows[i-1].Number {
+				t.Errorf("rows not ascending by number: %d after %d", rows[i].Number, rows[i-1].Number)
+			}
+		}
+		for i, want := range versionNumbers {
+			if i < len(rows) && rows[i].Number != want {
+				t.Errorf("row %d number = %d, want %d", i, rows[i].Number, want)
+			}
+		}
+	}
+
+	// Destroy the first version and re-fetch.
+	if r, b := doJSON(t, http.MethodPost, base+"/keyRings/ring-v/cryptoKeys/key-v/cryptoKeyVersions/"+strconv.Itoa(versionNumbers[0])+":destroy", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("destroy: %d %s", r.StatusCode, b)
+	}
+	rows2, ok2 := fetchVersions()
+	if ok2 {
+		for _, row := range rows2 {
+			if row.Number == versionNumbers[0] {
+				if row.State != "DESTROY_SCHEDULED" {
+					t.Errorf("row %d state = %q, want DESTROY_SCHEDULED", row.Number, row.State)
+				}
+				if row.DestroyTime == "" {
+					t.Errorf("row %d missing destroyTime after destroy", row.Number)
+				}
+			}
+			if row.Number == versionNumbers[1] && row.DestroyTime != "" {
+				t.Errorf("row %d has unexpected destroyTime after destroying version %d: %q", row.Number, versionNumbers[0], row.DestroyTime)
+			}
+		}
+	}
+
+	// Missing key param is a 400 with an error code.
+	r, body := doJSON(t, http.MethodGet, em.URL("/console/api/kms/versions"), nil)
+	if r.StatusCode != http.StatusBadRequest {
+		t.Errorf("no-key status = %d, want 400", r.StatusCode)
+	} else {
+		var errBody struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &errBody); err != nil {
+			t.Errorf("decode error body: %v", err)
+		} else if errBody.Error.Code != 400 {
+			t.Errorf("error.code = %d, want 400", errBody.Error.Code)
+		}
 	}
 }
 
