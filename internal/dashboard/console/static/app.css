@@ -435,6 +435,65 @@ ul.kv li small { color: var(--text-tertiary); margin-left: auto; font-size: 12px
   border-radius: var(--radius);
 }
 
+/* list-state shell — shared empty/loading/error block for list containers */
+.list-state {
+  background: var(--surface);
+  border: 1px dashed var(--border-soft);
+  border-radius: var(--radius);
+  color: var(--text-tertiary);
+  font-size: 13px;
+  padding: 14px 16px;
+}
+.list-state p { margin: 0; line-height: 1.5; }
+.list-state .list-state-sentence { color: inherit; }
+.list-state .list-state-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.list-state .list-state-hint:empty { display: none; }
+.list-state code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--surface-tinted);
+  border: 1px solid var(--border-soft);
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: var(--text-primary);
+}
+/* variants — minor, neutral grey only (blue is reserved for information) */
+.list-state.loading { font-style: italic; }
+.list-state.error { border-color: var(--border); }
+
+/* as <li> inside ul.kv */
+ul.kv li.list-state {
+  list-style: none;
+  cursor: default;
+  display: block;
+  gap: 0;
+  border: 1px dashed var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-tertiary);
+  font-size: 13px;
+  padding: 14px 16px;
+}
+ul.kv li.list-state:hover { background: var(--surface); }
+
+/* as <tr><td> inside table.compact tbody */
+table.compact tbody tr.list-state td {
+  background: var(--surface);
+  border-left: 1px dashed var(--border-soft);
+  border-right: 1px dashed var(--border-soft);
+  border-top: 1px dashed var(--border-soft);
+  border-bottom: 1px dashed var(--border-soft);
+  padding: 14px 16px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+table.compact tbody tr.list-state:hover td { background: var(--surface); }
+table.compact tbody tr.list-state:last-child td { border-bottom: none; }
+
 /* payload / preview boxes */
 pre.payload {
   background: var(--surface);
