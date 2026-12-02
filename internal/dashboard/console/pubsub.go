@@ -111,7 +111,7 @@ window.__page = function () {
       var msgs = data.messages || [];
       peekEl.innerHTML = '';
       if (msgs.length === 0) {
-        gcp.listEmpty(peekEl, 'No messages in this subscription yet.', '<code>gcloud pubsub subscriptions pull &lt;subscription&gt;</code>');
+        gcp.listEmpty(peekEl, 'No messages in this subscription yet.', 'Pull some with <code>gcloud pubsub subscriptions pull &lt;subscription&gt;</code>');
         return;
       }
       msgs.forEach(function (m) {
