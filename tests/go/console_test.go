@@ -347,6 +347,155 @@ func TestConsolePubSubAPI(t *testing.T) {
 	}
 }
 
+// TestConsolePubSubAttributesAckDeadline seeds a topic + subscription with
+// an ack deadline, publishes a message with attributes, and verifies the
+// console peek and subscriptions endpoints carry those attributes and the
+// ack deadline through the wire.
+func TestConsolePubSubAttributesAckDeadline(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/v1/projects/local-project"
+	topicName := "projects/local-project/topics/console-attr-t"
+	subName := "projects/local-project/subscriptions/console-attr-s"
+
+	if r, b := doJSON(t, http.MethodPut, base+"/topics/console-attr-t", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("topic: %d %s", r.StatusCode, b)
+	}
+	if r, b := doJSON(t, http.MethodPut, base+"/subscriptions/console-attr-s", map[string]any{
+		"topic":              topicName,
+		"ackDeadlineSeconds": 10,
+	}); r.StatusCode != http.StatusOK {
+		t.Fatalf("sub: %d %s", r.StatusCode, b)
+	}
+
+	msgData := base64.StdEncoding.EncodeToString([]byte("console-attr-seed"))
+	if r, b := doJSON(t, http.MethodPost, base+"/topics/console-attr-t:publish", map[string]any{
+		"messages": []map[string]any{{
+			"data":       msgData,
+			"attributes": map[string]string{"source": "console-seed", "attempt": "1"},
+		}},
+	}); r.StatusCode != http.StatusOK {
+		t.Fatalf("publish: %d %s", r.StatusCode, b)
+	}
+
+	type peekRow struct {
+		MessageID  string            `json:"messageId"`
+		Attributes map[string]string `json:"attributes"`
+	}
+	peekRows := func() []peekRow {
+		t.Helper()
+		resp, err := http.Get(em.URL("/console/api/pubsub/peek?subscription=" + url.QueryEscape(subName) + "&limit=5"))
+		if err != nil {
+			t.Fatalf("peek: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("peek status = %d body=%s", resp.StatusCode, body)
+		}
+		var out struct {
+			Messages []peekRow `json:"messages"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatalf("decode peek: %v body=%s", err, body)
+		}
+		return out.Messages
+	}
+
+	rows := peekRows()
+	if len(rows) != 1 {
+		t.Fatalf("peek rows = %d, want 1", len(rows))
+	}
+	if rows[0].Attributes["source"] != "console-seed" || rows[0].Attributes["attempt"] != "1" {
+		t.Errorf("peek attributes = %v, want source=console-seed attempt=1", rows[0].Attributes)
+	}
+
+	resp, err := http.Get(em.URL("/console/api/pubsub/subscriptions?topic=" + url.QueryEscape(topicName)))
+	if err != nil {
+		t.Fatalf("subscriptions: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("subscriptions status = %d body=%s", resp.StatusCode, body)
+	}
+	var subs struct {
+		Subscriptions []struct {
+			Name               string `json:"name"`
+			AckDeadlineSeconds int    `json:"ackDeadlineSeconds"`
+		} `json:"subscriptions"`
+	}
+	if err := json.Unmarshal(body, &subs); err != nil {
+		t.Fatalf("decode subscriptions: %v body=%s", err, body)
+	}
+	var found bool
+	for _, s := range subs.Subscriptions {
+		if s.Name == subName {
+			found = true
+			if s.AckDeadlineSeconds != 10 {
+				t.Errorf("ackDeadlineSeconds = %d, want 10", s.AckDeadlineSeconds)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("subscription %s not in list: %+v", subName, subs.Subscriptions)
+	}
+
+	pageResp, err := http.Get(em.URL("/console/pubsub"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer pageResp.Body.Close()
+	html, _ := io.ReadAll(pageResp.Body)
+	if pageResp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", pageResp.StatusCode)
+	}
+	if ct := pageResp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type = %q", ct)
+	}
+	if !strings.Contains(string(html), `id="peek"`) {
+		t.Errorf("page missing id=\"peek\"")
+	}
+	if !strings.Contains(string(html), `id="subs"`) {
+		t.Errorf("page missing id=\"subs\"")
+	}
+
+	r2, publishBody := doJSON(t, http.MethodPost, base+"/topics/console-attr-t:publish", map[string]any{
+		"messages": []map[string]any{{
+			"data": base64.StdEncoding.EncodeToString([]byte("console-attr-noattrs")),
+		}},
+	})
+	if r2.StatusCode != http.StatusOK {
+		t.Fatalf("second publish: %d %s", r2.StatusCode, publishBody)
+	}
+	var pubResp struct {
+		MessageIDs []string `json:"messageIds"`
+	}
+	if err := json.Unmarshal(publishBody, &pubResp); err != nil {
+		t.Fatalf("decode second publish: %v body=%s", err, publishBody)
+	}
+	if len(pubResp.MessageIDs) != 1 {
+		t.Fatalf("second publish returned %d message IDs, want 1", len(pubResp.MessageIDs))
+	}
+
+	rows = peekRows()
+	if len(rows) != 2 {
+		t.Fatalf("peek rows after second publish = %d, want 2", len(rows))
+	}
+	var second *peekRow
+	for i := range rows {
+		if rows[i].MessageID == pubResp.MessageIDs[0] {
+			second = &rows[i]
+			break
+		}
+	}
+	if second == nil {
+		t.Fatalf("second message %s not in peek rows: %+v", pubResp.MessageIDs[0], rows)
+	}
+	if second.Attributes != nil && len(second.Attributes) != 0 {
+		t.Errorf("second message attributes = %v, want empty", second.Attributes)
+	}
+}
+
 // TestConsoleKMSEncryptDecrypt creates a keyring/key via REST, then
 // round-trips a plaintext through the console encrypt/decrypt API.
 func TestConsoleKMSEncryptDecrypt(t *testing.T) {
