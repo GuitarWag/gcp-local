@@ -458,6 +458,12 @@ func TestConsolePubSubAttributesAckDeadline(t *testing.T) {
 	if !strings.Contains(string(html), `id="subs"`) {
 		t.Errorf("page missing id=\"subs\"")
 	}
+	if !strings.Contains(string(html), `class: 'attrs'`) {
+		t.Errorf("page missing attrs span rendering")
+	}
+	if !strings.Contains(string(html), `'s ack'`) {
+		t.Errorf("page missing ack marker rendering")
+	}
 
 	r2, publishBody := doJSON(t, http.MethodPost, base+"/topics/console-attr-t:publish", map[string]any{
 		"messages": []map[string]any{{
