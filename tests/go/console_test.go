@@ -3439,3 +3439,113 @@ func TestConsoleCloudSQLDatabasesBackupRuns(t *testing.T) {
 		}
 	}
 }
+
+// TestConsoleBigQueryRowCounts seeds a dataset through the real BigQuery
+// REST surface and verifies the console page and the tables endpoint
+// carry the per-table row counts.
+func TestConsoleBigQueryRowCounts(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host + "/bigquery/v2/projects/local-project"
+
+	// Seed a dataset, two tables, and the rows.
+	resp, body := doJSON(t, http.MethodPost, base+"/datasets", map[string]any{
+		"datasetReference": map[string]any{"datasetId": "console-rows-ds"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create dataset: %d %s", resp.StatusCode, body)
+	}
+
+	schema := map[string]any{
+		"fields": []map[string]any{
+			{"name": "id", "type": "INTEGER"},
+			{"name": "label", "type": "STRING"},
+		},
+	}
+	for _, tableID := range []string{"t_a", "t_b"} {
+		resp, body = doJSON(t, http.MethodPost, base+"/datasets/console-rows-ds/tables", map[string]any{
+			"tableReference": map[string]any{"tableId": tableID},
+			"schema":         schema,
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("create table %s: %d %s", tableID, resp.StatusCode, body)
+		}
+	}
+
+	seedRows := func(tableID string, n int) {
+		t.Helper()
+		rows := []map[string]any{}
+		for i := 0; i < n; i++ {
+			rows = append(rows, map[string]any{
+				"json": map[string]any{"id": i + 1, "label": "label"},
+			})
+		}
+		resp, body := doJSON(t, http.MethodPost, base+"/datasets/console-rows-ds/tables/"+tableID+"/insertAll", map[string]any{
+			"rows": rows,
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("insertAll %s: %d %s", tableID, resp.StatusCode, body)
+		}
+	}
+	seedRows("t_a", 3)
+	seedRows("t_b", 1)
+
+	// The console page renders and carries the Rows column header.
+	page, err := http.Get(em.URL("/console/bigquery"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	if !strings.Contains(string(pageBody), "<th>Rows</th>") {
+		t.Errorf("page body missing the Rows column header")
+	}
+
+	// The tables endpoint carries per-table integer row counts.
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/bigquery/tables?dataset=console-rows-ds"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("tables: %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Tables []map[string]any `json:"tables"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode tables: %v body=%s", err, body)
+	}
+	if len(out.Tables) != 2 {
+		t.Fatalf("tables = %+v, want 2 entries", out.Tables)
+	}
+
+	wantRows := map[string]float64{"t_a": 3, "t_b": 1}
+	for i, tbl := range out.Tables {
+		id, _ := tbl["id"].(string)
+		if id == "" {
+			t.Errorf("table %d missing id: %+v", i, tbl)
+		}
+		if _, ok := tbl["datasetId"]; !ok {
+			t.Errorf("%s missing datasetId: %+v", id, tbl)
+		}
+		if s, _ := tbl["creationTime"].(string); s == "" {
+			t.Errorf("%s creationTime missing or empty: %+v", id, tbl)
+		}
+		if _, ok := tbl["fields"]; !ok {
+			t.Errorf("%s missing fields: %+v", id, tbl)
+		}
+		want, ok := wantRows[id]
+		if !ok {
+			t.Errorf("unexpected table %q: %+v", id, tbl)
+			continue
+		}
+		if rows, _ := tbl["rows"].(float64); rows != want {
+			t.Errorf("%s rows = %v, want %v", id, tbl["rows"], want)
+		}
+	}
+	if out.Tables[0]["id"] != "t_a" || out.Tables[1]["id"] != "t_b" {
+		t.Errorf("table order = %v, %v; want t_a, t_b (sorted by id)", out.Tables[0]["id"], out.Tables[1]["id"])
+	}
+}
