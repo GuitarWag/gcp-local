@@ -8,6 +8,20 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-02
+
+### Added
+
+- **Firestore aggregation, collection-id and partition queries.** gRPC Firestore now serves RunAggregationQuery (count, sum and avg), ListCollectionIds and PartitionQuery, and RunQuery supports collection-group (all_descendants) reads plus startAt/endAt cursor filters. The real Go, Python and TypeScript SDKs' aggregation, collections-listing and partitioned-query reads now work against the emulator. Closes #301.
+
+- **Spanner backup schedules and database IAM.** `DatabaseAdmin` now serves
+  backup schedule CRUD (CreateBackupSchedule, GetBackupSchedule,
+  ListBackupSchedules, UpdateBackupSchedule, DeleteBackupSchedule — full
+  backup spec only, retention duration 6h..366d) and the database IAM RPCs
+  (GetIamPolicy, SetIamPolicy, TestIamPermissions). Policies are stored in
+  the shared `iam/policies` namespace and are deleted when the database is
+  dropped. Closes #583. Closes #540.
+
 ## [0.44.0] - 2026-12-02
 
 ### Added
@@ -1391,7 +1405,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.45.0
 [0.44.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.44.0
 [0.43.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.43.0
 [0.42.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.42.0
