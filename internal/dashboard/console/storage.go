@@ -17,6 +17,9 @@ window.__page = function () {
   var bucketsEl = document.getElementById('buckets');
   var objectsEl = document.getElementById('objects');
   var previewTitle = document.getElementById('preview-title');
+  var previewFull = document.getElementById('preview-full');
+  var previewFullName = document.getElementById('preview-full-name');
+  var previewFullCopy = document.getElementById('preview-full-copy');
   var previewMeta = document.getElementById('preview-meta');
   var previewBody = document.getElementById('preview-body');
   var uploadForm = document.getElementById('upload');
@@ -24,6 +27,8 @@ window.__page = function () {
   var deleteStatus = document.getElementById('delete-status');
   var deleteBtn = document.getElementById('delete');
   var downloadBtn = document.getElementById('download');
+  var bucketsCount = document.getElementById('buckets-count');
+  var objectsCount = document.getElementById('objects-count');
   var state = { bucket: '', object: '' };
 
   function setActive(ul, name) {
@@ -32,48 +37,102 @@ window.__page = function () {
     });
   }
 
+  function relTime(value) {
+    return gcp.time(value, { relative: true }).textContent;
+  }
+
+  function fullResourceName() {
+    if (!state.bucket) return '';
+    if (state.object) return 'gs://' + state.bucket + '/' + state.object;
+    return 'gs://' + state.bucket;
+  }
+
+  function setFullName(text) {
+    previewFull.style.display = text ? '' : 'none';
+    previewFullName.textContent = text;
+    previewFullCopy.innerHTML = '';
+    if (text) previewFullCopy.appendChild(gcp.copyButton(text));
+  }
+
+  function metaSpan(label, value) {
+    var span = gcp.el('span', null, [gcp.el('b', { text: label })]);
+    if (value === '' || value === null || value === undefined) return span;
+    span.appendChild(gcp.el('code', { class: 'code', html: gcp.code(String(value)) }));
+    return span;
+  }
+
+  function countText(n, singular, plural) {
+    return n === 1 ? '1 ' + singular : n + ' ' + plural;
+  }
+
   function loadBuckets() {
     return gcp.getJSON('/console/api/storage/buckets').then(function (data) {
       bucketsEl.innerHTML = '';
-      (data.buckets || []).forEach(function (b) {
-        var meta = [b.class, b.location, b.created].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.el('li', { 'data-name': b.name }, [
-          gcp.el('span', { text: b.name }),
-          meta ? gcp.el('small', { text: meta }) : null,
-        ]);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; setActive(bucketsEl, b.name); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
+      var buckets = data.buckets || [];
+      bucketsCount.textContent = countText(buckets.length, 'bucket', 'buckets');
+      buckets.forEach(function (b) {
+        var meta = [b.class, b.location, relTime(b.updated)].filter(function (v) { return v; }).join(' · ');
+        var li = gcp.listRow(b.name, meta, {
+          full: 'gs://' + b.name,
+          chevron: true,
+          active: state.bucket === b.name,
+        });
+        li.dataset.name = b.name;
+        li.addEventListener('click', function () {
+          state.bucket = b.name;
+          state.object = '';
+          setActive(bucketsEl, b.name);
+          setFullName(fullResourceName());
+          loadObjects();
+          previewBody.textContent = 'Select an object to preview.';
+          previewMeta.innerHTML = '';
+          previewTitle.textContent = 'Preview';
+        });
         bucketsEl.appendChild(li);
       });
     });
   }
+
   function loadObjects() {
-    if (!state.bucket) { objectsEl.innerHTML = ''; return; }
+    if (!state.bucket) {
+      objectsEl.innerHTML = '';
+      objectsCount.textContent = '0 objects';
+      return;
+    }
     return gcp.getJSON('/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket)).then(function (data) {
       objectsEl.innerHTML = '';
-      (data.objects || []).forEach(function (o) {
-        var meta = [o.size, o.contentType, o.updated, o.md5].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.el('li', { 'data-name': o.name }, [
-          gcp.el('span', { text: o.name }),
-          meta ? gcp.el('small', { text: meta }) : null,
-        ]);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.object = o.name; setActive(objectsEl, o.name); loadPreview(); });
+      var objs = data.objects || [];
+      objectsCount.textContent = countText(objs.length, 'object', 'objects');
+      objs.forEach(function (o) {
+        var meta = [o.size, o.contentType, relTime(o.updated)].filter(function (v) { return v; }).join(' · ');
+        var li = gcp.listRow(o.name, meta, {
+          full: 'gs://' + state.bucket + '/' + o.name,
+          chevron: true,
+          active: state.object === o.name,
+        });
+        li.dataset.name = o.name;
+        li.addEventListener('click', function () {
+          state.object = o.name;
+          setActive(objectsEl, o.name);
+          setFullName(fullResourceName());
+          loadPreview();
+        });
         objectsEl.appendChild(li);
       });
     });
   }
+
   function loadPreview() {
     if (!state.bucket || !state.object) return;
     previewTitle.textContent = 'Preview · ' + state.object;
     return gcp.getJSON('/console/api/storage/preview?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object) + '&maxBytes=8192').then(function (data) {
       previewMeta.innerHTML = '';
-      previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: 'mode' }), data.isText ? 'text' : 'hex']));
+      previewMeta.appendChild(metaSpan('mode', data.isText ? 'text' : 'hex'));
       [['type', data.contentType], ['size', data.size], ['updated', data.updated], ['md5', data.md5]].forEach(function (kv) {
         if (!kv[1]) return;
-        previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: kv[0] }), kv[1]]));
+        previewMeta.appendChild(metaSpan(kv[0], kv[1]));
       });
-      previewBody.textContent = data.body || '';
+      previewBody.innerHTML = gcp.code(data.body || '');
     }).catch(function (e) { previewBody.textContent = 'error: ' + e.message; });
   }
 
@@ -94,10 +153,14 @@ window.__page = function () {
   });
 
   deleteBtn.addEventListener('click', function () {
+    var obj = state.object;
     if (!state.bucket) { deleteStatus.textContent = 'select a bucket first'; return; }
-    fetch('/console/api/storage/object?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object), { method: 'DELETE' }).then(function (res) {
+    if (!obj) { deleteStatus.textContent = 'select an object first'; return; }
+    fetch('/console/api/storage/object?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(obj), { method: 'DELETE' }).then(function (res) {
       if (res.status === 204) {
-        deleteStatus.textContent = 'deleted ' + state.object;
+        deleteStatus.textContent = 'deleted ' + obj;
+        state.object = '';
+        setFullName(fullResourceName());
         loadObjects();
         previewTitle.textContent = 'Preview';
         previewMeta.innerHTML = '';

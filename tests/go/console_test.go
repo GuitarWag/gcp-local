@@ -3974,3 +3974,27 @@ func TestConsoleTasksCreateTimeAndDelete(t *testing.T) {
 		t.Errorf("400 message = %q, want %q", missing.Error.Message, "name required")
 	}
 }
+
+// TestConsoleStorageSharedListRows verifies the storage page wires the
+// shared row component through the inlined page JS: the buckets and
+// objects lists are built with gcp.listRow (short name, grey meta line,
+// full-name tooltip, active row, chevron) and the page carries a
+// result-count line above each list.
+func TestConsoleStorageSharedListRows(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	html := string(body)
+	for _, needle := range []string{"gcp.listRow", "result-count", "buckets-count", "objects-count", "preview-full-name"} {
+		if !strings.Contains(html, needle) {
+			t.Errorf("page body missing %q", needle)
+		}
+	}
+}

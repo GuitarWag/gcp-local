@@ -2,9 +2,11 @@
 <div class="split">
   <div class="col">
     <h3>Buckets</h3>
-    <ul id="buckets" class="kv"></ul>
+    <div class="result-count" id="buckets-count"></div>
+    <ul id="buckets"></ul>
     <h3>Objects</h3>
-    <ul id="objects" class="kv"></ul>
+    <div class="result-count" id="objects-count"></div>
+    <ul id="objects"></ul>
     <h3>Upload</h3>
     <form id="upload">
       <input type="text" name="object" placeholder="object name (e.g. notes/foo.txt)" required>
@@ -18,6 +20,10 @@
       <h3 id="preview-title">Preview</h3>
       <button id="delete" type="button">Delete</button>
       <button id="download" type="button">Download</button>
+    </div>
+    <div class="row" id="preview-full">
+      <code class="code" id="preview-full-name"></code>
+      <span id="preview-full-copy"></span>
     </div>
     <div id="preview-meta" class="kv"></div>
     <div id="delete-status" class="status"></div>
