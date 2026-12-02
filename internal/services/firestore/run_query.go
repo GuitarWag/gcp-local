@@ -255,6 +255,7 @@ func aggregateSum(values []*numericValue) *pb.Value {
 	for _, v := range values {
 		if v.isInt {
 			sum.Add(sum, new(big.Int).SetInt64(v.int))
+			dblSum += float64(v.int)
 		} else {
 			allInt = false
 			dblSum += v.dbl
