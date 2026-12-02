@@ -5,11 +5,30 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"unicode/utf8"
 
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
+
+// consoleError carries the HTTP status the console handler maps into a
+// GCP-style error body via errors.As on interface{ StatusCode() int }.
+type consoleError struct {
+	status int
+	msg    string
+}
+
+func (e *consoleError) Error() string   { return e.msg }
+func (e *consoleError) StatusCode() int { return e.status }
+
+func consoleErr(status int, msg string) error {
+	return &consoleError{status: status, msg: msg}
+}
+
+func storeErr(err error) error {
+	return consoleErr(http.StatusInternalServerError, err.Error())
+}
 
 // ConsoleBuckets returns a flat list of buckets ordered by name. The
 // shape matches what the /console UI renders; full bucket metadata is
@@ -163,4 +182,35 @@ func (s *Service) ConsoleDelete(bucket, object string) error {
 	}
 	_ = s.store.Delete(objectDataNamespace(bucket), object)
 	return nil
+}
+
+// ConsoleDownload returns the full object body and the stored content type,
+// never truncated. A missing bucket, metadata record or body record errors
+// with the status the console handler maps into a GCP-style error body.
+func (s *Service) ConsoleDownload(bucket, object string) ([]byte, string, error) {
+	if _, err := s.store.Get(nsBuckets, bucket); err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, "", consoleErr(http.StatusBadRequest, fmt.Sprintf("bucket not found: %s", bucket))
+		}
+		return nil, "", storeErr(err)
+	}
+	recRaw, err := s.store.Get(objectNamespace(bucket), object)
+	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, "", consoleErr(http.StatusNotFound, fmt.Sprintf("object not found: %s", object))
+		}
+		return nil, "", storeErr(err)
+	}
+	var rec objectResource
+	if err := json.Unmarshal(recRaw, &rec); err != nil {
+		return nil, "", storeErr(err)
+	}
+	body, err := s.store.Get(objectDataNamespace(bucket), object)
+	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			return nil, "", consoleErr(http.StatusNotFound, fmt.Sprintf("object not found: %s", object))
+		}
+		return nil, "", storeErr(err)
+	}
+	return body, rec.ContentType, nil
 }

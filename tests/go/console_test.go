@@ -1,9 +1,11 @@
 package gcplocaltest
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -392,6 +394,144 @@ func TestConsoleStorageDelete(t *testing.T) {
 	}
 }
 
+// TestConsoleStorageDownload seeds a large object through the wire, then
+// verifies the download endpoint returns the full body without truncation
+// and carries the expected headers and errors.
+func TestConsoleStorageDownload(t *testing.T) {
+	em := testutil.Start(t)
+	base := "http://" + em.Host
+
+	resp, body := doJSON(t, http.MethodPost, base+"/storage/v1/b?project=local-project", map[string]any{"name": "ui-dl-bucket"})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create bucket: %d %s", resp.StatusCode, body)
+	}
+
+	// XML PUT — same upload path the SDK uses against the emulator. The body
+	// is larger than the 8 KiB preview cap so the test proves the download
+	// endpoint is not truncated.
+	tailMarker := "dl-tail-marker-unique-END"
+	objectBody := []byte(strings.Repeat("down-load-line; ", 800) + tailMarker)
+	if len(objectBody) <= 8192 {
+		t.Fatalf("test body too small: %d bytes", len(objectBody))
+	}
+	req, _ := http.NewRequest(http.MethodPut, base+"/ui-dl-bucket/dl.txt", bytes.NewReader(objectBody))
+	req.Header.Set("Content-Type", "text/plain")
+	r, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("xml put: %v", err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("xml put status = %d", r.StatusCode)
+	}
+
+	// Page: renders with the download control and endpoint reference.
+	page, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", page.StatusCode)
+	}
+	if ct := page.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("page content-type = %q", ct)
+	}
+	html := string(pageBody)
+	if !strings.Contains(html, `id="download"`) {
+		t.Errorf("page body missing id=\"download\"")
+	}
+	if !strings.Contains(html, "/console/api/storage/download") {
+		t.Errorf("page body missing /console/api/storage/download")
+	}
+
+	// Happy path: full body plus content type, disposition and length.
+	resp, gotBody := doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket&object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download status = %d %s", resp.StatusCode, gotBody)
+	}
+	if !bytes.Equal(gotBody, objectBody) {
+		t.Errorf("download body mismatch: got %d bytes, want %d", len(gotBody), len(objectBody))
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/plain" {
+		t.Errorf("download content-type = %q, want text/plain", ct)
+	}
+	wantDisposition := fmt.Sprintf(`attachment; filename=%q`, "dl.txt")
+	if cd := resp.Header.Get("Content-Disposition"); cd != wantDisposition {
+		t.Errorf("content-disposition = %q, want %q", cd, wantDisposition)
+	}
+	if cl := resp.Header.Get("Content-Length"); cl != strconv.Itoa(len(objectBody)) {
+		t.Errorf("content-length = %q, want %d", cl, len(objectBody))
+	}
+
+	// Error: unknown object — 404 with a GCP-style body.
+	resp, eBody := doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket&object=missing.txt"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing object status = %d", resp.StatusCode)
+	}
+	var eResp struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusNotFound {
+		t.Errorf("error code = %d, want 404", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "object not found: missing.txt" {
+		t.Errorf("error message = %q, want \"object not found: missing.txt\"", eResp.Error.Message)
+	}
+
+	// Error: unknown bucket — 400.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=unknown-bucket&object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown bucket status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "bucket not found: unknown-bucket" {
+		t.Errorf("error message = %q, want \"bucket not found: unknown-bucket\"", eResp.Error.Message)
+	}
+
+	// Error: bucket param only — 400 object required.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?bucket=ui-dl-bucket"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no object status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "object required" {
+		t.Errorf("error message = %q, want \"object required\"", eResp.Error.Message)
+	}
+
+	// Error: object param only — 400 bucket required.
+	resp, eBody = doJSON(t, http.MethodGet, em.URL("/console/api/storage/download?object=dl.txt"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("no bucket status = %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(eBody, &eResp); err != nil {
+		t.Fatalf("error body not JSON: %v", err)
+	}
+	if eResp.Error.Code != http.StatusBadRequest {
+		t.Errorf("error code = %d, want 400", eResp.Error.Code)
+	}
+	if eResp.Error.Message != "bucket required" {
+		t.Errorf("error message = %q, want \"bucket required\"", eResp.Error.Message)
+	}
+}
+
 // TestConsolePubSubAPI seeds a topic + subscription via the gRPC-style
 // REST surface, publishes a message, and verifies the console peek
 // shows it without draining the queue (a second peek returns the same
@@ -593,6 +733,78 @@ func TestConsolePubSubAttributesAckDeadline(t *testing.T) {
 	}
 	if second.Attributes != nil && len(second.Attributes) != 0 {
 		t.Errorf("second message attributes = %v, want empty", second.Attributes)
+	}
+}
+
+// TestConsoleAboutPanel verifies the "About" panel on the /console/pubsub
+// page: the panel markup, the export line carrying the request Host, at least
+// one supported method name, the localStorage persistence logic, the docs
+// link and the defensive caveat/divergences note.
+func TestConsoleAboutPanel(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/pubsub"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	html := string(pageBody)
+
+	// Panel markup: a data-panel section with the title row and the toggle icon.
+	if !strings.Contains(html, "data-panel") {
+		t.Errorf("body missing panel section (data-panel):\n%s", html)
+	}
+	if !strings.Contains(html, "expand_less") && !strings.Contains(html, "expand_more") {
+		t.Errorf("body missing expand_less/expand_more icon")
+	}
+
+	// Export line carries the request Host, never a hardcoded port.
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST=") {
+		t.Errorf("body missing PUBSUB_EMULATOR_HOST= export line")
+	}
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST="+em.Host) {
+		t.Errorf("body missing export line with request Host %q", em.Host)
+	}
+
+	// At least one supported method name from the apicoverage data.
+	if !strings.Contains(html, "CreateTopic") {
+		t.Errorf("body missing supported method name CreateTopic")
+	}
+
+	// localStorage persistence: the storage key in the markup and the toggle
+	// logic in the shared app.js (or inline in the page).
+	if !strings.Contains(html, "gcp-local:panel:pubsub") {
+		t.Errorf("body missing storage key gcp-local:panel:pubsub")
+	}
+	if !strings.Contains(html, "localStorage") {
+		jsResp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("app.js: %v", err)
+		}
+		jsBody, _ := io.ReadAll(jsResp.Body)
+		jsResp.Body.Close()
+		if !strings.Contains(string(jsBody), "localStorage") {
+			t.Errorf("page or app.js missing localStorage toggle logic")
+		}
+	}
+
+	// Docs link with the open_in_new icon.
+	if !strings.Contains(html, "https://cloud.google.com/pubsub/docs/overview") {
+		t.Errorf("body missing Pub/Sub docs link")
+	}
+	if !strings.Contains(html, "open_in_new") {
+		t.Errorf("body missing open_in_new icon")
+	}
+
+	// Defensive path: caveat + divergences note.
+	if !strings.Contains(html, "served does not mean correct") {
+		t.Errorf("body missing apicoverage caveat")
+	}
+	if !strings.Contains(html, "None beyond the unsupported methods listed above") {
+		t.Errorf("body missing divergences note")
 	}
 }
 
@@ -3832,5 +4044,178 @@ func TestConsoleTasksCreateTimeAndDelete(t *testing.T) {
 	}
 	if missing.Error.Message != "name required" {
 		t.Errorf("400 message = %q, want %q", missing.Error.Message, "name required")
+	}
+}
+
+// consoleExecutionsPoll polls the executions endpoint until the created
+// execution reaches a terminal state and returns the matched row.
+func consoleExecutionsPoll(t *testing.T, em *testutil.Emulator, fullName, exeID string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(fullName)+"&limit=100"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("console executions poll: %d %s", resp.StatusCode, body)
+		}
+		for _, row := range decodeList(t, body, "executions") {
+			id, _ := row["id"].(string)
+			if id == exeID {
+				if state, _ := row["state"].(string); state != "ACTIVE" {
+					return row
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution %s not terminal in console body (last body: %s)", exeID, body)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestConsoleWorkflowsExecutionsAPI seeds a succeeding workflow, creates
+// an execution through the REST executions surface, and verifies the
+// console row body carries the terminal projection.
+func TestConsoleWorkflowsExecutionsAPI(t *testing.T) {
+	em := testutil.Start(t)
+	fullName := "projects/local-project/locations/us-central1/workflows/console-exec-wf"
+	source := "main:\n  steps:\n    - init:\n        assign:\n          - x: 1\n    - done:\n        return: \"'ok'\"\n"
+
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/locations/us-central1/workflows?workflowId=console-exec-wf"), map[string]any{
+		"sourceContents": source,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	created := createExecution(t, em, "console-exec-wf", `{}`)
+	exeID := executionIDFromName(created["name"].(string))
+
+	row := consoleExecutionsPoll(t, em, fullName, exeID)
+
+	var matches int
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(fullName)+"&limit=100"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("console fetch: %d %s", resp.StatusCode, body)
+	}
+	for _, r := range decodeList(t, body, "executions") {
+		if id, _ := r["id"].(string); id == exeID {
+			matches++
+		}
+	}
+	if matches != 1 {
+		t.Errorf("rows carrying created execution id = %d, want 1 (%s)", matches, body)
+	}
+
+	state, _ := row["state"].(string)
+	if state != "SUCCEEDED" {
+		t.Errorf("row state = %q, want SUCCEEDED", state)
+	}
+	if start, _ := row["startTime"].(string); start == "" {
+		t.Errorf("row startTime empty: %v", row)
+	}
+	if duration, _ := row["duration"].(string); duration == "" {
+		t.Errorf("row duration empty: %v", row)
+	}
+	result, _ := row["result"].(string)
+	if result == "" {
+		t.Errorf("row result empty for SUCCEEDED execution: %v", row)
+	} else if !json.Valid([]byte(result)) {
+		t.Errorf("row result does not parse as JSON: %s", result)
+	}
+
+	restCode, rest := executionGet(t, em, "console-exec-wf", exeID)
+	if restCode != http.StatusOK {
+		t.Fatalf("REST get: %d", restCode)
+	}
+	if rest["name"] != row["name"] {
+		t.Errorf("row name = %v, REST name = %v", row["name"], rest["name"])
+	}
+	restStart, err := time.Parse(time.RFC3339Nano, rest["startTime"].(string))
+	if err != nil {
+		t.Fatalf("parse REST startTime: %v", err)
+	}
+	consoleStart, err := time.Parse(time.RFC3339Nano, row["startTime"].(string))
+	if err != nil {
+		t.Fatalf("parse console startTime: %v", err)
+	}
+	if !consoleStart.Equal(restStart) {
+		t.Errorf("console startTime = %v, REST startTime = %v", consoleStart, restStart)
+	}
+}
+
+// TestConsoleWorkflowsExecutionsFailure verifies the console row body for
+// a FAILED execution: the error object payload is JSON with the
+// ExecutionError tag and a message naming the construct.
+func TestConsoleWorkflowsExecutionsFailure(t *testing.T) {
+	em := testutil.Start(t)
+	fullName := "projects/local-project/locations/us-central1/workflows/console-exec-fail"
+	source := "main:\n  steps:\n    - step:\n        parallel:\n          steps: []\n"
+
+	resp, body := doJSON(t, http.MethodPost, em.URL("/v1/projects/local-project/locations/us-central1/workflows?workflowId=console-exec-fail"), map[string]any{
+		"sourceContents": source,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("seed create: %d %s", resp.StatusCode, body)
+	}
+
+	created := createExecution(t, em, "console-exec-fail", `{}`)
+	exeID := executionIDFromName(created["name"].(string))
+
+	row := consoleExecutionsPoll(t, em, fullName, exeID)
+
+	if state, _ := row["state"].(string); state != "FAILED" {
+		t.Fatalf("row state = %q, want FAILED (%v)", state, row)
+	}
+	payload := executionPayload(t, row)
+	if !hasTag(payload, "ExecutionError") {
+		t.Errorf("failure payload missing ExecutionError tag: %v", payload)
+	}
+	if msg, _ := payload["message"].(string); !strings.Contains(msg, "parallel") {
+		t.Errorf("failure message = %q, want it to name the construct", msg)
+	}
+}
+
+// TestConsoleWorkflowsExecutionsErrors verifies the error surfaces of the
+// executions endpoint: 400 without a name, 404 for an unknown workflow,
+// 405 for a POST.
+func TestConsoleWorkflowsExecutionsErrors(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, body := doJSON(t, http.MethodGet, em.URL("/console/api/workflows/executions"), nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing name status = %d, want 400 body=%s", resp.StatusCode, body)
+	}
+	var missing struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &missing); err != nil {
+		t.Fatalf("decode 400 body: %v body=%s", err, body)
+	}
+	if missing.Error.Code != http.StatusBadRequest {
+		t.Errorf("400 body code = %d, want 400", missing.Error.Code)
+	}
+
+	unknown := "projects/local-project/locations/us-central1/workflows/nope"
+	resp, body = doJSON(t, http.MethodGet, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(unknown)), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown workflow status = %d, want 404 body=%s", resp.StatusCode, body)
+	}
+	var notFound struct {
+		Error struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &notFound); err != nil {
+		t.Fatalf("decode 404 body: %v body=%s", err, body)
+	}
+	if notFound.Error.Code != http.StatusNotFound {
+		t.Errorf("404 body code = %d, want 404", notFound.Error.Code)
+	}
+
+	resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(unknown)), map[string]any{})
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST status = %d, want 405 body=%s", resp.StatusCode, body)
 	}
 }

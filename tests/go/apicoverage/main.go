@@ -6,7 +6,13 @@
 // plain-text 404 (REST) or codes.Unimplemented (gRPC). The probe only shows
 // that a route exists, not that it behaves correctly.
 //
+// With -service the tool probes only that service and emits panel JSON:
+//
+//	cd tests/go && go run ./apicoverage -service pubsub -out /tmp/pubsub.json
+//
 //	cd tests/go && go run ./apicoverage > coverage.md
+//
+//go:generate go run . -service pubsub -out ../../../internal/dashboard/console/data/pubsub.json
 package main
 
 import (
@@ -59,14 +65,25 @@ var grpcServices = []protoreflect.FullName{
 }
 
 type result struct {
-	api     string
-	total   int
-	missing []string
+	api        string
+	total      int
+	served     []string
+	missingIDs []string
+	missing    []string
 }
 
 func main() {
 	host := flag.String("host", "", "probe a running emulator instead of starting one")
+	service := flag.String("service", "", "probe only this service and emit JSON (e.g. pubsub)")
+	out := flag.String("out", "", "write the JSON report to this file instead of stdout")
 	flag.Parse()
+	if *service != "" {
+		if err := runService(*host, *service, *out); err != nil {
+			fmt.Fprintln(os.Stderr, "apicoverage:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*host); err != nil {
 		fmt.Fprintln(os.Stderr, "apicoverage:", err)
 		os.Exit(1)
@@ -91,7 +108,7 @@ func run(host string) error {
 		}
 		results = append(results, r)
 	}
-	gr, err := probeGRPC(host)
+	gr, err := probeGRPC(host, grpcServices)
 	if err != nil {
 		return err
 	}
@@ -144,7 +161,10 @@ func probeREST(host, name, version string) (result, error) {
 		}
 		p = "/" + strings.TrimPrefix(doc.ServicePath+pathParam.ReplaceAllString(p, "probe"), "/")
 		if !servedREST(client, host, m.HTTPMethod, p) {
+			res.missingIDs = append(res.missingIDs, m.ID)
 			res.missing = append(res.missing, fmt.Sprintf("`%s` %s %s", m.ID, m.HTTPMethod, p))
+		} else {
+			res.served = append(res.served, m.ID)
 		}
 	}
 	return res, nil
@@ -197,14 +217,14 @@ func servedREST(client *http.Client, host, verb, path string) bool {
 	return resp.StatusCode != http.StatusNotFound || !strings.HasPrefix(string(b), "404 page not found")
 }
 
-func probeGRPC(host string) ([]result, error) {
+func probeGRPC(host string, names []protoreflect.FullName) ([]result, error) {
 	conn, err := grpc.NewClient(host, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
 	var out []result
-	for _, name := range grpcServices {
+	for _, name := range names {
 		d, err := protoregistry.GlobalFiles.FindDescriptorByName(name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
@@ -215,7 +235,10 @@ func probeGRPC(host string) ([]result, error) {
 			m := sd.Methods().Get(i)
 			full := "/" + string(name) + "/" + string(m.Name())
 			if status.Code(callGRPC(conn, full)) == codes.Unimplemented {
+				res.missingIDs = append(res.missingIDs, string(m.Name()))
 				res.missing = append(res.missing, "`"+string(m.Name())+"`")
+			} else {
+				res.served = append(res.served, string(m.Name()))
 			}
 		}
 		out = append(out, res)
@@ -236,6 +259,131 @@ func callGRPC(conn *grpc.ClientConn, full string) error {
 	}
 	_ = s.CloseSend()
 	return s.RecvMsg(&emptypb.Empty{})
+}
+
+const panelCaveat = "served does not mean correct; a shared dispatcher can answer an unknown path with a JSON 404, so counts can be too high."
+
+type panel struct {
+	Service string    `json:"service"`
+	Caveat  string    `json:"caveat"`
+	Rest    restPanel `json:"rest"`
+	Grpc    grpcPanel `json:"grpc"`
+}
+
+type restPanel struct {
+	API         string   `json:"api"`
+	Total       int      `json:"total"`
+	Served      []string `json:"served"`
+	Unsupported []string `json:"unsupported"`
+}
+
+type grpcPanel struct {
+	Publisher  grpcServicePanel `json:"publisher"`
+	Subscriber grpcServicePanel `json:"subscriber"`
+}
+
+type grpcServicePanel struct {
+	Service     string   `json:"service"`
+	Total       int      `json:"total"`
+	Served      []string `json:"served"`
+	Unsupported []string `json:"unsupported"`
+}
+
+const (
+	publisherName  = "google.pubsub.v1.Publisher"
+	subscriberName = "google.pubsub.v1.Subscriber"
+)
+
+func runService(host, service, out string) error {
+	if host == "" {
+		h, stop, err := startEmulator()
+		if err != nil {
+			return err
+		}
+		defer stop()
+		host = h
+	}
+	if service != "pubsub" {
+		return fmt.Errorf("unknown service %q (supported: pubsub)", service)
+	}
+	p, err := probePubSub(host)
+	if err != nil {
+		return err
+	}
+	return emitPanel(out, p)
+}
+
+func probePubSub(host string) (panel, error) {
+	rest, err := probeREST(host, "pubsub", "v1")
+	if err != nil {
+		return panel{}, err
+	}
+	grpcRes, err := probeGRPC(host, []protoreflect.FullName{
+		protoreflect.FullName(publisherName),
+		protoreflect.FullName(subscriberName),
+	})
+	if err != nil {
+		return panel{}, err
+	}
+	var publisher, subscriber result
+	for _, r := range grpcRes {
+		switch strings.TrimSuffix(r.api, " (gRPC)") {
+		case publisherName:
+			publisher = r
+		case subscriberName:
+			subscriber = r
+		}
+	}
+	p := panel{
+		Service: "pubsub",
+		Caveat:  panelCaveat,
+		Rest: restPanel{
+			API:         rest.api,
+			Total:       rest.total,
+			Served:      sorted(rest.served),
+			Unsupported: sorted(rest.missingIDs),
+		},
+		Grpc: grpcPanel{
+			Publisher:  grpcServiceFromResult(publisherName, publisher),
+			Subscriber: grpcServiceFromResult(subscriberName, subscriber),
+		},
+	}
+	if len(p.Rest.Served)+len(p.Rest.Unsupported) != p.Rest.Total {
+		return panel{}, fmt.Errorf("pubsub REST: served + unsupported (%d) != total (%d)", len(p.Rest.Served)+len(p.Rest.Unsupported), p.Rest.Total)
+	}
+	return p, nil
+}
+
+func grpcServiceFromResult(service string, r result) grpcServicePanel {
+	return grpcServicePanel{
+		Service:     service,
+		Total:       r.total,
+		Served:      sorted(r.served),
+		Unsupported: sorted(r.missingIDs),
+	}
+}
+
+func sorted(ids []string) []string {
+	out := make([]string, len(ids))
+	copy(out, ids)
+	sort.Strings(out)
+	return out
+}
+
+func emitPanel(out string, p panel) error {
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if out == "" {
+		_, err := os.Stdout.Write(b)
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(out, b, 0o644)
 }
 
 func report(rs []result) {

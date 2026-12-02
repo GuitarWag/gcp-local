@@ -23,6 +23,18 @@ var tmplFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
+//go:embed data/pubsub.json
+var pubsubPanelJSON []byte
+
+// pubSubPanelData returns the generated Pub/Sub panel data. The embed file
+// is committed, so an empty slice means the build was produced without it.
+func pubSubPanelData() ([]byte, error) {
+	if len(pubsubPanelJSON) == 0 {
+		return nil, fmt.Errorf("embed data/pubsub.json is empty")
+	}
+	return pubsubPanelJSON, nil
+}
+
 const iamcredentialsPageID = "iamcredentials"
 
 // iconToken is the material-symbols ligature for the IAM Credentials
@@ -83,6 +95,8 @@ type ConsoleStorage interface {
 	ConsoleUpload(bucket, object, contentType string, data []byte) error
 	// ConsoleDelete deletes the metadata record and the body record; error if the bucket or the object metadata is missing.
 	ConsoleDelete(bucket, object string) error
+	// ConsoleDownload returns the full object body and the stored content type; error if the bucket, the metadata record or the body record is missing.
+	ConsoleDownload(bucket, object string) ([]byte, string, error)
 }
 
 type ConsolePubSub interface {
@@ -175,6 +189,10 @@ type ConsoleWorkflows interface {
 	// ConsoleDeleteWorkflow deletes the workflow. name is the full
 	// resource name; a missing name errors with status 404.
 	ConsoleDeleteWorkflow(name string) error
+	// ConsoleExecutions returns the executions of one workflow — newest
+	// first — as projected rows. name is the full workflow resource name;
+	// a missing workflow errors with status 404.
+	ConsoleExecutions(name string, limit int) ([]map[string]any, error)
 }
 
 // ConsoleCloudBuild is the contract for the Cloud Build page. Adapter
