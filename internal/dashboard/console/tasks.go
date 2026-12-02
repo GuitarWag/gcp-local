@@ -1,6 +1,7 @@
 package console
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ window.__page = function () {
   var qEl = document.getElementById('queues');
   var tEl = document.getElementById('tasks');
   var tTitle = document.getElementById('tasks-title');
+  var tableEl = document.querySelector('table.compact');
   var state = { queue: '' };
 
   function setActive(ul, key) {
@@ -18,13 +20,33 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
+  function errorMessage(text) {
+    try {
+      var body = JSON.parse(text);
+      if (body && body.error && body.error.message) return body.error.message;
+    } catch (e) { /* not JSON */ }
+    return text || 'request failed';
+  }
+  var outcomeEl = gcp.el('div', { style: 'font-size:12.5px; padding:6px 8px; border-radius:6px; margin:8px 0;' });
+  outcomeEl.hidden = true;
+  tableEl.parentNode.insertBefore(outcomeEl, tableEl.nextSibling);
+  function showOutcome(msg, kind) {
+    outcomeEl.style.color = kind === 'error' ? '#d93025' : '#1e8e3e';
+    outcomeEl.style.background = kind === 'error' ? '#fce8e6' : '#e6f4ea';
+    outcomeEl.textContent = msg;
+    outcomeEl.hidden = false;
+  }
+  function clearOutcome() {
+    outcomeEl.hidden = true;
+    outcomeEl.textContent = '';
+  }
   function loadQueues() {
     return gcp.getJSON('/console/api/tasks/queues').then(function (data) {
       qEl.innerHTML = '';
       (data.queues || []).forEach(function (q) {
         var li = gcp.el('li', { 'data-key': q.name, text: q.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.queue = q.name; setActive(qEl, q.name); tTitle.textContent = 'Tasks · ' + q.id; loadTasks(); });
+        li.addEventListener('click', function () { state.queue = q.name; setActive(qEl, q.name); tTitle.textContent = 'Tasks · ' + q.id; clearOutcome(); loadTasks(); });
         qEl.appendChild(li);
       });
     });
@@ -34,15 +56,26 @@ window.__page = function () {
     return gcp.getJSON('/console/api/tasks/tasks?queue=' + encodeURIComponent(state.queue)).then(function (data) {
       tEl.innerHTML = '';
       (data.tasks || []).forEach(function (t) {
+        var deleteButton = gcp.el('button', { class: 'secondary', text: 'delete' });
+        deleteButton.addEventListener('click', function () { deleteTask(t.name); });
         var tr = gcp.el('tr', null, [
           gcp.el('td', { text: t.id || '' }),
           gcp.el('td', { text: t.method || '' }),
           gcp.el('td', { text: t.url || '' }),
           gcp.el('td', { text: t.scheduleTime || '' }),
+          gcp.el('td', { text: t.createTime || '' }),
+          gcp.el('td', null, [deleteButton]),
         ]);
         tEl.appendChild(tr);
       });
     });
+  }
+  function deleteTask(name) {
+    return fetch('/console/api/tasks/task?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
+      showOutcome('deleted ' + name, 'ok');
+      return loadTasks();
+    }).catch(function (e) { showOutcome(e.message, 'error'); });
   }
   loadQueues();
   gcp.poll(function () { if (state.queue) return loadTasks(); }, 2000);
@@ -77,6 +110,26 @@ func (s *Service) apiTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tasks": ts})
+	case "task":
+		if r.Method != http.MethodDelete {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		name := r.URL.Query().Get("name")
+		if name == "" {
+			writeErr(w, http.StatusBadRequest, "name required")
+			return
+		}
+		if err := s.opts.Tasks.ConsoleDeleteTask(name); err != nil {
+			var coder interface{ StatusCode() int }
+			if errors.As(err, &coder) && coder.StatusCode() == http.StatusNotFound {
+				writeErr(w, http.StatusNotFound, "task not found")
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)
 	}

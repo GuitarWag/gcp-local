@@ -1,1 +1,1 @@
-golangci-lint exclusion rules | PR #373 review round 2
+golangci-lint exclusion rules | issue #649 (part of #623)

@@ -40,6 +40,7 @@ window.__page = function () {
         var tr = gcp.el('tr', null, [
           gcp.el('td', { text: t.id || '' }),
           gcp.el('td', { text: String(t.fields || 0), class: 'num' }),
+          gcp.el('td', { text: String(t.rows || 0), class: 'num' }),
           gcp.el('td', { text: t.creationTime || '' }),
         ]);
         tblEl.appendChild(tr);
