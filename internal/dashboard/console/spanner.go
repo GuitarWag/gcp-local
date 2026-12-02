@@ -14,20 +14,41 @@ const (
 
 const spannerPageJS = `
 window.__page = function () {
-  var dbEl = document.getElementById('databases');
+  var dbsEl = document.getElementById('databases');
   var emptyEl = document.getElementById('empty-note');
+  var dbsCountEl = document.getElementById('dbs-count');
+  var detailHead = document.getElementById('detail-head');
   var tablesEl = document.getElementById('tables');
+  var tablesCountEl = document.getElementById('tables-count');
   var ddlEl = document.getElementById('ddl');
+  var ddlCountEl = document.getElementById('ddl-count');
   var sessEl = document.getElementById('sessions');
-  var detailTitle = document.getElementById('detail-title');
+  var sessCountEl = document.getElementById('sessions-count');
   var projectEl = document.getElementById('project');
   var surfaceEl = document.getElementById('surface');
   var state = { database: '' };
+  var dbsByName = {};
 
-  function setActive(ul, key) {
+  function leaf(name) {
+    var i = name.lastIndexOf('/');
+    return i >= 0 ? name.slice(i + 1) : name;
+  }
+  function countLabel(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function setCount(el, n, one, many) { el.textContent = countLabel(n, one, many); }
+  function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
-      li.classList.toggle('active', li.dataset.key === key);
+      li.classList.toggle('active', li.dataset.name === name);
     });
+  }
+  function renderDetailHead() {
+    detailHead.innerHTML = '';
+    if (!state.database) return;
+    var db = dbsByName[state.database];
+    if (!db) return;
+    var nav = gcp.breadcrumb('Databases', db.id);
+    nav.style.margin = '0';
+    detailHead.appendChild(nav);
+    detailHead.appendChild(gcp.copyButton(db.name));
   }
   function loadStatus() {
     return gcp.getJSON('/console/api/spanner/status').then(function (data) {
@@ -39,25 +60,35 @@ window.__page = function () {
     return gcp.getJSON('/console/api/spanner/databases').then(function (data) {
       var dbs = data.databases || [];
       emptyEl.hidden = dbs.length > 0;
-      dbEl.innerHTML = '';
+      setCount(dbsCountEl, dbs.length, 'database', 'databases');
+      dbsEl.innerHTML = '';
+      dbsByName = {};
       dbs.forEach(function (db) {
-        var li = gcp.el('li', { 'data-key': db.name, text: db.id });
-        li.appendChild(gcp.el('small', { text: (db.tables || 0) + ' tables · ' + (db.ddlStatements || 0) + ' ddl' }));
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () {
+        dbsByName[db.name] = db;
+        var row = gcp.listRow(db.id,
+          countLabel(db.tables || 0, 'table', 'tables') + ' · ' + countLabel(db.ddlStatements || 0, 'ddl statement', 'ddl statements'), {
+          full: db.name,
+          active: state.database === db.name,
+          chevron: true,
+        });
+        row.dataset.name = db.name;
+        row.addEventListener('click', function () {
           state.database = db.name;
-          setActive(dbEl, db.name);
-          detailTitle.textContent = 'Database · ' + db.id;
+          setActive(dbsEl, db.name);
+          renderDetailHead();
           loadDetail();
         });
-        dbEl.appendChild(li);
+        dbsEl.appendChild(row);
       });
-      if (state.database && !dbs.some(function (d) { return d.name === state.database; })) {
+      if (state.database && !dbsByName[state.database]) {
         state.database = '';
-        detailTitle.textContent = 'Database';
+        detailHead.innerHTML = '';
         tablesEl.innerHTML = '';
         ddlEl.innerHTML = '';
+        setCount(tablesCountEl, 0, 'table', 'tables');
+        setCount(ddlCountEl, 0, 'statement', 'statements');
       }
+      renderDetailHead();
     });
   }
   function loadDetail() {
@@ -66,36 +97,39 @@ window.__page = function () {
       gcp.getJSON('/console/api/spanner/tables?database=' + encodeURIComponent(state.database)),
       gcp.getJSON('/console/api/spanner/ddl?database=' + encodeURIComponent(state.database)),
     ]).then(function (results) {
+      var tables = results[0].tables || [];
+      var stmts = results[1].statements || [];
+      setCount(tablesCountEl, tables.length, 'table', 'tables');
       tablesEl.innerHTML = '';
-      (results[0].tables || []).forEach(function (t) {
-        tablesEl.appendChild(gcp.el('tr', null, [
-          gcp.el('td', { text: t.name }),
-          gcp.el('td', { text: String(t.rows) }),
-        ]));
+      tables.forEach(function (t) {
+        tablesEl.appendChild(gcp.listRow(t.name, countLabel(t.rows, 'row', 'rows'), { full: t.name }));
       });
+      setCount(ddlCountEl, stmts.length, 'statement', 'statements');
       ddlEl.innerHTML = '';
-      (results[1].statements || []).forEach(function (stmt) {
-        ddlEl.appendChild(gcp.el('li', { text: stmt }));
+      stmts.forEach(function (stmt) {
+        ddlEl.appendChild(gcp.listRow(stmt, '', { full: stmt }));
       });
     });
   }
   function loadSessions() {
     return gcp.getJSON('/console/api/spanner/sessions').then(function (data) {
+      var sessions = data.sessions || [];
+      setCount(sessCountEl, sessions.length, 'session', 'sessions');
       sessEl.innerHTML = '';
-      (data.sessions || []).forEach(function (s) {
-        sessEl.appendChild(gcp.el('tr', null, [
-          gcp.el('td', { text: s.name }),
-          gcp.el('td', { text: s.database || '' }),
-          gcp.el('td', { text: s.multiplexed ? 'yes' : 'no' }),
-          gcp.el('td', { text: s.created || '' }),
-          gcp.el('td', { text: s.lastUsed || '' }),
-        ]));
+      sessions.forEach(function (s) {
+        var meta = [];
+        if (s.database) meta.push(leaf(s.database));
+        if (s.multiplexed) meta.push('multiplexed');
+        var row = gcp.listRow(leaf(s.name), meta.join(' · '), { full: s.name });
+        var timeSpan = gcp.time(s.lastUsed, { relative: true });
+        timeSpan.className = 'list-row-meta';
+        row.querySelector('.list-row-body').appendChild(timeSpan);
+        sessEl.appendChild(row);
       });
     });
   }
   gcp.poll(function () {
     return Promise.all([loadStatus(), loadDatabases()]).then(function () {
-      setActive(dbEl, state.database);
       return Promise.all([loadDetail(), loadSessions()]);
     });
   }, 2000);

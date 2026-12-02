@@ -11,27 +11,79 @@ import (
 const pubsubPageJS = `
 window.__page = function () {
   var topicsEl = document.getElementById('topics');
+  var topicsCountEl = document.getElementById('topics-count');
   var subsEl = document.getElementById('subs');
+  var subsCountEl = document.getElementById('subs-count');
+  var detailHead = document.getElementById('detail-head');
   var peekEl = document.getElementById('peek');
   var peekTitle = document.getElementById('peek-title');
+  var peekCountEl = document.getElementById('peek-count');
   var pubForm = document.getElementById('publish');
   var pubStatus = document.getElementById('publish-status');
   var state = { topic: '', sub: '' };
+  var shownSubs = {};
 
+  function leaf(name) {
+    var i = name.lastIndexOf('/');
+    return i >= 0 ? name.slice(i + 1) : name;
+  }
+  function countLabel(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function setCount(el, n, one, many) { el.textContent = countLabel(n, one, many); }
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
     });
   }
+  function setMeta(row, text) {
+    var body = row.querySelector('.list-row-body');
+    var meta = body.querySelector('.list-row-meta');
+    if (!text) { if (meta) meta.remove(); return; }
+    if (!meta) {
+      meta = gcp.el('div', { class: 'list-row-meta' });
+      body.appendChild(meta);
+    }
+    meta.textContent = text;
+  }
+  function metaForSub(sub, c) {
+    var parts = [];
+    if (sub.ackDeadlineSeconds > 0) parts.push(sub.ackDeadlineSeconds + 's ack');
+    if (sub.pushEndpoint) parts.push('push');
+    if (c) parts.push(c.queued + ' queued · ' + c.inflight + ' inflight');
+    return parts.join(' · ');
+  }
+  function renderDetailHead() {
+    detailHead.innerHTML = '';
+    if (!state.topic) return;
+    var nav = gcp.breadcrumb('Topics', leaf(state.topic));
+    nav.style.margin = '0';
+    detailHead.appendChild(nav);
+    detailHead.appendChild(gcp.copyButton(state.topic));
+  }
   function loadTopics() {
     return gcp.getJSON('/console/api/pubsub/topics').then(function (data) {
+      var topics = data.topics || [];
+      setCount(topicsCountEl, topics.length, 'topic', 'topics');
       topicsEl.innerHTML = '';
-      (data.topics || []).forEach(function (t) {
-        var li = gcp.el('li', { 'data-name': t.name, text: t.name });
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.topic = t.name; state.sub = ''; setActive(topicsEl, t.name); loadSubs(); peekEl.innerHTML = ''; peekTitle.textContent = 'Messages (peek)'; });
-        topicsEl.appendChild(li);
+      topics.forEach(function (t) {
+        var row = gcp.listRow(leaf(t.name), '', {
+          full: t.name,
+          active: state.topic === t.name,
+          chevron: true,
+        });
+        row.dataset.name = t.name;
+        row.addEventListener('click', function () {
+          state.topic = t.name;
+          state.sub = '';
+          setActive(topicsEl, t.name);
+          renderDetailHead();
+          peekEl.innerHTML = '';
+          peekTitle.textContent = 'Messages (peek)';
+          setCount(peekCountEl, 0, 'message', 'messages');
+          loadSubs();
+        });
+        topicsEl.appendChild(row);
       });
+      renderDetailHead();
     });
   }
   function loadCounts() {
@@ -39,60 +91,71 @@ window.__page = function () {
     return gcp.getJSON('/console/api/pubsub/counts?topic=' + encodeURIComponent(state.topic)).then(function (data) {
       var byName = {};
       (data.counts || []).forEach(function (c) { byName[c.subscription] = c; });
-      var nodes = subsEl.querySelectorAll('.counts');
-      for (var i = 0; i < nodes.length; i++) {
-        var c = byName[nodes[i].getAttribute('data-for')];
-        nodes[i].textContent = c ? (c.queued + ' queued · ' + c.inflight + ' inflight') : '';
-      }
+      Array.prototype.forEach.call(subsEl.children, function (li) {
+        var sub = shownSubs[li.dataset.name];
+        if (!sub) return;
+        setMeta(li, metaForSub(sub, byName[sub.name]));
+      });
     }).catch(function () { /* keep the last counts */ });
   }
   function loadSubs() {
     var url = '/console/api/pubsub/subscriptions';
     if (state.topic) url += '?topic=' + encodeURIComponent(state.topic);
     return gcp.getJSON(url).then(function (data) {
+      var subs = data.subscriptions || [];
+      setCount(subsCountEl, subs.length, 'subscription', 'subscriptions');
       subsEl.innerHTML = '';
-      (data.subscriptions || []).forEach(function (sub) {
-        var subText = sub.name;
-        if (sub.ackDeadlineSeconds > 0) subText += '  ' + sub.ackDeadlineSeconds + 's ack';
-        if (sub.pushEndpoint) subText += '  (push)';
-        var li = gcp.el('li', { 'data-name': sub.name, text: subText });
-        li.style.cursor = 'pointer';
-        li.style.display = 'block';
-        var counts = gcp.el('div', { 'class': 'counts', 'data-for': sub.name, text: '—' });
-        counts.style.marginTop = '2px';
-        counts.style.fontSize = '12px';
-        counts.style.color = 'var(--text-tertiary)';
-        counts.style.fontVariantNumeric = 'tabular-nums';
-        li.appendChild(counts);
-        li.addEventListener('click', function () { state.sub = sub.name; setActive(subsEl, sub.name); loadPeek(); });
-        subsEl.appendChild(li);
+      shownSubs = {};
+      subs.forEach(function (sub) {
+        shownSubs[sub.name] = sub;
+        var row = gcp.listRow(leaf(sub.name), metaForSub(sub, null), {
+          full: sub.name,
+          active: state.sub === sub.name,
+          chevron: true,
+        });
+        row.dataset.name = sub.name;
+        row.addEventListener('click', function () {
+          state.sub = sub.name;
+          setActive(subsEl, sub.name);
+          peekTitle.textContent = 'Messages (peek) · ' + sub.name;
+          loadPeek();
+        });
+        subsEl.appendChild(row);
       });
       if (state.topic) loadCounts();
     });
   }
+  function peekRow(m) {
+    var attrKeys = m.attributes ? Object.keys(m.attributes) : [];
+    var attrText = attrKeys.map(function (k) { return k + '=' + m.attributes[k]; }).join(' · ');
+    var row = gcp.listRow(m.messageId || 'message', '', { full: m.messageId || 'message' });
+    var body = row.querySelector('.list-row-body');
+    var timeSpan = gcp.time(m.publishTime, { relative: true });
+    timeSpan.className = 'list-row-meta';
+    body.appendChild(timeSpan);
+    if (attrText) {
+      var attrsEl = gcp.el('span', { class: 'attrs', text: attrText });
+      attrsEl.classList.add('list-row-meta');
+      body.appendChild(attrsEl);
+    }
+    if (m.data) {
+      body.appendChild(gcp.el('div', { class: 'code', html: gcp.code(m.data) }));
+    }
+    return row;
+  }
   function loadPeek() {
-    if (!state.sub) return;
+    if (!state.sub) {
+      peekEl.innerHTML = '';
+      setCount(peekCountEl, 0, 'message', 'messages');
+      return;
+    }
     peekTitle.textContent = 'Messages (peek) · ' + state.sub;
     return gcp.getJSON('/console/api/pubsub/peek?subscription=' + encodeURIComponent(state.sub) + '&limit=20').then(function (data) {
       peekEl.innerHTML = '';
       var msgs = data.messages || [];
+      setCount(peekCountEl, msgs.length, 'message', 'messages');
       if (msgs.length === 0) { peekEl.appendChild(gcp.el('p', { class: 'empty', text: 'no messages' })); return; }
-      msgs.forEach(function (m) {
-        var attrText = '';
-        if (m.attributes) {
-          var attrKeys = Object.keys(m.attributes);
-          if (attrKeys.length > 0) {
-            attrText = attrKeys.map(function (k) { return k + '=' + m.attributes[k]; }).join(' · ');
-          }
-        }
-        var box = gcp.el('div', { class: 'log-row s-INFO' }, [
-          gcp.el('span', { class: 'ts', text: m.publishTime || '' }),
-          gcp.el('span', { class: 'sev', text: m.messageId || '' }),
-          gcp.el('span', { class: 'msg', text: m.data || '' }),
-          attrText ? gcp.el('span', { class: 'attrs', text: attrText }) : null,
-        ]);
-        peekEl.appendChild(box);
-      });
+      msgs.forEach(function (m) { peekEl.appendChild(peekRow(m)); });
     }).catch(function (e) { peekEl.innerHTML = '<p class="empty">error: ' + e.message + '</p>'; });
   }
   pubForm.addEventListener('submit', function (ev) {

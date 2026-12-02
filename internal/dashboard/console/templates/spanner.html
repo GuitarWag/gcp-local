@@ -19,25 +19,23 @@
 <div class="split" style="margin-top: 16px;">
   <div class="col">
     <h3>Databases</h3>
+    <p class="result-count" id="dbs-count"></p>
     <div id="empty-note" class="hint-block">No databases yet.</div>
-    <ul id="databases" class="kv"></ul>
+    <ul id="databases"></ul>
   </div>
   <div class="col">
-    <h3 id="detail-title">Database</h3>
+    <div id="detail-head" style="display:flex; align-items:center; justify-content:space-between; gap:12px;"></div>
     <h3>Tables</h3>
-    <table class="compact">
-      <thead><tr><th>Table</th><th>Rows</th></tr></thead>
-      <tbody id="tables"></tbody>
-    </table>
+    <p class="result-count" id="tables-count"></p>
+    <ul id="tables"></ul>
     <h3>Recorded DDL</h3>
-    <ul id="ddl" class="kv"></ul>
+    <p class="result-count" id="ddl-count"></p>
+    <ul id="ddl"></ul>
   </div>
 </div>
 <div style="margin-top: 16px;">
   <h3>Sessions</h3>
-  <table class="compact">
-    <thead><tr><th>Name</th><th>Database</th><th>Multiplexed</th><th>Created</th><th>Last used</th></tr></thead>
-    <tbody id="sessions"></tbody>
-  </table>
+  <p class="result-count" id="sessions-count"></p>
+  <ul id="sessions"></ul>
 </div>
 {{end}}

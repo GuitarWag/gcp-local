@@ -2,7 +2,8 @@
 <div class="split">
   <div class="col">
     <h3>Topics</h3>
-    <ul id="topics" class="kv"></ul>
+    <p class="result-count" id="topics-count"></p>
+    <ul id="topics"></ul>
     <h3>Publish test message</h3>
     <form id="publish">
       <textarea name="data" rows="3" placeholder="message body"></textarea>
@@ -11,9 +12,12 @@
     <div id="publish-status" class="status"></div>
   </div>
   <div class="col">
+    <div id="detail-head" style="display:flex; align-items:center; justify-content:space-between; gap:12px;"></div>
     <h3>Subscriptions</h3>
-    <ul id="subs" class="kv"></ul>
+    <p class="result-count" id="subs-count"></p>
+    <ul id="subs"></ul>
     <h3 id="peek-title">Messages (peek)</h3>
+    <p class="result-count" id="peek-count"></p>
     <div id="peek"></div>
   </div>
 </div>
