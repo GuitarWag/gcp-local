@@ -18,3 +18,4 @@ google-cloud-scheduler>=2.0
 google-cloud-tasks>=2.11
 google-cloud-bigquery>=3.0
 google-cloud-logging>=3.0
+google-cloud-spanner>=2.0
