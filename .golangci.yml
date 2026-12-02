@@ -126,6 +126,13 @@ linters:
         linters:
           - gosec
         text: "G705|G501|G401"
+      # sslCerts derives sha1Fingerprint as the sha1 hex of the cert PEM — the
+      # X.509 fingerprint the real sqladmin API exposes. sha1 identifies the
+      # synthetic cert; it is not a security primitive.
+      - path: internal/services/cloudsql/sslcerts\.go$
+        linters:
+          - gosec
+        text: "G401|G505"
       # Cloud Run "invoke" proxies the request to a configured backend by design.
       - path: internal/services/cloudrun/cloudrun\.go$
         linters:
