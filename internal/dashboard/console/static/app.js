@@ -141,6 +141,38 @@
 
   window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll, listRow: listRow, time: time, code: code, copyButton: copyButton, breadcrumb: breadcrumb };
 
+  function bindPanels() {
+    var sections = document.querySelectorAll('[data-panel]');
+    for (var i = 0; i < sections.length; i++) {
+      var section = sections[i];
+      var title = section.querySelector('.panel-title');
+      var body = section.querySelector('.panel-body');
+      if (!title || !body) continue;
+      var key = section.getAttribute('data-storage-key');
+      function storedValue() {
+        try {
+          return key ? localStorage.getItem(key) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+      function setOpen(open) {
+        body.hidden = !open;
+        title.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var icon = title.querySelector('.panel-toggle');
+        if (icon) icon.textContent = open ? 'expand_less' : 'expand_more';
+      }
+      setOpen(storedValue() === 'open');
+      title.addEventListener('click', function () {
+        var open = body.hidden;
+        setOpen(open);
+        try { if (key) localStorage.setItem(key, open ? 'open' : 'closed'); } catch (e) { /* storage unavailable */ }
+      });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', bindPanels);
+
   document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
       try { window.__page(); } catch (e) { console.error(e); }

@@ -89,18 +89,29 @@ func (s *Service) Register(_ *http.ServeMux) {
 	// V1 routes are dispatched centrally by the gateway via HandleV1.
 }
 
-// HandleV1 handles /v1/projects/{p}/(topics|subscriptions)/... segments.
+// HandleV1 handles /v1/projects/{p}/(topics|subscriptions|schemas)/... segments.
 // `parts` is the path split at "/", starting with "projects".
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 4 {
+	if len(parts) < 3 {
 		return false
 	}
 	kind := parts[2]
-	if kind != "topics" && kind != "subscriptions" {
-		return false
+	switch kind {
+	case "topics", "subscriptions":
+		if len(parts) < 4 {
+			return false
+		}
+		s.dispatch(w, r)
+		return true
+	case "schemas":
+		s.dispatchSchemas(w, r)
+		return true
 	}
-	s.dispatch(w, r)
-	return true
+	if strings.HasPrefix(kind, "schemas:") {
+		s.dispatchSchemas(w, r)
+		return true
+	}
+	return false
 }
 
 func (s *Service) writeJSON(w http.ResponseWriter, code int, v any) {
