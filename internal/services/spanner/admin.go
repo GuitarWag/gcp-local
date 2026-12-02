@@ -106,6 +106,7 @@ func (a *adminServer) DropDatabase(ctx context.Context, req *adminpb.DropDatabas
 	if err := a.svc.engine.dropDatabase(req.GetDatabase()); err != nil {
 		return nil, err
 	}
+	a.svc.cleanupPolicy(req.GetDatabase())
 	return &emptypb.Empty{}, nil
 }
 
