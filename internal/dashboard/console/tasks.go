@@ -60,7 +60,7 @@ window.__page = function () {
         gcp.confirmStep(deleteButton, {
           question: 'Delete task ' + (t.id || t.name) + '?',
           onConfirm: function () { return deleteTask(t.name); },
-          onSuccess: function () { showOutcome('deleted ' + t.name, 'ok'); return loadTasks(); },
+          onSuccess: function () { showOutcome('deleted ' + (t.id || t.name), 'ok'); return loadTasks(); },
           onError: function (e) { showOutcome(e.message, 'error'); }
         });
         var tr = gcp.el('tr', null, [

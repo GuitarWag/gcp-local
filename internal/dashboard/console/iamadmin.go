@@ -54,7 +54,7 @@ window.__page = function () {
             createOut.hidden = false;
             createOut.textContent = 'deleted ' + a.email;
             if (state.email === a.email) { state.email = ''; keysEl.innerHTML = ''; keysTitle.textContent = 'Keys'; }
-            loadAccounts();
+            loadAccounts().then(function () { setActive(accountsEl, state.email); });
           },
           onError: function (e) { createOut.hidden = false; createOut.textContent = 'error: ' + e.message; },
         });
