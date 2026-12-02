@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strconv"
 	"time"
 
@@ -143,23 +142,8 @@ func (s *Service) insertUser(w http.ResponseWriter, r *http.Request, project, in
 }
 
 func (s *Service) listUsers(w http.ResponseWriter, project, instance string) {
-	all, err := s.store.List(nsUsers, fmt.Sprintf("projects/%s/instances/%s/users/", project, instance))
-	if err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "list users: "+err.Error())
-		return
-	}
-	items := make([]User, 0, len(all))
-	for _, v := range all {
-		var rec User
-		if json.Unmarshal(v, &rec) == nil {
-			items = append(items, publicUser(rec))
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	writeJSON(w, http.StatusOK, struct {
-		Kind  string `json:"kind"`
-		Items []User `json:"items"`
-	}{Kind: "sql#usersList", Items: items})
+	writeList(s, w, nsUsers, fmt.Sprintf("projects/%s/instances/%s/users/", project, instance), "users", "sql#usersList",
+		func(a, b User) bool { return a.Name < b.Name })
 }
 
 func (s *Service) getUser(w http.ResponseWriter, _ *http.Request, project, instance, name string) {
@@ -266,16 +250,11 @@ func (s *Service) loadUserForUpdate(w http.ResponseWriter, key, project, instanc
 }
 
 // applyRoles resolves the final role list for an update: a new user gets
-// exactly the given sets; an existing user gets the given sets appended, or
-// replaced outright when the revoke flag is set.
+// exactly the given set; an existing user gets the given roles appended, or
+// the given set alone when the revoke flag is set. Revoke with no given roles
+// removes every existing role.
 func applyRoles(exists, revoke bool, existing, given []string) []string {
 	given = cleanStrings(given)
-	if len(given) == 0 {
-		if existing == nil {
-			return []string{}
-		}
-		return existing
-	}
 	if revoke || !exists {
 		return given
 	}

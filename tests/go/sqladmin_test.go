@@ -898,6 +898,24 @@ func TestSqladminUsersUpdate(t *testing.T) {
 		t.Errorf("databaseRoles = %v, want [db_only]", user.DatabaseRoles)
 	}
 
+	// Revoke with no roles revokes every existing database role.
+	_, err = svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		RevokeExistingRoles(true).
+		Do()
+	if err != nil {
+		t.Fatalf("update with empty revoke: %v", err)
+	}
+	user, err = svc.Users.Get(project, "uupdate", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get after empty revoke: %v", err)
+	}
+	if len(user.DatabaseRoles) != 0 {
+		t.Errorf("databaseRoles = %v, want empty", user.DatabaseRoles)
+	}
+	if len(user.ServerRoles) != 1 || user.ServerRoles[0] != "srv_admin" {
+		t.Errorf("serverRoles = %v, want [srv_admin]", user.ServerRoles)
+	}
+
 	// Update on a name that does not exist creates the user.
 	op, err = svc.Users.Update(project, "uupdate", &sqladmin.User{}).
 		Name("brand-new").
@@ -1221,7 +1239,7 @@ func TestSqladminInstanceLifecycle(t *testing.T) {
 		}, "RESTART", "lifecycle"},
 		{"failover", func() (*sqladmin.Operation, error) {
 			return svc.Instances.Failover(project, "lifecycle", &sqladmin.InstancesFailoverRequest{
-				FailoverContext: &sqladmin.FailoverContext{Kind: "sql#failoverContext"},
+				FailoverContext: &sqladmin.FailoverContext{Kind: "sql#failoverContext", SettingsVersion: 7},
 			}).Do()
 		}, "FAILOVER", "lifecycle"},
 		{"promoteReplica", func() (*sqladmin.Operation, error) {

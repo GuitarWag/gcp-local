@@ -48,19 +48,9 @@ func (s *Service) handleInstanceLifecycle(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// failoverRequest is decoded for validation only; the failover target is
-// not modelled.
-type failoverRequest struct {
-	FailoverContext *failoverContext `json:"failoverContext"`
-}
-
-type failoverContext struct {
-	Kind            string `json:"kind"`
-	SettingsVersion *int64 `json:"settingsVersion"`
-}
-
 func (s *Service) handleFailover(w http.ResponseWriter, r *http.Request, project, instance string, now time.Time) {
-	var body failoverRequest
+	// The failover target is not modelled; reject only malformed bodies.
+	var body json.RawMessage
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
