@@ -113,11 +113,13 @@ func (s *Service) Name() string {
 
 // HandleV2 dispatches /v2/projects/{p}/locations/{loc}/(services|functions)/...
 func (s *Service) HandleV2(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 5 || parts[2] != "locations" {
+	if len(parts) < 3 || parts[2] != "locations" {
 		return false
 	}
-	kindSeg := s.collectionSeg()
-	if parts[4] != kindSeg {
+	if s.kind == KindFunction {
+		return s.functionsHandleV2(w, r, parts)
+	}
+	if len(parts) < 5 || parts[4] != s.collectionSeg() {
 		return false
 	}
 	switch len(parts) {
