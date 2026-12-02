@@ -272,7 +272,7 @@ func (f *firestoreServer) RunQuery(req *pb.RunQueryRequest, stream pb.Firestore_
 	if err != nil {
 		return invalidArgument(err)
 	}
-	docs, err := f.svc.evalStructuredQuery(parent, req.GetStructuredQuery())
+	docs, err := f.svc.evalStructuredQuery(parent, req.GetStructuredQuery(), false)
 	if err != nil {
 		return serviceError(err)
 	}

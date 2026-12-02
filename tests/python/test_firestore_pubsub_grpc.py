@@ -62,6 +62,40 @@ def test_firestore_aggregations_via_sdk(firestore_emulator_env):
             client.collection("agg-cities").document(doc_id).delete()
 
 
+def test_firestore_filtered_aggregation_via_sdk(firestore_emulator_env):
+    from google.cloud import firestore
+
+    client = firestore.Client(project="local-project")
+    populations = {
+        "agg-filter-1": 250,
+        "agg-filter-2": 500,
+        "agg-filter-3": 1000,
+        "agg-filter-4": 100,
+    }
+
+    try:
+        for doc_id, population in populations.items():
+            client.collection("agg-filter").document(doc_id).set({"population": population})
+
+        query = client.collection("agg-filter").where("population", ">", 200)
+
+        count_results = query.count("total_cities").get()
+        assert len(count_results) == 1
+        assert count_results[0][0].alias == "total_cities"
+        assert count_results[0][0].value == 3
+
+        sum_results = query.sum("population", "total_population").get()
+        assert sum_results[0][0].alias == "total_population"
+        assert sum_results[0][0].value == 1750
+
+        avg_results = query.avg("population", "avg_population").get()
+        assert avg_results[0][0].alias == "avg_population"
+        assert avg_results[0][0].value == pytest.approx(1750 / 3)
+    finally:
+        for doc_id in populations:
+            client.collection("agg-filter").document(doc_id).delete()
+
+
 def test_firestore_mixed_type_sum_via_sdk(firestore_emulator_env):
     from google.cloud import firestore
 

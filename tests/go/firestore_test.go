@@ -172,6 +172,46 @@ func TestFirestoreAggregationQueries(t *testing.T) {
 	}
 }
 
+func TestFirestoreFilteredAggregationQueries(t *testing.T) {
+	em := testutil.Start(t)
+	client := newFirestore(t, em)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	seedCities(t, client, ctx)
+
+	result, err := client.Collection("cities").Where("population", ">", 200).
+		NewAggregationQuery().
+		WithCount("total").
+		WithSum("population", "total_pop").
+		WithAvg("population", "avg_pop").
+		Get(ctx)
+	if err != nil {
+		t.Fatalf("filtered aggregation: %v", err)
+	}
+
+	totalVal, ok := result["total"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("total type = %T", result["total"])
+	}
+	if got := totalVal.GetIntegerValue(); got != 3 {
+		t.Errorf("count = %d, want 3", got)
+	}
+	sumVal, ok := result["total_pop"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("total_pop type = %T", result["total_pop"])
+	}
+	if got := sumVal.GetIntegerValue(); got != 1750 {
+		t.Errorf("sum = %d, want 1750", got)
+	}
+	avgVal, ok := result["avg_pop"].(*firestorepb.Value)
+	if !ok {
+		t.Fatalf("avg_pop type = %T", result["avg_pop"])
+	}
+	if got := avgVal.GetDoubleValue(); got != 1750.0/3 {
+		t.Errorf("avg = %v, want %v", got, 1750.0/3)
+	}
+}
+
 func TestFirestoreListCollectionIds(t *testing.T) {
 	em := testutil.Start(t)
 	client := newFirestore(t, em)

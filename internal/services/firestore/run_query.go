@@ -133,11 +133,14 @@ func filterCursor(docs []*storedDoc, cursor string, before, desc, isStart bool) 
 	return out
 }
 
-func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery) ([]*storedDoc, error) {
+func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery, allowWhere bool) ([]*storedDoc, error) {
 	if sq == nil {
 		return nil, invalidArgument(fmt.Errorf("structured query is required"))
 	}
-	if sq.GetWhere() != nil || sq.GetSelect() != nil || sq.GetFindNearest() != nil {
+	if sq.GetSelect() != nil || sq.GetFindNearest() != nil {
+		return nil, invalidArgument(fmt.Errorf("unsupported structured query clause"))
+	}
+	if sq.GetWhere() != nil && !allowWhere {
 		return nil, invalidArgument(fmt.Errorf("unsupported structured query clause"))
 	}
 	from := sq.GetFrom()
@@ -158,6 +161,20 @@ func (s *Service) evalStructuredQuery(parent string, sq *pb.StructuredQuery) ([]
 		return nil, err
 	}
 	sortDocsByName(docs, desc)
+
+	if where := sq.GetWhere(); where != nil {
+		filtered := []*storedDoc{}
+		for _, d := range docs {
+			ok, err := filterMatches(d, where)
+			if err != nil {
+				return nil, invalidArgument(err)
+			}
+			if ok {
+				filtered = append(filtered, d)
+			}
+		}
+		docs = filtered
+	}
 
 	docs, err = applyCursorClause(docs, sq.GetStartAt(), desc, true)
 	if err != nil {
@@ -334,7 +351,7 @@ func (f *firestoreServer) RunAggregationQuery(req *pb.RunAggregationQueryRequest
 		return f.sendAggregationResponse(stream, []*storedDoc{}, aggs, finalAliases)
 	}
 
-	docs, err := f.svc.evalStructuredQuery(parent, sq)
+	docs, err := f.svc.evalStructuredQuery(parent, sq, true)
 	if err != nil {
 		return serviceError(err)
 	}
@@ -397,7 +414,7 @@ func (f *firestoreServer) PartitionQuery(_ context.Context, req *pb.PartitionQue
 		sq.GetStartAt() != nil || sq.GetEndAt() != nil || sq.GetLimit() != nil || sq.GetOffset() > 0 {
 		return nil, invalidArgument(fmt.Errorf("unsupported structured query clause"))
 	}
-	docs, err := f.svc.evalStructuredQuery(parent, sq)
+	docs, err := f.svc.evalStructuredQuery(parent, sq, false)
 	if err != nil {
 		return nil, serviceError(err)
 	}

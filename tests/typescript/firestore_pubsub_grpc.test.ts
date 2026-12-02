@@ -146,6 +146,22 @@ describe("firestore new RPCs (aggregation, collection ids, partitions, cursors)"
     );
   });
 
+  it("aggregates over a filtered query", async () => {
+    const snapshot = await fs
+      .collection("ts-cities")
+      .where("population", ">", 200)
+      .aggregate({
+        countOfDocs: AggregateField.count(),
+        totalPopulation: AggregateField.sum("population"),
+        avgPopulation: AggregateField.average("population"),
+      })
+      .get();
+    const data = snapshot.data();
+    expect(data.countOfDocs).toBe(3);
+    expect(data.totalPopulation).toBe(1200);
+    expect(data.avgPopulation).toBeCloseTo(400);
+  });
+
   it("lists root and nested collection ids", async () => {
     const root = await fs.listCollections();
     const rootIds = root.map((c) => c.id);
