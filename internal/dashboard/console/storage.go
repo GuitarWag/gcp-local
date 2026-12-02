@@ -1,6 +1,8 @@
 package console
 
 import (
+	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -19,6 +21,7 @@ window.__page = function () {
   var uploadStatus = document.getElementById('upload-status');
   var deleteStatus = document.getElementById('delete-status');
   var deleteBtn = document.getElementById('delete');
+  var downloadBtn = document.getElementById('download');
   var state = { bucket: '', object: '' };
 
   function setActive(ul, name) {
@@ -104,6 +107,29 @@ window.__page = function () {
           deleteStatus.textContent = 'error: ' + msg;
         });
       }
+    }).catch(function (e) { deleteStatus.textContent = 'error: ' + e.message; });
+  });
+
+  downloadBtn.addEventListener('click', function () {
+    if (!state.bucket || !state.object) { return; }
+    fetch('/console/api/storage/download?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object)).then(function (res) {
+      if (res.ok) {
+        return res.blob().then(function (blob) {
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = state.object;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        });
+      }
+      return res.text().then(function (t) {
+        var msg = t;
+        try { msg = JSON.parse(t).error.message; } catch (e) {}
+        deleteStatus.textContent = 'error: ' + msg;
+      });
     }).catch(function (e) { deleteStatus.textContent = 'error: ' + e.message; });
   });
 
@@ -197,6 +223,35 @@ func (s *Service) apiStorage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "object": object, "bytes": len(body)})
+	case "download":
+		bucket := r.URL.Query().Get("bucket")
+		if bucket == "" {
+			writeErr(w, http.StatusBadRequest, "bucket required")
+			return
+		}
+		object := r.URL.Query().Get("object")
+		if object == "" {
+			writeErr(w, http.StatusBadRequest, "object required")
+			return
+		}
+		body, contentType, err := s.opts.Storage.ConsoleDownload(bucket, object)
+		if err != nil {
+			var coder interface{ StatusCode() int }
+			code := http.StatusInternalServerError
+			if errors.As(err, &coder) {
+				code = coder.StatusCode()
+			}
+			writeErr(w, code, err.Error())
+			return
+		}
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, object))
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
 	default:
 		http.NotFound(w, r)
 	}
