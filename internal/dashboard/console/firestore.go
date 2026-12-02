@@ -14,7 +14,7 @@ window.__page = function () {
   var docMeta = document.getElementById('doc-meta');
   var docFields = document.getElementById('doc-fields');
   var deleteBtn = document.getElementById('delete-btn');
-  var state = { collection: '', doc: '' };
+  var state = { collection: '', doc: '', docId: '' };
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -47,7 +47,7 @@ window.__page = function () {
       (data.collections || []).forEach(function (c) {
         var li = gcp.el('li', { 'data-key': c, text: c });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.collection = c; state.doc = ''; clearOutcome(); setActive(collEl, c); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; });
+        li.addEventListener('click', function () { state.collection = c; state.doc = ''; state.docId = ''; clearOutcome(); setActive(collEl, c); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; deleteBtn.disabled = true; });
         collEl.appendChild(li);
       });
     });
@@ -59,7 +59,7 @@ window.__page = function () {
       (data.documents || []).forEach(function (d) {
         var li = gcp.el('li', { 'data-key': d.name, text: d.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.doc = d.name; clearOutcome(); setActive(docsEl, d.name); loadDoc(); });
+        li.addEventListener('click', function () { state.doc = d.name; state.docId = d.id; clearOutcome(); setActive(docsEl, d.name); loadDoc(); deleteBtn.disabled = false; });
         docsEl.appendChild(li);
       });
     });
@@ -75,21 +75,25 @@ window.__page = function () {
     }).catch(function (e) { docFields.textContent = 'error: ' + e.message; });
   }
 
-  deleteBtn.addEventListener('click', function () {
-    if (!state.doc) { showOutcome('select a document first', 'error'); return; }
-    var name = state.doc;
-    fetch('/console/api/firestore/document?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      showOutcome('deleted ' + name, 'ok');
+  gcp.confirmStep(deleteBtn, {
+    question: function () { return 'Delete document ' + state.docId + '?'; },
+    onConfirm: function () {
+      return fetch('/console/api/firestore/document?name=' + encodeURIComponent(state.doc), { method: 'DELETE' }).then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
+      });
+    },
+    onSuccess: function () {
+      showOutcome('deleted ' + state.docId, 'ok');
+      state.doc = '';
+      state.docId = '';
       loadDocs();
-      if (state.doc === name) {
-        docTitle.textContent = 'Document';
-        docMeta.innerHTML = '';
-        docFields.textContent = 'Select a document.';
-        state.doc = '';
-        setActive(docsEl, '');
-      }
-    }).catch(function (e) { showOutcome(e.message, 'error'); });
+      docTitle.textContent = 'Document';
+      docMeta.innerHTML = '';
+      docFields.textContent = 'Select a document.';
+      setActive(docsEl, '');
+      deleteBtn.disabled = true;
+    },
+    onError: function (e) { showOutcome(e.message, 'error'); },
   });
 
   loadCollections();
