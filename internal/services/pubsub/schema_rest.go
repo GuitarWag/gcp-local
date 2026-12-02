@@ -75,7 +75,7 @@ func (s *Service) handleSchemaCollection(w http.ResponseWriter, r *http.Request,
 	case http.MethodPost:
 		s.handleSchemaCreate(w, r, project)
 	case http.MethodGet:
-		s.handleSchemaList(w, r, project)
+		s.handleSchemaList(w, r)
 	default:
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -102,7 +102,7 @@ func (s *Service) handleSchemaCreate(w http.ResponseWriter, r *http.Request, pro
 		return
 	}
 	resourceName := fmt.Sprintf("projects/%s/schemas/%s", project, schemaID)
-	res, err := s.CreateSchema(resourceName, body.Type, body.Definition)
+	res, err := s.createSchema(resourceName, body.Type, body.Definition)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -110,7 +110,7 @@ func (s *Service) handleSchemaCreate(w http.ResponseWriter, r *http.Request, pro
 	s.writeSchemaResource(w, http.StatusOK, res, body.CompiledProtoSchema)
 }
 
-func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request, project string) {
+func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request) {
 	view, err := schemaViewFromQuery(r)
 	if err != nil {
 		s.writeErr(w, http.StatusBadRequest, err.Error())
@@ -121,7 +121,7 @@ func (s *Service) handleSchemaList(w http.ResponseWriter, r *http.Request, proje
 		s.writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	schemas, err := s.ListSchemas(view)
+	schemas, err := s.listSchemas(view)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -141,14 +141,14 @@ func (s *Service) handleSchemaGetDelete(w http.ResponseWriter, r *http.Request, 
 			s.writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		res, err := s.GetSchema(resourceName, view)
+		res, err := s.getSchema(resourceName, view)
 		if err != nil {
 			s.handleSchemaError(w, err)
 			return
 		}
 		s.writeJSON(w, http.StatusOK, res)
 	case http.MethodDelete:
-		if err := s.DeleteSchema(resourceName); err != nil {
+		if err := s.deleteSchema(resourceName); err != nil {
 			s.handleSchemaError(w, err)
 			return
 		}
@@ -176,7 +176,7 @@ func (s *Service) handleSchemaCommit(w http.ResponseWriter, r *http.Request, res
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	res, err := s.CommitSchema(resourceName, body.Schema.Type, body.Schema.Definition)
+	res, err := s.commitSchema(resourceName, body.Schema.Type, body.Schema.Definition)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -204,7 +204,7 @@ func (s *Service) handleSchemaRollback(w http.ResponseWriter, r *http.Request, r
 		s.writeErr(w, http.StatusBadRequest, "missing revisionId")
 		return
 	}
-	res, err := s.RollbackSchema(resourceName + "@" + body.RevisionID)
+	res, err := s.rollbackSchema(resourceName + "@" + body.RevisionID)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -217,13 +217,13 @@ func (s *Service) handleSchemaDeleteRevision(w http.ResponseWriter, r *http.Requ
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if err := s.DeleteSchemaRevision(resourceName); err != nil {
+	if err := s.deleteSchemaRevision(resourceName); err != nil {
 		s.handleSchemaError(w, err)
 		return
 	}
 	// Fetch the new head and return it.
 	baseName, _ := splitSchemaName(resourceName)
-	res, err := s.GetSchema(baseName, SchemaViewFull)
+	res, err := s.getSchema(baseName, SchemaViewFull)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -246,7 +246,7 @@ func (s *Service) handleSchemaListRevisions(w http.ResponseWriter, r *http.Reque
 		s.writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	revisions, err := s.ListSchemaRevisions(resourceName, view)
+	revisions, err := s.listSchemaRevisions(resourceName, view)
 	if err != nil {
 		s.handleSchemaError(w, err)
 		return
@@ -274,7 +274,7 @@ func (s *Service) handleSchemaValidate(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if err := s.ValidateSchema(body.Schema.Type, body.Schema.Definition); err != nil {
+	if err := s.validateSchema(body.Schema.Type, body.Schema.Definition); err != nil {
 		s.handleSchemaError(w, err)
 		return
 	}
@@ -303,7 +303,7 @@ func (s *Service) handleSchemaValidateMessage(w http.ResponseWriter, r *http.Req
 	if body.Schema != nil {
 		adhoc = &schemaInput{Type: body.Schema.Type, Definition: body.Schema.Definition}
 	}
-	if err := s.ValidateMessage(body.Name, adhoc); err != nil {
+	if err := s.validateMessage(body.Name, adhoc); err != nil {
 		s.handleSchemaError(w, err)
 		return
 	}

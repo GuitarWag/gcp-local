@@ -393,17 +393,17 @@ func (s *schemaServer) CreateSchema(_ context.Context, req *pb.CreateSchemaReque
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.svc.CreateSchema(parent+"/schemas/"+schemaID, schemaType, sch.GetDefinition())
+	res, err := s.svc.createSchema(parent+"/schemas/"+schemaID, schemaType, sch.GetDefinition())
 	return schemaResp(res, err)
 }
 
 func (s *schemaServer) GetSchema(_ context.Context, req *pb.GetSchemaRequest) (*pb.Schema, error) {
-	res, err := s.svc.GetSchema(req.GetName(), schemaViewFromPB(req.GetView()))
+	res, err := s.svc.getSchema(req.GetName(), schemaViewFromPB(req.GetView()))
 	return schemaResp(res, err)
 }
 
 func (s *schemaServer) ListSchemas(_ context.Context, req *pb.ListSchemasRequest) (*pb.ListSchemasResponse, error) {
-	res, err := s.svc.ListSchemas(schemaViewFromPB(req.GetView()))
+	res, err := s.svc.listSchemas(schemaViewFromPB(req.GetView()))
 	if err != nil {
 		return nil, schemaError(err)
 	}
@@ -415,7 +415,7 @@ func (s *schemaServer) ListSchemas(_ context.Context, req *pb.ListSchemasRequest
 }
 
 func (s *schemaServer) DeleteSchema(_ context.Context, req *pb.DeleteSchemaRequest) (*emptypb.Empty, error) {
-	if err := s.svc.DeleteSchema(req.GetName()); err != nil {
+	if err := s.svc.deleteSchema(req.GetName()); err != nil {
 		return nil, schemaError(err)
 	}
 	return &emptypb.Empty{}, nil
@@ -430,7 +430,7 @@ func (s *schemaServer) CommitSchema(_ context.Context, req *pb.CommitSchemaReque
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.svc.CommitSchema(req.GetName(), schemaType, sch.GetDefinition())
+	res, err := s.svc.commitSchema(req.GetName(), schemaType, sch.GetDefinition())
 	return schemaResp(res, err)
 }
 
@@ -439,7 +439,7 @@ func (s *schemaServer) RollbackSchema(_ context.Context, req *pb.RollbackSchemaR
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.svc.RollbackSchema(name)
+	res, err := s.svc.rollbackSchema(name)
 	return schemaResp(res, err)
 }
 
@@ -449,15 +449,15 @@ func (s *schemaServer) DeleteSchemaRevision(_ context.Context, req *pb.DeleteSch
 		return nil, err
 	}
 	baseName, _ := splitSchemaName(name)
-	if err := s.svc.DeleteSchemaRevision(name); err != nil {
+	if err := s.svc.deleteSchemaRevision(name); err != nil {
 		return nil, schemaError(err)
 	}
-	res, err := s.svc.GetSchema(baseName, SchemaViewFull)
+	res, err := s.svc.getSchema(baseName, SchemaViewFull)
 	return schemaResp(res, err)
 }
 
 func (s *schemaServer) ListSchemaRevisions(_ context.Context, req *pb.ListSchemaRevisionsRequest) (*pb.ListSchemaRevisionsResponse, error) {
-	res, err := s.svc.ListSchemaRevisions(req.GetName(), schemaViewFromPB(req.GetView()))
+	res, err := s.svc.listSchemaRevisions(req.GetName(), schemaViewFromPB(req.GetView()))
 	if err != nil {
 		return nil, schemaError(err)
 	}
@@ -477,7 +477,7 @@ func (s *schemaServer) ValidateSchema(_ context.Context, req *pb.ValidateSchemaR
 	if err != nil {
 		return nil, err
 	}
-	if err := s.svc.ValidateSchema(schemaType, sch.GetDefinition()); err != nil {
+	if err := s.svc.validateSchema(schemaType, sch.GetDefinition()); err != nil {
 		return nil, schemaError(err)
 	}
 	return &pb.ValidateSchemaResponse{}, nil
@@ -493,7 +493,7 @@ func (s *schemaServer) ValidateMessage(_ context.Context, req *pb.ValidateMessag
 		adhoc = &schemaInput{Type: schemaType, Definition: sch.GetDefinition()}
 	}
 	// Encoding is accepted but not checked; validation is shallow.
-	if err := s.svc.ValidateMessage(req.GetName(), adhoc); err != nil {
+	if err := s.svc.validateMessage(req.GetName(), adhoc); err != nil {
 		return nil, schemaError(err)
 	}
 	return &pb.ValidateMessageResponse{}, nil

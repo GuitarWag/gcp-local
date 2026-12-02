@@ -174,8 +174,8 @@ func (s *Service) storeSchema(blob *schemaBlob) error {
 	return s.store.Put(nsSchemas, blob.Name, data)
 }
 
-// CreateSchema stores a new schema with one head revision.
-func (s *Service) CreateSchema(name, schemaType, definition string) (*schemaResource, error) {
+// createSchema stores a new schema with one head revision.
+func (s *Service) createSchema(name, schemaType, definition string) (*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID != "" {
 		return nil, schemaInvalidArgument("create takes a schema name, not a revision")
@@ -206,9 +206,9 @@ func (s *Service) CreateSchema(name, schemaType, definition string) (*schemaReso
 	return resourceFromRevision(blob, headRevision(blob), SchemaViewFull), nil
 }
 
-// GetSchema returns the head revision or, when name is
+// getSchema returns the head revision or, when name is
 // "projects/{p}/schemas/{id}@{revisionId}", the named revision.
-func (s *Service) GetSchema(name string, view SchemaView) (*schemaResource, error) {
+func (s *Service) getSchema(name string, view SchemaView) (*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
 	blob, err := s.loadSchema(schemaName)
 	if err != nil {
@@ -229,8 +229,8 @@ func (s *Service) GetSchema(name string, view SchemaView) (*schemaResource, erro
 	return resourceFromRevision(blob, rev, normalizeView(view, SchemaViewFull)), nil
 }
 
-// ListSchemas returns one entry per schema, sorted by name.
-func (s *Service) ListSchemas(view SchemaView) ([]*schemaResource, error) {
+// listSchemas returns one entry per schema, sorted by name.
+func (s *Service) listSchemas(view SchemaView) ([]*schemaResource, error) {
 	all, err := s.store.List(nsSchemas, "")
 	if err != nil {
 		return nil, err
@@ -252,9 +252,9 @@ func (s *Service) ListSchemas(view SchemaView) ([]*schemaResource, error) {
 	return out, nil
 }
 
-// ListSchemaRevisions returns one schemaResource per revision of the named
+// listSchemaRevisions returns one schemaResource per revision of the named
 // schema, newest first (head first).
-func (s *Service) ListSchemaRevisions(name string, view SchemaView) ([]*schemaResource, error) {
+func (s *Service) listSchemaRevisions(name string, view SchemaView) ([]*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID != "" {
 		return nil, schemaInvalidArgument("listRevisions takes a schema name, not a revision")
@@ -272,8 +272,8 @@ func (s *Service) ListSchemaRevisions(name string, view SchemaView) ([]*schemaRe
 	return out, nil
 }
 
-// CommitSchema appends a new head revision from {type, definition}.
-func (s *Service) CommitSchema(name, schemaType, definition string) (*schemaResource, error) {
+// commitSchema appends a new head revision from {type, definition}.
+func (s *Service) commitSchema(name, schemaType, definition string) (*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID != "" {
 		return nil, schemaInvalidArgument("commit takes a schema name, not a revision")
@@ -300,9 +300,9 @@ func (s *Service) CommitSchema(name, schemaType, definition string) (*schemaReso
 	return resourceFromRevision(blob, headRevision(blob), SchemaViewFull), nil
 }
 
-// RollbackSchema copies the revision named by "name@revisionId" into a new
+// rollbackSchema copies the revision named by "name@revisionId" into a new
 // revision with a fresh id and timestamp, and makes it head.
-func (s *Service) RollbackSchema(name string) (*schemaResource, error) {
+func (s *Service) rollbackSchema(name string) (*schemaResource, error) {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID == "" {
 		return nil, schemaInvalidArgument("rollback requires @revisionId")
@@ -332,8 +332,8 @@ func (s *Service) RollbackSchema(name string) (*schemaResource, error) {
 	return resourceFromRevision(blob, headRevision(blob), SchemaViewFull), nil
 }
 
-// DeleteSchemaRevision removes one revision and recomputes the head.
-func (s *Service) DeleteSchemaRevision(name string) error {
+// deleteSchemaRevision removes one revision and recomputes the head.
+func (s *Service) deleteSchemaRevision(name string) error {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID == "" {
 		return schemaInvalidArgument("deleteRevision requires @revisionId")
@@ -360,8 +360,8 @@ func (s *Service) DeleteSchemaRevision(name string) error {
 	return s.storeSchema(blob)
 }
 
-// DeleteSchema removes the schema blob and all of its revisions.
-func (s *Service) DeleteSchema(name string) error {
+// deleteSchema removes the schema blob and all of its revisions.
+func (s *Service) deleteSchema(name string) error {
 	schemaName, revisionID := splitSchemaName(name)
 	if revisionID != "" {
 		return schemaInvalidArgument("delete takes a schema name, not a revision")
@@ -375,18 +375,18 @@ func (s *Service) DeleteSchema(name string) error {
 	return s.store.Delete(nsSchemas, schemaName)
 }
 
-// ValidateSchema is a stateless shallow check: the type is known and the
+// validateSchema is a stateless shallow check: the type is known and the
 // definition is non-empty. It returns no result on success.
-func (s *Service) ValidateSchema(schemaType, definition string) error {
+func (s *Service) validateSchema(schemaType, definition string) error {
 	if err := validateSchemaType(schemaType); err != nil {
 		return err
 	}
 	return validateSchemaDefinition(definition)
 }
 
-// ValidateMessage validates a message against either the stored schema named
+// validateMessage validates a message against either the stored schema named
 // by name or an ad-hoc schema. Validation is stateless and shallow.
-func (s *Service) ValidateMessage(name string, adhoc *schemaInput) error {
+func (s *Service) validateMessage(name string, adhoc *schemaInput) error {
 	hasName := strings.TrimSpace(name) != ""
 	hasAdhoc := adhoc != nil && (strings.TrimSpace(adhoc.Type) != "" || strings.TrimSpace(adhoc.Definition) != "")
 	if !hasName && !hasAdhoc {
@@ -396,7 +396,7 @@ func (s *Service) ValidateMessage(name string, adhoc *schemaInput) error {
 		return schemaInvalidArgument("validateMessage accepts a name or a schema, not both")
 	}
 	if hasAdhoc {
-		return s.ValidateSchema(adhoc.Type, adhoc.Definition)
+		return s.validateSchema(adhoc.Type, adhoc.Definition)
 	}
 	schemaName, _ := splitSchemaName(name)
 	blob, err := s.loadSchema(schemaName)
