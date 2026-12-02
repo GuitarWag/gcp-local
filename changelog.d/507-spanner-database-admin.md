@@ -1,2 +1,0 @@
-Added minor
-- **Spanner database admin surface.** `DatabaseAdmin` now serves ListDatabases, ListDatabaseRoles, UpdateDatabase (drop protection), backups (CreateBackup, GetBackup, ListBackups, UpdateBackup, DeleteBackup, CopyBackup), RestoreDatabase, and ListDatabaseOperations/ListBackupOperations. Databases pin their create_time at creation, and a restored database is readable through the normal data path. Closes #507.

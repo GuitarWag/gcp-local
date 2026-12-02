@@ -66,7 +66,7 @@ dashboard.
   variables.
 - Persists state to BoltDB or keeps it in memory, your choice.
 - Boots in ~50 ms. Restarts cleanly. Resets state on demand.
-- Has 588 integration tests using the real SDK clients, including
+- Has 608 integration tests using the real SDK clients, including
   race-detector-clean concurrency tests.
 
 ---
@@ -569,22 +569,22 @@ OTLP-gRPC collector. Any other value is rejected at start-up.
 ## Tests
 
 ```bash
-# Go (315 tests, race-detector clean)
+# Go (326 tests, race-detector clean)
 cd tests/go && go test -race ./...
 
-# Python (143 tests)
+# Python (148 tests)
 cd tests/python
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest
 
-# TypeScript (130 tests)
+# TypeScript (134 tests)
 cd tests/typescript
 pnpm install
 pnpm test
 ```
 
-588 integration tests total. Tests use the real GCP client libraries — they
+608 integration tests total. Tests use the real GCP client libraries — they
 exercise the same wire surface your production code will hit.
 
 ## Divergences from the design spec
