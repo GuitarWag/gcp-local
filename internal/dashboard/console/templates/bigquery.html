@@ -2,8 +2,10 @@
 <div class="split">
   <div class="col">
     <h3>Datasets</h3>
-    <ul id="datasets" class="kv"></ul>
+    <p class="result-count" id="datasets-count"></p>
+    <ul id="datasets"></ul>
     <h3>Tables</h3>
+    <p class="result-count" id="tables-count"></p>
     <table class="compact">
       <thead><tr><th>Table</th><th>Fields</th><th>Rows</th><th>Created</th></tr></thead>
       <tbody id="tables"></tbody>
@@ -17,6 +19,7 @@
       </label>
       <button id="run" type="button">Run query</button>
     </form>
+    <p class="result-count" id="query-count"></p>
     <div id="result"></div>
   </div>
 </div>

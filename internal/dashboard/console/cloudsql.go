@@ -15,6 +15,9 @@ window.__page = function () {
   var databasesEmpty = document.getElementById('databases-empty');
   var backupTbody = document.getElementById('backup-runs-body');
   var backupEmpty = document.getElementById('backup-runs-empty');
+  var instancesCount = document.getElementById('instances-count');
+  var databasesCount = document.getElementById('databases-count');
+  var backupRunsCount = document.getElementById('backup-runs-count');
   var state = { instance: '' };
 
   function setActiveRow(name) {
@@ -22,16 +25,23 @@ window.__page = function () {
       tr.classList.toggle('active', tr.dataset.name === name);
     });
   }
+  function tsCell(v) {
+    var td = gcp.el('td');
+    if (v) td.appendChild(gcp.time(v));
+    else td.textContent = '-';
+    return td;
+  }
 
   function renderDatabases(rows) {
     databasesTbody.innerHTML = '';
     rows.forEach(function (d) {
       var tr = gcp.el('tr');
-      tr.appendChild(gcp.el('td', { text: d.name || '' }));
+      tr.appendChild(gcp.el('td', { html: gcp.code(d.name || '') }));
       tr.appendChild(gcp.el('td', { text: d.charset || '' }));
       tr.appendChild(gcp.el('td', { text: d.collation || '' }));
       databasesTbody.appendChild(tr);
     });
+    databasesCount.textContent = rows.length + (rows.length === 1 ? ' database' : ' databases');
     databasesEmpty.textContent = 'no databases';
     databasesEmpty.hidden = rows.length > 0;
   }
@@ -40,16 +50,17 @@ window.__page = function () {
     backupTbody.innerHTML = '';
     rows.forEach(function (r) {
       var tr = gcp.el('tr');
-      tr.appendChild(gcp.el('td', { text: String(r.id || ''), class: 'num' }));
+      tr.appendChild(gcp.el('td', { class: 'num', html: gcp.code(String(r.id || '')) }));
       tr.appendChild(gcp.el('td', { text: r.type || '' }));
       tr.appendChild(gcp.el('td', { text: r.status || '' }));
       tr.appendChild(gcp.el('td', { text: r.description || '' }));
       tr.appendChild(gcp.el('td', { text: r.databaseVersion || '' }));
-      tr.appendChild(gcp.el('td', { text: r.enqueuedTime || '' }));
-      tr.appendChild(gcp.el('td', { text: r.startTime || '' }));
-      tr.appendChild(gcp.el('td', { text: r.endTime || '' }));
+      tr.appendChild(tsCell(r.enqueuedTime));
+      tr.appendChild(tsCell(r.startTime));
+      tr.appendChild(tsCell(r.endTime));
       backupTbody.appendChild(tr);
     });
+    backupRunsCount.textContent = rows.length + (rows.length === 1 ? ' backup run' : ' backup runs');
     backupEmpty.textContent = 'no backup runs';
     backupEmpty.hidden = rows.length > 0;
   }
@@ -57,6 +68,8 @@ window.__page = function () {
   function showSelectHint() {
     databasesTbody.innerHTML = '';
     backupTbody.innerHTML = '';
+    databasesCount.textContent = '';
+    backupRunsCount.textContent = '';
     databasesEmpty.textContent = 'select an instance to view databases';
     databasesEmpty.hidden = false;
     backupEmpty.textContent = 'select an instance to view backup runs';
@@ -88,13 +101,14 @@ window.__page = function () {
         tr.style.cursor = 'pointer';
         if (i.name === state.instance) tr.classList.add('active');
         tr.addEventListener('click', function () { selectInstance(i.name); });
-        tr.appendChild(gcp.el('td', { text: i.name || '' }));
+        tr.appendChild(gcp.el('td', { html: gcp.code(i.name || '') }));
         tr.appendChild(gcp.el('td', { text: i.engine || '-' }));
         tr.appendChild(gcp.el('td', { text: String(i.port || ''), class: 'num' }));
-        tr.appendChild(gcp.el('td', { text: i.database || '-' }));
+        tr.appendChild(gcp.el('td', { html: gcp.code(i.database || '') }));
         tr.appendChild(gcp.el('td', null, [gcp.el('span', { class: 'pill ' + (i.state === 'RUNNABLE' ? 'ok' : 'muted'), text: i.state || 'unknown' })]));
         tEl.appendChild(tr);
       });
+      instancesCount.textContent = instances.length + (instances.length === 1 ? ' instance' : ' instances');
       var names = instances.map(function (i) { return i.name; });
       if (state.instance && names.indexOf(state.instance) < 0) {
         state.instance = '';

@@ -14,6 +14,7 @@ const buildsSeg = "builds"
 const cloudbuildPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('builds');
+  var buildsCount = document.getElementById('builds-count');
 
   function pillClass(status) {
     switch (status) {
@@ -26,19 +27,25 @@ window.__page = function () {
   function isTerminal(status) {
     return status === 'SUCCESS' || status === 'CANCELLED';
   }
-  function fmt(v) { return v || '-'; }
+  function tsCell(v) {
+    var td = gcp.el('td');
+    if (v) td.appendChild(gcp.time(v));
+    else td.textContent = '-';
+    return td;
+  }
 
   function renderRow(b) {
     var id = b.id || '';
     var tr = gcp.el('tr');
-    var idTd = gcp.el('td', { text: id.length > 12 ? id.slice(0, 12) + '…' : id });
+    var idLabel = id.length > 12 ? id.slice(0, 12) + '…' : id;
+    var idTd = gcp.el('td', { html: gcp.code(idLabel) });
     idTd.title = id;
     tr.appendChild(idTd);
     tr.appendChild(gcp.el('td', null, [gcp.el('span', { class: 'pill ' + pillClass(b.status), text: b.status || 'unknown' })]));
-    tr.appendChild(gcp.el('td', { text: fmt(b.createTime) }));
-    tr.appendChild(gcp.el('td', { text: fmt(b.startTime) }));
-    tr.appendChild(gcp.el('td', { text: fmt(b.finishTime) }));
-    tr.appendChild(gcp.el('td', { text: fmt(b.timeout) }));
+    tr.appendChild(tsCell(b.createTime));
+    tr.appendChild(tsCell(b.startTime));
+    tr.appendChild(tsCell(b.finishTime));
+    tr.appendChild(gcp.el('td', { text: b.timeout || '-' }));
     var cancelTd = gcp.el('td');
     var btn = gcp.el('button', { class: 'secondary', text: 'Cancel' });
     if (isTerminal(b.status)) {
@@ -62,10 +69,12 @@ window.__page = function () {
 
   function load() {
     return gcp.getJSON('/console/api/cloudbuild/builds').then(function (data) {
+      var builds = data.builds || [];
       tEl.innerHTML = '';
-      (data.builds || []).forEach(function (b) {
+      builds.forEach(function (b) {
         tEl.appendChild(renderRow(b));
       });
+      buildsCount.textContent = builds.length + (builds.length === 1 ? ' build' : ' builds');
     });
   }
   gcp.poll(load, 3000);
