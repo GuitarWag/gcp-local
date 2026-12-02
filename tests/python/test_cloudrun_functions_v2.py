@@ -115,6 +115,10 @@ def test_patch_function_polls_operation_to_done(emulator_url):
     )
     patched = patch_op.result(timeout=30)
     assert patched.name == function_name
+    assert patched.build_config.runtime == "nodejs20"
+
+    result = client.get_function(name=function_name)
+    assert result.build_config.runtime == "nodejs20"
 
 
 def test_delete_function_polls_operation_to_done(emulator_url):

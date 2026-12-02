@@ -121,6 +121,18 @@ func TestFunctionsV2(t *testing.T) {
 	if updated.GetName() != name {
 		t.Errorf("updated function name: %s, want %s", updated.GetName(), name)
 	}
+	if updated.GetDescription() != "patched description" {
+		t.Errorf("updated function description: %s, want %s", updated.GetDescription(), "patched description")
+	}
+
+	// the patched contents must be visible on a later get.
+	got, err = client.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: name})
+	if err != nil {
+		t.Fatalf("GetFunction after patch: %v", err)
+	}
+	if got.GetDescription() != "patched description" {
+		t.Errorf("get after patch description: %s, want %s", got.GetDescription(), "patched description")
+	}
 
 	// error cases: a second create of the same id fails with code 6.
 	errOp, err := client.CreateFunction(ctx, &functionspb.CreateFunctionRequest{

@@ -61,6 +61,24 @@ describe("functions v2", () => {
     expect(result.name).toBe(functionName("ts-create"));
   });
 
+  it("updates a function with an update mask", async () => {
+    const [op] = await client.createFunction({
+      parent: PARENT,
+      function: functionBody("ts-patch"),
+    } as any);
+    await op.promise();
+
+    const [updateOp] = await client.updateFunction({
+      function: { name: functionName("ts-patch"), description: "patched description" },
+      updateMask: { paths: ["description"] },
+    } as any);
+    const [result] = (await updateOp.promise()) as any;
+    expect(result.description).toBe("patched description");
+
+    const [got] = await client.getFunction({ name: functionName("ts-patch") } as any);
+    expect(got.description).toBe("patched description");
+  });
+
   it("gets and lists the recorded operations", async () => {
     const seen: any[] = [];
     for await (const op of client.listOperationsAsync({ name: PARENT } as any)) {
