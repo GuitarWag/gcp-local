@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-02
+
+### Added
+
+- **Firestore console delete.** The Firestore console page now offers a Delete document action for the selected document — a Delete button in the detail column, backed by the new `DELETE /console/api/firestore/document` endpoint, which removes the document, shows an inline outcome message, and refreshes the document list. Closes #611.
+
 ## [0.47.0] - 2026-12-02
 
 ### Added
@@ -1423,7 +1429,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.47.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.48.0
 [0.47.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.47.0
 [0.46.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.46.0
 [0.45.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.45.0
