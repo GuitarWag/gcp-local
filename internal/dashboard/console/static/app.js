@@ -250,6 +250,24 @@
   document.addEventListener('DOMContentLoaded', bindPanels);
 
   document.addEventListener('DOMContentLoaded', function () {
+    var tabs = document.querySelectorAll('.connect-tab');
+    var examples = document.querySelectorAll('.connect-example');
+    if (!tabs.length || !examples.length) return;
+    function select(tab) {
+      var key = tab.getAttribute('data-tab');
+      for (var i = 0; i < tabs.length; i++) {
+        tabs[i].setAttribute('aria-selected', tabs[i] === tab ? 'true' : 'false');
+      }
+      for (var j = 0; j < examples.length; j++) {
+        examples[j].hidden = examples[j].getAttribute('data-example') !== key;
+      }
+    }
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].addEventListener('click', function () { select(this); });
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
       try { window.__page(); } catch (e) { console.error(e); }
     }
