@@ -24,6 +24,17 @@ type fakeServiceAccount struct {
 	ClientX509CertURL       string `json:"client_x509_cert_url"`
 }
 
+// FakeCredsPathOrFallback returns FakeCredsPath, or the fallback
+// path used when the home directory cannot be resolved. The CLI
+// and the console both print this path.
+func FakeCredsPathOrFallback() string {
+	path, err := FakeCredsPath()
+	if err != nil {
+		return "/tmp/gcp-local-creds.json"
+	}
+	return path
+}
+
 // FakeCredsPath returns the path WriteFakeCreds writes the fake
 // service-account JSON to (~/.gcp-local/fake-creds.json). It fails when
 // the user home directory cannot be resolved.

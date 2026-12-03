@@ -8,17 +8,27 @@ import "fmt"
 // serviceEnvVars maps a service id to the SDK discovery environment
 // variable that points a client at the emulator. Services that are absent
 // (Secret Manager, Tasks, Scheduler, ...) have no SDK discovery variable.
+// Canonical service names. The enabled maps in the CLI and the console
+// use these keys, so they always match the map below.
+const (
+	ServiceStorage   = "storage"
+	ServicePubSub    = "pubsub"
+	ServiceFirestore = "firestore"
+	ServiceBigtable  = "bigtable"
+	ServiceSpanner   = "spanner"
+)
+
 var serviceEnvVars = map[string]string{
-	"storage":   "STORAGE_EMULATOR_HOST",
-	"pubsub":    "PUBSUB_EMULATOR_HOST",
-	"firestore": "FIRESTORE_EMULATOR_HOST",
-	"bigtable":  "BIGTABLE_EMULATOR_HOST",
-	"spanner":   "SPANNER_EMULATOR_HOST",
+	ServiceStorage:   "STORAGE_EMULATOR_HOST",
+	ServicePubSub:    "PUBSUB_EMULATOR_HOST",
+	ServiceFirestore: "FIRESTORE_EMULATOR_HOST",
+	ServiceBigtable:  "BIGTABLE_EMULATOR_HOST",
+	ServiceSpanner:   "SPANNER_EMULATOR_HOST",
 }
 
 // serviceOrder is the fixed emission order of the services that have an
 // SDK discovery variable.
-var serviceOrder = []string{"storage", "pubsub", "firestore", "bigtable", "spanner"}
+var serviceOrder = []string{ServiceStorage, ServicePubSub, ServiceFirestore, ServiceBigtable, ServiceSpanner}
 
 // Lines returns the `export` lines for the enabled services, in the fixed
 // order above, followed by the project and credentials lines (always
@@ -32,7 +42,7 @@ func Lines(enabled map[string]bool, host, project, credsPath string) []string {
 			continue
 		}
 		value := host
-		if svc == "storage" {
+		if svc == ServiceStorage {
 			value = "http://" + host
 		}
 		lines = append(lines, fmt.Sprintf("export %s=%s", serviceEnvVars[svc], value))

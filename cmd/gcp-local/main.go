@@ -257,16 +257,13 @@ func runEnv(args []string) {
 	}
 
 	host := fmt.Sprintf("localhost:%d", resolved)
-	credsPath, err := auth.FakeCredsPath()
-	if err != nil {
-		credsPath = "/tmp/gcp-local-creds.json"
-	}
+	credsPath := auth.FakeCredsPathOrFallback()
 	enabled := map[string]bool{
-		"storage":   true,
-		"pubsub":    true,
-		"firestore": true,
-		"bigtable":  true,
-		"spanner":   true,
+		env.ServiceStorage:   true,
+		env.ServicePubSub:    true,
+		env.ServiceFirestore: true,
+		env.ServiceBigtable:  true,
+		env.ServiceSpanner:   true,
 	}
 	for _, e := range env.Lines(enabled, host, *project, credsPath) {
 		fmt.Println(e)
