@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-03
+
+### Added
+
+- **Console shared list states.** Every console list and table now shows a shared empty state: a short sentence plus a hint naming the gcloud/bq/redis command or the API to create the first resource, a loading state on the first fetch, and an inline error state when a list request fails. Selection-gated containers keep their pre-selection hint visible until you pick a parent resource.
+
 ## [0.54.0] - 2026-12-03
 
 ### Added
@@ -1487,7 +1493,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
 [0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
 [0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
 [0.52.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.52.0
