@@ -632,3 +632,599 @@ describe("sqladmin cascade", () => {
     expect(res.data.items).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// sqladmin users, ssl certs, tiers and instance lifecycle (#641)
+// ---------------------------------------------------------------------------
+
+import { createHash } from "node:crypto";
+
+interface UserRes {
+  kind?: string;
+  name?: string;
+  host?: string;
+  project?: string;
+  instance?: string;
+  databaseRoles?: string[];
+  serverRoles?: string[];
+  selfLink?: string;
+}
+
+interface SslCertRes {
+  kind?: string;
+  cert?: string;
+  certSerialNumber?: string;
+  commonName?: string;
+  createTime?: string;
+  expirationTime?: string;
+  instance?: string;
+  selfLink?: string;
+  sha1Fingerprint?: string;
+}
+
+interface SslCertsInsertRes {
+  kind?: string;
+  clientCert?: { certInfo?: SslCertRes; certPrivateKey?: string };
+  serverCaCert?: SslCertRes;
+  operation?: Op;
+}
+
+interface TierRes {
+  kind?: string;
+  tier?: string;
+  RAM?: string;
+  DiskQuota?: string;
+  region?: string[];
+}
+
+function sha1Hex(s: string): string {
+  return createHash("sha1").update(s).digest("hex");
+}
+
+// opPoll loads a stored operation by full resource name and asserts it is DONE.
+async function opPoll(name: string): Promise<Op> {
+  const got = await sqladmin.operations.get({ project: PROJECT, operation: name });
+  expect(got.data.status).toBe("DONE");
+  return got.data as Op;
+}
+
+describe("sqladmin users", () => {
+  const INSTANCE = "tsusr";
+
+  beforeAll(async () => {
+    await makeInstance(INSTANCE);
+  });
+
+  it("insert returns a CREATE_USER operation and get reads the user back", async () => {
+    const res = await sqladmin.users.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "insert-user", host: "h1", password: "pw", databaseRoles: ["db_read"] } as any,
+    });
+    const op = res.data as Op;
+    opFields(op, "CREATE_USER", "insert-user");
+    expect(op.targetLink).toContain("/users/insert-user");
+
+    const got = await sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "insert-user" });
+    const user = got.data as UserRes;
+    expect(user.kind).toBe("sql#user");
+    expect(user.name).toBe("insert-user");
+    expect(user.host).toBe("h1");
+    expect(user.project).toBe(PROJECT);
+    expect(user.instance).toBe(INSTANCE);
+    expect(user.databaseRoles).toEqual(["db_read"]);
+    expect(user.serverRoles).toEqual([]);
+    expect(user.selfLink).toContain(`/sql/v1beta4/projects/${PROJECT}/instances/${INSTANCE}/users/insert-user`);
+    // the password is stored but never returned
+    expect((user as { password?: string }).password).toBeUndefined();
+  });
+
+  it("insert without a name returns 400", async () => {
+    await expect(
+      sqladmin.users.insert({
+        project: PROJECT,
+        instance: INSTANCE,
+        requestBody: { password: "pw" },
+      }),
+    ).rejects.toMatchObject({ code: 400 });
+  });
+
+  it("duplicate insert returns 409", async () => {
+    await expect(
+      sqladmin.users.insert({
+        project: PROJECT,
+        instance: INSTANCE,
+        requestBody: { name: "insert-user", password: "pw" },
+      }),
+    ).rejects.toMatchObject({ code: 409 });
+  });
+
+  it("update with a body-name fallback creates a new user", async () => {
+    const res = await sqladmin.users.update({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "body-user", host: "h1", password: "pw" },
+    });
+    const op = res.data as Op;
+    opFields(op, "UPDATE_USER", "body-user");
+    expect(op.targetLink).toContain("/users/body-user");
+
+    const got = await sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "body-user" });
+    const user = got.data as UserRes;
+    expect(user.name).toBe("body-user");
+    expect(user.host).toBe("h1");
+  });
+
+  it("update reads roles from query params and keeps existing roles unless revoked", async () => {
+    await sqladmin.users.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "role-user", password: "pw", databaseRoles: ["db_read"] } as any,
+    });
+    const add = await sqladmin.users.update({
+      project: PROJECT,
+      instance: INSTANCE,
+      name: "role-user",
+      databaseRoles: ["db_write", "db_admin"],
+      requestBody: {},
+    } as never);
+    opFields(add.data as Op, "UPDATE_USER", "role-user");
+    let got = await sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "role-user" });
+    expect((got.data as UserRes).databaseRoles).toEqual(["db_read", "db_write", "db_admin"]);
+
+    const revoke = await sqladmin.users.update({
+      project: PROJECT,
+      instance: INSTANCE,
+      name: "role-user",
+      databaseRoles: ["db_only"],
+      revokeExistingRoles: true,
+      requestBody: {},
+    } as never);
+    opFields(revoke.data as Op, "UPDATE_USER", "role-user");
+    got = await sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "role-user" });
+    expect((got.data as UserRes).databaseRoles).toEqual(["db_only"]);
+
+    const serverRoles = await sqladmin.users.update({
+      project: PROJECT,
+      instance: INSTANCE,
+      name: "role-user",
+      serverRoles: ["server_admin"],
+      requestBody: {},
+    } as never);
+    opFields(serverRoles.data as Op, "UPDATE_USER", "role-user");
+    got = await sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "role-user" });
+    expect((got.data as UserRes).serverRoles).toEqual(["server_admin"]);
+  });
+
+  it("host is immutable: an update with a different host returns 400", async () => {
+    await sqladmin.users.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "imm-user", host: "h1", password: "pw" },
+    });
+    await expect(
+      sqladmin.users.update({
+        project: PROJECT,
+        instance: INSTANCE,
+        name: "imm-user",
+        host: "h2",
+        requestBody: {},
+      }),
+    ).rejects.toMatchObject({ code: 400 });
+  });
+
+  it("delete removes the user; get then 404s and the name is reusable", async () => {
+    await sqladmin.users.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "del-user", host: "h1", password: "pw" },
+    });
+    const res = await sqladmin.users.delete({
+      project: PROJECT,
+      instance: INSTANCE,
+      name: "del-user",
+    });
+    opFields(res.data as Op, "DELETE_USER", "del-user");
+
+    await expect(
+      sqladmin.users.get({ project: PROJECT, instance: INSTANCE, name: "del-user" }),
+    ).rejects.toMatchObject({ code: 404 });
+
+    const again = await sqladmin.users.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { name: "del-user", host: "h1", password: "pw" },
+    });
+    opFields(again.data as Op, "CREATE_USER", "del-user");
+  });
+
+  it("delete of an unknown user returns 404", async () => {
+    await expect(
+      sqladmin.users.delete({
+        project: PROJECT,
+        instance: INSTANCE,
+        name: "no-such-user",
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+
+  it("list returns items sorted by name ascending", async () => {
+    for (const name of ["zeta", "alpha", "mid"]) {
+      await sqladmin.users.insert({
+        project: PROJECT,
+        instance: INSTANCE,
+        requestBody: { name, host: "h1", password: "pw" },
+      });
+    }
+    const res = await sqladmin.users.list({ project: PROJECT, instance: INSTANCE });
+    expect(res.data.kind).toBe("sql#usersList");
+    const names = (res.data.items ?? []).map((u) => (u as { name?: string }).name);
+    expect(names).toEqual([...names].sort());
+    for (const name of ["alpha", "mid", "zeta"]) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it("list on a fresh instance returns empty items", async () => {
+    await makeInstance("tsusr-empty");
+    const res = await sqladmin.users.list({ project: PROJECT, instance: "tsusr-empty" });
+    expect(res.data.kind).toBe("sql#usersList");
+    expect(res.data.items).toEqual([]);
+  });
+
+  it("every users call on an unknown instance returns 404", async () => {
+    await expect(
+      sqladmin.users.insert({
+        project: PROJECT,
+        instance: "no-such",
+        requestBody: { name: "db" },
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.users.get({ project: PROJECT, instance: "no-such", name: "db" }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.users.list({ project: PROJECT, instance: "no-such" }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.users.update({
+        project: PROJECT,
+        instance: "no-such",
+        name: "db",
+        requestBody: {},
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.users.delete({ project: PROJECT, instance: "no-such", name: "db" }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+});
+
+describe("sqladmin sslCerts", () => {
+  const INSTANCE = "tsslc";
+
+  beforeAll(async () => {
+    await makeInstance(INSTANCE);
+  });
+
+  it("insert returns a clientCert whose fingerprint matches the cert PEM", async () => {
+    const res = await sqladmin.sslCerts.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { commonName: "cert-a" },
+    });
+    const body = res.data as unknown as SslCertsInsertRes;
+    expect(body.kind).toBe("sql#sslCertsInsert");
+    const certInfo = body.clientCert?.certInfo;
+    expect(certInfo?.kind).toBe("sql#sslCert");
+    expect(certInfo?.commonName).toBe("cert-a");
+    expect(certInfo?.instance).toBe(INSTANCE);
+    expect(certInfo?.createTime).toBeTruthy();
+    expect(certInfo?.expirationTime).toBeTruthy();
+    expect(certInfo?.cert).toBeTruthy();
+    expect(certInfo?.sha1Fingerprint).toBe(sha1Hex(certInfo!.cert as string));
+    expect(certInfo?.certSerialNumber).toBeTruthy();
+    expect(certInfo?.selfLink).toContain(`/sslCerts/${certInfo?.sha1Fingerprint}`);
+    expect(body.serverCaCert?.kind).toBe("sql#sslCert");
+    expect(body.serverCaCert?.commonName).toBe("sql-server-ca");
+    expect(body.operation?.kind).toBe("sql#operation");
+    expect(body.operation?.status).toBe("DONE");
+    expect(body.operation?.operationType).toBe("SQL_OPERATION_TYPE_UNSPECIFIED");
+    expect(body.operation?.targetId).toBe(certInfo?.sha1Fingerprint);
+    expect(body.clientCert?.certPrivateKey).toBeTruthy();
+  });
+
+  it("insert without commonName returns 400", async () => {
+    await expect(
+      sqladmin.sslCerts.insert({
+        project: PROJECT,
+        instance: INSTANCE,
+        requestBody: {},
+      }),
+    ).rejects.toMatchObject({ code: 400 });
+  });
+
+  it("get returns the stored cert; delete then get 404s", async () => {
+    const inserted = await sqladmin.sslCerts.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { commonName: "cert-b" },
+    });
+    const fingerprint = (inserted.data as unknown as SslCertsInsertRes).clientCert?.certInfo?.sha1Fingerprint as string;
+
+    const got = await sqladmin.sslCerts.get({
+      project: PROJECT,
+      instance: INSTANCE,
+      sha1Fingerprint: fingerprint,
+    });
+    const cert = got.data as SslCertRes;
+    expect(cert.kind).toBe("sql#sslCert");
+    expect(cert.sha1Fingerprint).toBe(fingerprint);
+    expect(cert.commonName).toBe("cert-b");
+    expect(cert.instance).toBe(INSTANCE);
+
+    const deleted = await sqladmin.sslCerts.delete({
+      project: PROJECT,
+      instance: INSTANCE,
+      sha1Fingerprint: fingerprint,
+    });
+    const op = deleted.data as Op;
+    opFields(op, "SQL_OPERATION_TYPE_UNSPECIFIED", fingerprint);
+    expect(op.targetLink).toContain(`/sslCerts/${fingerprint}`);
+
+    await expect(
+      sqladmin.sslCerts.get({
+        project: PROJECT,
+        instance: INSTANCE,
+        sha1Fingerprint: fingerprint,
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+
+  it("get of an unknown cert returns 404", async () => {
+    await expect(
+      sqladmin.sslCerts.get({
+        project: PROJECT,
+        instance: INSTANCE,
+        sha1Fingerprint: "0".repeat(40),
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+
+  it("list returns items sorted by fingerprint ascending", async () => {
+    const insertedA = await sqladmin.sslCerts.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { commonName: "cert-c" },
+    });
+    const insertedB = await sqladmin.sslCerts.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { commonName: "cert-d" },
+    });
+    const fingerprintA = (insertedA.data as unknown as SslCertsInsertRes).clientCert?.certInfo?.sha1Fingerprint as string;
+    const fingerprintB = (insertedB.data as unknown as SslCertsInsertRes).clientCert?.certInfo?.sha1Fingerprint as string;
+
+    const res = await sqladmin.sslCerts.list({ project: PROJECT, instance: INSTANCE });
+    expect(res.data.kind).toBe("sql#sslCertsList");
+    const fingerprints = (res.data.items ?? []).map((c) => (c as SslCertRes).sha1Fingerprint as string);
+    expect(fingerprints).toEqual([...fingerprints].sort());
+    expect(fingerprints).toContain(fingerprintA);
+    expect(fingerprints).toContain(fingerprintB);
+  });
+
+  it("createEphemeral returns a cert that is not persisted", async () => {
+    const res = await sqladmin.sslCerts.createEphemeral({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { access_token: "tok", public_key: "pk" },
+    });
+    const cert = res.data as SslCertRes;
+    expect(cert.kind).toBe("sql#sslCert");
+    expect(cert.instance).toBe(INSTANCE);
+    expect(cert.commonName).toBeTruthy();
+    expect(cert.sha1Fingerprint).toBe(sha1Hex(cert.cert as string));
+    const expiry = new Date(cert.expirationTime as string).getTime();
+    const create = new Date(cert.createTime as string).getTime();
+    expect(expiry - create).toBeGreaterThan(50 * 60 * 1000);
+    expect(expiry - create).toBeLessThanOrEqual(65 * 60 * 1000);
+
+    await expect(
+      sqladmin.sslCerts.get({
+        project: PROJECT,
+        instance: INSTANCE,
+        sha1Fingerprint: cert.sha1Fingerprint as string,
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    const list = await sqladmin.sslCerts.list({ project: PROJECT, instance: INSTANCE });
+    expect((list.data.items ?? []).map((c) => (c as SslCertRes).sha1Fingerprint)).not.toContain(cert.sha1Fingerprint);
+  });
+
+  it("every sslCerts call on an unknown instance returns 404", async () => {
+    await expect(
+      sqladmin.sslCerts.insert({
+        project: PROJECT,
+        instance: "no-such",
+        requestBody: { commonName: "x" },
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.sslCerts.get({
+        project: PROJECT,
+        instance: "no-such",
+        sha1Fingerprint: "0".repeat(40),
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.sslCerts.list({ project: PROJECT, instance: "no-such" }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.sslCerts.delete({
+        project: PROJECT,
+        instance: "no-such",
+        sha1Fingerprint: "0".repeat(40),
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+    await expect(
+      sqladmin.sslCerts.createEphemeral({
+        project: PROJECT,
+        instance: "no-such",
+        requestBody: { access_token: "t", public_key: "p" },
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+});
+
+describe("sqladmin tiers", () => {
+  it("list returns at least 5 well-formed tiers", async () => {
+    const res = await sqladmin.tiers.list({ project: PROJECT });
+    expect(res.data.kind).toBe("sql#tiersList");
+    const items = (res.data.items ?? []) as TierRes[];
+    expect(items.length).toBeGreaterThanOrEqual(5);
+    for (const tier of items) {
+      expect(tier.kind).toBe("sql#tier");
+      expect(tier.tier).toBeTruthy();
+      expect(Number(tier.RAM)).toBeGreaterThan(0);
+      expect(Number(tier.DiskQuota)).toBeGreaterThan(0);
+      expect(Array.isArray(tier.region)).toBe(true);
+      expect((tier.region as string[]).length).toBeGreaterThan(0);
+      for (const region of tier.region as string[]) {
+        expect(typeof region).toBe("string");
+        expect(region).toBeTruthy();
+      }
+    }
+    const names = items.map((t) => t.tier as string);
+    expect(names.some((t) => t.startsWith("shared-micro"))).toBe(true);
+    expect(names.some((t) => t.startsWith("db-g1-"))).toBe(true);
+    expect(names.some((t) => t.startsWith("db-custom-"))).toBe(true);
+  });
+
+  it("wrong verb on the tiers path returns 405", async () => {
+    await expect(
+      sqladmin.tiers.list({ project: PROJECT }, { method: "POST" }),
+    ).rejects.toMatchObject({ code: 405 });
+  });
+});
+
+describe("sqladmin instance lifecycle", () => {
+  const INSTANCE = "tslife";
+
+  beforeAll(async () => {
+    await makeInstance(INSTANCE);
+  });
+
+  it("restart returns a DONE operation and polls back DONE", async () => {
+    const res = await sqladmin.instances.restart({ project: PROJECT, instance: INSTANCE });
+    const op = res.data as Op;
+    opFields(op, "RESTART", INSTANCE);
+    expect(op.targetLink).not.toContain("/users/");
+    await opPoll(op.name as string);
+  });
+
+  it("failover returns a DONE operation", async () => {
+    const res = await sqladmin.instances.failover({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { failoverContext: { kind: "sql#failoverContext" } },
+    });
+    const op = res.data as Op;
+    opFields(op, "FAILOVER", INSTANCE);
+    await opPoll(op.name as string);
+  });
+
+  it("promoteReplica returns a DONE operation", async () => {
+    const res = await sqladmin.instances.promoteReplica({
+      project: PROJECT,
+      instance: INSTANCE,
+      failover: true,
+    });
+    const op = res.data as Op;
+    opFields(op, "PROMOTE_REPLICA", INSTANCE);
+    await opPoll(op.name as string);
+  });
+
+  it("startReplica and stopReplica return DONE operations", async () => {
+    const start = await sqladmin.instances.startReplica({ project: PROJECT, instance: INSTANCE });
+    const startOp = start.data as Op;
+    opFields(startOp, "START_REPLICA", INSTANCE);
+    await opPoll(startOp.name as string);
+
+    const stop = await sqladmin.instances.stopReplica({ project: PROJECT, instance: INSTANCE });
+    const stopOp = stop.data as Op;
+    opFields(stopOp, "STOP_REPLICA", INSTANCE);
+    await opPoll(stopOp.name as string);
+  });
+
+  it("clone returns a DONE operation targeting the destination instance", async () => {
+    const res = await sqladmin.instances.clone({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { cloneContext: { destinationInstanceName: "tslife-dest" } },
+    });
+    const op = res.data as Op;
+    opFields(op, "CLONE", "tslife-dest");
+    expect(op.targetLink).toContain("tslife-dest");
+    await opPoll(op.name as string);
+  });
+
+  it("clone without destinationInstanceName targets the source instance", async () => {
+    const res = await sqladmin.instances.clone({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: {},
+    });
+    const op = res.data as Op;
+    opFields(op, "CLONE", INSTANCE);
+    await opPoll(op.name as string);
+  });
+
+  it("clone of an unknown instance returns 404", async () => {
+    await expect(
+      sqladmin.instances.clone({
+        project: PROJECT,
+        instance: "no-such",
+        requestBody: { cloneContext: { destinationInstanceName: "dest" } },
+      }),
+    ).rejects.toMatchObject({ code: 404 });
+  });
+
+  it("resetSslConfig removes stored certs and returns a DONE operation", async () => {
+    const inserted = await sqladmin.sslCerts.insert({
+      project: PROJECT,
+      instance: INSTANCE,
+      requestBody: { commonName: "cert-reset" },
+    });
+    const fingerprint = (inserted.data as unknown as SslCertsInsertRes).clientCert?.certInfo?.sha1Fingerprint as string;
+    expect(fingerprint).toBeTruthy();
+
+    const res = await sqladmin.instances.resetSslConfig({
+      project: PROJECT,
+      instance: INSTANCE,
+      mode: "ALL",
+    } as never);
+    const op = res.data as Op;
+    opFields(op, "SQL_OPERATION_TYPE_UNSPECIFIED", INSTANCE);
+    await opPoll(op.name as string);
+
+    await expect(
+      sqladmin.sslCerts.get({ project: PROJECT, instance: INSTANCE, sha1Fingerprint: fingerprint }),
+    ).rejects.toMatchObject({ code: 404 });
+    const list = await sqladmin.sslCerts.list({ project: PROJECT, instance: INSTANCE });
+    expect(list.data.items).toEqual([]);
+  });
+
+  it("wrong verb on a lifecycle path returns 405", async () => {
+    await expect(
+      sqladmin.instances.restart({ project: PROJECT, instance: INSTANCE }, { method: "GET" }),
+    ).rejects.toMatchObject({ code: 405 });
+  });
+
+  it("operations outlive the instance when the instance is deleted", async () => {
+    await makeInstance("tslife-gone");
+    const res = await sqladmin.instances.restart({ project: PROJECT, instance: "tslife-gone" });
+    const op = res.data as Op;
+    await dropInstance("tslife-gone");
+    const got = await sqladmin.operations.get({ project: PROJECT, operation: op.name as string });
+    expect(got.data.status).toBe("DONE");
+  });
+});

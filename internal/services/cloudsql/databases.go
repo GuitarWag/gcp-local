@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"time"
 
 	"github.com/GuitarWag/gcp-local/internal/httpresp"
@@ -124,23 +123,8 @@ func (s *Service) insertDatabase(w http.ResponseWriter, r *http.Request, project
 }
 
 func (s *Service) listDatabases(w http.ResponseWriter, _ *http.Request, project, instance string) {
-	all, err := s.store.List(nsDatabases, fmt.Sprintf("projects/%s/instances/%s/databases/", project, instance))
-	if err != nil {
-		httpresp.Err(w, http.StatusInternalServerError, "list databases: "+err.Error())
-		return
-	}
-	items := make([]Database, 0, len(all))
-	for _, v := range all {
-		var db Database
-		if json.Unmarshal(v, &db) == nil {
-			items = append(items, db)
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	writeJSON(w, http.StatusOK, struct {
-		Kind  string     `json:"kind"`
-		Items []Database `json:"items"`
-	}{Kind: "sql#databasesList", Items: items})
+	writeList(s, w, nsDatabases, fmt.Sprintf("projects/%s/instances/%s/databases/", project, instance), "databases", "sql#databasesList",
+		func(a, b Database) bool { return a.Name < b.Name })
 }
 
 func (s *Service) getDatabase(w http.ResponseWriter, project, instance, name string) {

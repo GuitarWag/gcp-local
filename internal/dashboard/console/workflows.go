@@ -32,7 +32,21 @@ window.__page = function () {
   var execDetailEl = document.getElementById('execution-detail');
   var errorEl = document.getElementById('detail-error');
   var deleteBtn = document.getElementById('delete-btn');
-  var state = { name: '', execSelected: '' };
+  var state = { name: '', id: '', execSelected: '' };
+
+  var outcomeEl = gcp.el('div', { style: 'font-size:12.5px; padding:6px 8px; border-radius:6px; margin:8px 0;' });
+  outcomeEl.hidden = true;
+  deleteBtn.parentNode.insertBefore(outcomeEl, deleteBtn.nextSibling);
+  function showOutcome(msg, kind) {
+    outcomeEl.style.color = kind === 'error' ? '#d93025' : '#1e8e3e';
+    outcomeEl.style.background = kind === 'error' ? '#fce8e6' : '#e6f4ea';
+    outcomeEl.textContent = msg;
+    outcomeEl.hidden = false;
+  }
+  function clearOutcome() {
+    outcomeEl.hidden = true;
+    outcomeEl.textContent = '';
+  }
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -148,15 +162,25 @@ window.__page = function () {
     if (w.callLogLevel) meta.push(w.callLogLevel);
     var li = gcp.listRow(w.id, meta.join(' · '), { active: state.name === w.name, full: w.name, chevron: true });
     li.dataset.key = w.name;
-    var rowDelBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-    rowDelBtn.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      deleteWorkflow(w.name);
+    var rowDelBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+    rowDelBtn.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    var frozenRow = null;
+    gcp.confirmStep(rowDelBtn, {
+      question: function () {
+        frozenRow = { name: w.name, id: w.id };
+        return 'Delete workflow ' + w.id + '?';
+      },
+      onConfirm: function () { return requestDelete(frozenRow.name); },
+      onSuccess: function () { return handleDeleteSuccess(frozenRow.name, frozenRow.id); },
+      onError: function (e) { showError(e.message); },
     });
     li.appendChild(rowDelBtn);
     li.addEventListener('click', function () {
       state.name = w.name;
+      state.id = w.id;
       state.execSelected = '';
+      clearOutcome();
+      deleteBtn.disabled = false;
       setActive(listEl, state.name);
       loadDetail();
     });
@@ -173,7 +197,9 @@ window.__page = function () {
       });
       if (state.name && !rows.some(function (w) { return w.name === state.name; })) {
         state.name = '';
+        state.id = '';
         clearDetail();
+        deleteBtn.disabled = true;
       }
       setActive(listEl, state.name);
     });
@@ -235,19 +261,31 @@ window.__page = function () {
       showError(e.message);
     });
   }
-  function deleteWorkflow(name) {
+  function requestDelete(name) {
     return fetch('/console/api/workflows/workflow?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      if (state.name === name) { state.name = ''; clearDetail(); }
-      clearError();
-      return loadList();
-    }).catch(function (e) {
-      showError(e.message);
     });
   }
-  deleteBtn.addEventListener('click', function () {
-    if (!state.name) { showError('select a workflow first'); return; }
-    deleteWorkflow(state.name);
+  function handleDeleteSuccess(name, id) {
+    showOutcome('deleted ' + id, 'ok');
+    if (state.name === name) {
+      state.name = '';
+      state.id = '';
+      clearDetail();
+      clearError();
+      deleteBtn.disabled = true;
+    }
+    return loadList();
+  }
+  var frozenDelete = null;
+  gcp.confirmStep(deleteBtn, {
+    question: function () {
+      frozenDelete = { name: state.name, id: state.id };
+      return 'Delete workflow ' + frozenDelete.id + '?';
+    },
+    onConfirm: function () { return requestDelete(frozenDelete.name); },
+    onSuccess: function () { return handleDeleteSuccess(frozenDelete.name, frozenDelete.id); },
+    onError: function (e) { showError(e.message); },
   });
   gcp.poll(function () {
     return loadList().then(function () {
