@@ -34,6 +34,12 @@ table.compact tbody tr:last-child td { border-bottom: none; }
 table.compact tbody tr:hover td { background: var(--surface-tinted); }
 table.compact td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.compact td.muted { color: var(--text-secondary); font-family: var(--font-mono); font-size: 12.5px; }
+table.compact td.count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
 
 /* result count line above each table */
 .result-count {
@@ -143,6 +149,10 @@ ul.kv li {
   align-items: center;
   gap: 8px;
   border-left: 3px solid transparent;
+}
+/* li.list-row in ul.kv keeps 4px */
+ul.kv li.list-row {
+  border-left-width: 4px;
 }
 ul.kv li:hover { background: var(--surface-tinted); }
 ul.kv li.active {

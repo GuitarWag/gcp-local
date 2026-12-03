@@ -45,7 +45,24 @@ window.__page = function () {
   }
 
   function relTime(value) {
-    return gcp.time(value, { relative: true }).textContent;
+    return gcp.time(value, { relative: true });
+  }
+
+  function metaLine(parts) {
+    var meta = gcp.el('div', { class: 'list-row-meta' });
+    var first = true;
+    parts.forEach(function (p) {
+      var text = p && p.nodeType ? p.textContent : String(p == null ? '' : p);
+      if (!text) return;
+      if (!first) meta.appendChild(document.createTextNode(' · '));
+      first = false;
+      meta.appendChild(p && p.nodeType ? p : document.createTextNode(text));
+    });
+    return first ? null : meta;
+  }
+
+  function rowMeta(li, meta) {
+    if (meta) li.querySelector('.list-row-body').appendChild(meta);
   }
 
   function fullResourceName() {
@@ -78,21 +95,19 @@ window.__page = function () {
     return gcp.getJSON(url).then(function (data) {
       var buckets = data.buckets || [];
       bucketsEl.innerHTML = '';
-      bucketsEl.innerHTML = '';
-      var buckets = data.buckets || [];
+      bucketsCount.textContent = countText(buckets.length, 'bucket', 'buckets');
       if (buckets.length === 0) {
         gcp.listEmpty(bucketsEl, 'No buckets yet.', '<code>gcloud storage buckets create gs://&lt;bucket&gt;</code>');
-        bucketsCount.textContent = countText(0, 'bucket', 'buckets');
         return;
       }
-      bucketsCount.textContent = countText(buckets.length, 'bucket', 'buckets');
       buckets.forEach(function (b) {
-        var meta = [b.class, b.location, relTime(b.updated)].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.listRow(b.name, meta, {
+        var meta = metaLine([b.class, b.location, relTime(b.updated)]);
+        var li = gcp.listRow(b.name, '', {
           full: 'gs://' + b.name,
           chevron: true,
           active: state.bucket === b.name,
         });
+        rowMeta(li, meta);
         li.dataset.name = b.name;
         li.addEventListener('click', function () {
           state.bucket = b.name;
@@ -115,7 +130,7 @@ window.__page = function () {
 
   function loadObjects() {
     if (!state.bucket) {
-      gcp.listEmpty(objectsEl, 'Select a bucket to see its objects.', '<code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code>');
+      objectsEl.innerHTML = '';
       objectsCount.textContent = '0 objects';
       return;
     }
@@ -123,20 +138,20 @@ window.__page = function () {
     if (!showsRows(objectsEl)) gcp.listLoading(objectsEl);
     return gcp.getJSON(url).then(function (data) {
       objectsEl.innerHTML = '';
-      var objs = data.objects || [];
-      if (objs.length === 0) {
+      var objects = data.objects || [];
+      objectsCount.textContent = countText(objects.length, 'object', 'objects');
+      if (objects.length === 0) {
         gcp.listEmpty(objectsEl, 'No objects in this bucket yet.', '<code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code>');
-        objectsCount.textContent = countText(0, 'object', 'objects');
         return;
       }
-      objectsCount.textContent = countText(objs.length, 'object', 'objects');
-      objs.forEach(function (o) {
-        var meta = [o.size, o.contentType, relTime(o.updated)].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.listRow(o.name, meta, {
+      objects.forEach(function (o) {
+        var meta = metaLine([o.size, o.contentType, relTime(o.updated)]);
+        var li = gcp.listRow(o.name, '', {
           full: 'gs://' + state.bucket + '/' + o.name,
           chevron: true,
           active: state.object === o.name,
         });
+        rowMeta(li, meta);
         li.dataset.name = o.name;
         li.addEventListener('click', function () {
           state.object = o.name;

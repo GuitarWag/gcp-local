@@ -1,0 +1,3 @@
+Added minor
+
+- **Console list rows and times.** The console has one shared list-row component: the short name sits on the left on one line with ellipsis, metadata sits in a smaller grey line under it, the full resource name shows as a title tooltip and in the detail panel with a copy button, and the selected row shows a blue left bar and a tinted background. Times render in the real console format, with relative times where recent change matters. Card and code text wrap inside the cards, and a result count appears above each table. The Cloud Storage page renders its buckets and objects through the component. Part of #666.

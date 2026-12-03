@@ -188,6 +188,19 @@
     return function () { stopped = true; };
   }
 
+  function wireCopyButton() {
+    var btn = document.getElementById('copy-env');
+    var lines = document.getElementById('connect-lines');
+    if (!btn || !lines || !navigator.clipboard) return;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(lines.textContent).then(function () {
+        var original = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = original; }, 1200);
+      }).catch(function () { /* clipboard blocked */ });
+    });
+  }
+
   function childTagFor(el) {
     var tag = el.tagName;
     if (tag === 'UL' || tag === 'OL') return 'li';
@@ -281,7 +294,22 @@
     el.appendChild(block.outer);
   }
 
-  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll, listRow: listRow, time: time, code: code, copyButton: copyButton, breadcrumb: breadcrumb, confirmStep: confirmStep, listLoading: listLoading, listEmpty: listEmpty, listError: listError };
+  window.gcp = {
+    getJSON: getJSON,
+    postJSON: postJSON,
+    el: el,
+    poll: poll,
+    listRow: listRow,
+    time: time,
+    code: code,
+    copyButton: copyButton,
+    breadcrumb: breadcrumb,
+    confirmStep: confirmStep,
+    listLoading: listLoading,
+    listEmpty: listEmpty,
+    listError: listError,
+  };
+
 
   function bindPanels() {
     var sections = document.querySelectorAll('[data-panel]');
@@ -316,8 +344,27 @@
   document.addEventListener('DOMContentLoaded', bindPanels);
 
   document.addEventListener('DOMContentLoaded', function () {
+    var tabs = document.querySelectorAll('.connect-tab');
+    var examples = document.querySelectorAll('.connect-example');
+    if (!tabs.length || !examples.length) return;
+    function select(tab) {
+      var key = tab.getAttribute('data-tab');
+      for (var i = 0; i < tabs.length; i++) {
+        tabs[i].setAttribute('aria-selected', tabs[i] === tab ? 'true' : 'false');
+      }
+      for (var j = 0; j < examples.length; j++) {
+        examples[j].hidden = examples[j].getAttribute('data-example') !== key;
+      }
+    }
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].addEventListener('click', function () { select(this); });
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
       try { window.__page(); } catch (e) { console.error(e); }
     }
+    wireCopyButton();
   });
 })();

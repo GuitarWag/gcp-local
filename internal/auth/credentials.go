@@ -24,19 +24,39 @@ type fakeServiceAccount struct {
 	ClientX509CertURL       string `json:"client_x509_cert_url"`
 }
 
-// WriteFakeCreds writes a fake service-account JSON to ~/.gcp-local/fake-creds.json.
-// The private key is reused from an existing file when it parses as an RSA key;
-// otherwise a fresh RSA-2048 key is generated. tokenURI is recorded verbatim.
-func WriteFakeCreds(project, tokenURI string) (string, error) {
+// FakeCredsPathOrFallback returns FakeCredsPath, or the fallback
+// path used when the home directory cannot be resolved. The CLI
+// and the console both print this path.
+func FakeCredsPathOrFallback() string {
+	path, err := FakeCredsPath()
+	if err != nil {
+		return "/tmp/gcp-local-creds.json"
+	}
+	return path
+}
+
+// FakeCredsPath returns the path WriteFakeCreds writes the fake
+// service-account JSON to (~/.gcp-local/fake-creds.json). It fails when
+// the user home directory cannot be resolved.
+func FakeCredsPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(home, ".gcp-local")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	return filepath.Join(home, ".gcp-local", "fake-creds.json"), nil
+}
+
+// WriteFakeCreds writes a fake service-account JSON to ~/.gcp-local/fake-creds.json.
+// The private key is reused from an existing file when it parses as an RSA key;
+// otherwise a fresh RSA-2048 key is generated. tokenURI is recorded verbatim.
+func WriteFakeCreds(project, tokenURI string) (string, error) {
+	path, err := FakeCredsPath()
+	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "fake-creds.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
+	}
 	privateKey, err := resolvePrivateKey(path)
 	if err != nil {
 		return "", err
