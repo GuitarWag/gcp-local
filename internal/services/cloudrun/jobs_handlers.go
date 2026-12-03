@@ -1,0 +1,252 @@
+package cloudrun
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var jobsJobMu sync.Mutex
+
+// Routes the jobs collection under /v2/projects/{p}/locations/{loc}/jobs.
+// The operations path is claimed by the caller before this is consulted.
+func (s *Service) jobsHandleV2(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if len(parts) == 5 {
+		switch r.Method {
+		case http.MethodPost:
+			s.jobsCreate(w, r, parts[1], parts[3])
+		case http.MethodGet:
+			s.jobsList(w, r, parts[1], parts[3])
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return true
+	}
+	head := parts[5]
+	if strings.Contains(head, ":") {
+		// Part 1 ships no jobs:run; any colon-verb falls through.
+		return false
+	}
+	if len(parts) == 6 {
+		s.jobsItem(w, r, parts)
+		return true
+	}
+	if len(parts) >= 7 && parts[6] == "executions" {
+		return s.jobsExecutionsStub(w, r, parts[1], parts[3], parts)
+	}
+	return false
+}
+
+// jobsItem routes the /jobs/{job} item path.
+func (s *Service) jobsItem(w http.ResponseWriter, r *http.Request, parts []string) {
+	switch r.Method {
+	case http.MethodGet:
+		s.jobsGet(w, parts)
+	case http.MethodPatch:
+		s.jobsPatch(w, r, parts)
+	case http.MethodDelete:
+		s.jobsDelete(w, parts)
+	default:
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// jobInput is the wire shape of a Job as sent by the client. The template is
+// validated separately so taskCount and parallelism can surface as 400s.
+type jobInput struct {
+	Name     string            `json:"name"`
+	Template *jobTemplateInput `json:"template"`
+}
+
+func (s *Service) loadJobByParts(parts []string) *jobRecord {
+	return s.loadJob(jobName(parts[1], parts[3], parts[5]))
+}
+
+// jobsCreate records a new Job (body is the Job itself) and returns an
+// immediately-done operation.
+func (s *Service) jobsCreate(w http.ResponseWriter, r *http.Request, project, loc string) {
+	var body jobInput
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid json")
+		return
+	}
+	id := r.URL.Query().Get("jobId")
+	if id == "" {
+		id = body.Name
+		if idx := strings.LastIndex(id, "/"); idx >= 0 {
+			id = id[idx+1:]
+		}
+	}
+	if id == "" {
+		writeJobsError(w, http.StatusBadRequest, 3, "jobId is required")
+		return
+	}
+	if !validJobID(id) {
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid jobId %q")
+		return
+	}
+	tmpl, errMsg := normalizeTemplate(body.Template)
+	if errMsg != "" {
+		writeJobsError(w, http.StatusBadRequest, 3, errMsg)
+		return
+	}
+	name := jobName(project, loc, id)
+	if _, err := s.store.Get(nsJobs, name); err == nil {
+		writeJobsError(w, http.StatusConflict, 6, fmt.Sprintf("Job %s already exists.", id))
+		return
+	}
+	now := time.Now().UTC()
+	rec := &jobRecord{
+		Name:       name,
+		UID:        jobUID(),
+		Generation: 1,
+		CreateTime: now,
+		UpdateTime: now,
+		Template:   tmpl,
+	}
+	if err := s.storeJob(rec); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	op := jobsOperationFor(project, loc, true, true, jobView(rec), jobView(rec), jobsJobResponseType)
+	_ = s.putJobsOperation(&op)
+	writeJSON(w, http.StatusOK, op)
+}
+
+// jobsList serves jobs sorted by createTime descending.
+func (s *Service) jobsList(w http.ResponseWriter, r *http.Request, project, loc string) {
+	prefix := fmt.Sprintf("projects/%s/locations/%s/jobs/", project, loc)
+	raw, _ := s.store.List(nsJobs, prefix)
+	items := []jobRecord{}
+	for _, v := range raw {
+		var rec jobRecord
+		if json.Unmarshal(v, &rec) == nil {
+			items = append(items, rec)
+		}
+	}
+	sortedJobsDesc(items)
+	offset := pageOffset(r.URL.Query().Get("pageToken"))
+	pageSize := 0
+	if v := r.URL.Query().Get("pageSize"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			pageSize = n
+		}
+	}
+	show := items
+	if offset >= len(show) {
+		show = []jobRecord{}
+	} else {
+		show = items[offset:]
+	}
+	next := ""
+	if pageSize > 0 && len(show) > pageSize {
+		next = nextPage(offset + pageSize)
+		show = show[:pageSize]
+	}
+	items = show
+	page := []map[string]any{}
+	for i := range items {
+		page = append(page, jobView(&items[i]))
+	}
+	body := map[string]any{"jobs": page}
+	if next != "" {
+		body["nextPageToken"] = next
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// jobsGet serves one job.
+func (s *Service) jobsGet(w http.ResponseWriter, parts []string) {
+	rec := s.loadJobByParts(parts)
+	if rec == nil {
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		return
+	}
+	writeJSON(w, http.StatusOK, jobView(rec))
+}
+
+// jobsPatch updates the mutable template and bumps generation.
+func (s *Service) jobsPatch(w http.ResponseWriter, r *http.Request, parts []string) {
+	name := jobName(parts[1], parts[3], parts[5])
+	rec := s.loadJob(name)
+	if rec == nil {
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		return
+	}
+	var body jobInput
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid json")
+		return
+	}
+	tmpl, errMsg := normalizeTemplate(body.Template)
+	if errMsg != "" {
+		writeJobsError(w, http.StatusBadRequest, 3, errMsg)
+		return
+	}
+	now := time.Now().UTC()
+	rec.Template = tmpl
+	rec.Generation++
+	rec.UpdateTime = now
+	if err := s.storeJob(rec); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	op := jobsOperationFor(parts[1], parts[3], true, true, jobView(rec), jobView(rec), jobsJobResponseType)
+	_ = s.putJobsOperation(&op)
+	writeJSON(w, http.StatusOK, op)
+}
+
+// jobsDelete deletes the job record and returns an immediately-done operation.
+func (s *Service) jobsDelete(w http.ResponseWriter, parts []string) {
+	name := jobName(parts[1], parts[3], parts[5])
+	rec := s.loadJob(name)
+	if rec == nil {
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		return
+	}
+	jobsJobMu.Lock()
+	_ = s.deleteJobLocked(rec)
+	jobsJobMu.Unlock()
+	op := jobsOperationFor(parts[1], parts[3], true, true, jobView(rec), jobView(rec), jobsJobResponseType)
+	_ = s.putJobsOperation(&op)
+	writeJSON(w, http.StatusOK, op)
+}
+
+// deleteJobLocked performs the delete under jobsJobMu.
+func (s *Service) deleteJobLocked(rec *jobRecord) error {
+	return s.store.Delete(nsJobs, rec.Name)
+}
+
+// jobsExecutionsStub serves the /jobs/{job}/executions/... subtree for a job
+// with no executions: the list answers 200 empty, every other path answers
+// 404 NOT_FOUND. Executions and tasks land with the scheduler in part 2.
+func (s *Service) jobsExecutionsStub(w http.ResponseWriter, r *http.Request, project, loc string, parts []string) bool {
+	jobID := parts[5]
+	if s.loadJob(jobName(project, loc, jobID)) == nil {
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", jobID))
+		return true
+	}
+	if len(parts) == 7 {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"executions": []map[string]any{}})
+		return true
+	}
+	if len(parts) == 9 && parts[8] == "tasks" {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tasks": []map[string]any{}})
+		return true
+	}
+	// Execution items, cancel, delete and task items: not served in part 1.
+	writeJobsError(w, http.StatusNotFound, 5, "execution not found")
+	return true
+}

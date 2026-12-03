@@ -129,6 +129,14 @@ func (s *Service) HandleV2(w http.ResponseWriter, r *http.Request, parts []strin
 	if s.kind == KindFunction {
 		return s.functionsHandleV2(w, r, parts)
 	}
+	if len(parts) >= 5 {
+		switch parts[4] {
+		case segJobs:
+			return s.jobsHandleV2(w, r, parts)
+		case segOperations:
+			return s.jobsOperationsHandleV2(w, r, parts)
+		}
+	}
 	if len(parts) < 5 || parts[4] != s.collectionSeg() {
 		return false
 	}
