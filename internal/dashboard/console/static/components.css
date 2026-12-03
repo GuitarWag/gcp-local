@@ -150,6 +150,10 @@ ul.kv li {
   gap: 8px;
   border-left: 3px solid transparent;
 }
+/* li.list-row in ul.kv keeps 4px */
+ul.kv li.list-row {
+  border-left-width: 4px;
+}
 ul.kv li:hover { background: var(--surface-tinted); }
 ul.kv li.active {
   background: var(--primary-light);
