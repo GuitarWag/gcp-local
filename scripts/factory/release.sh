@@ -16,12 +16,19 @@ run() { if [ -n "$DRY" ]; then log "dry-run: $*"; else "$@"; fi; }
 
 # Prints green, red or pending for a PR.
 pr_state() {
-  gh pr view "$1" -R "$REPO" --json mergeable,statusCheckRollup -q '
-    [.statusCheckRollup[] | (.conclusion // .state // "")] as $c
+  local json id
+  json=$(gh pr view "$1" -R "$REPO" --json mergeable,statusCheckRollup)
+  # GitHub cancels a job that gets no runner; retry it.
+  for id in $(jq -r '[.statusCheckRollup[] | select(.conclusion == "CANCELLED") | .detailsUrl
+      | capture("/runs/(?<id>[0-9]+)").id] | unique | .[]' <<<"$json"); do
+    log "PR #$1: rerun cancelled CI run $id" >&2
+    run gh run rerun "$id" -R "$REPO" --failed >&2
+  done
+  jq -r '[.statusCheckRollup[] | (.conclusion // .state // "")] as $c
     | if .mergeable == "CONFLICTING" then "conflict"
-      elif ($c | any(. == "FAILURE" or . == "CANCELLED" or . == "TIMED_OUT" or . == "ERROR" or . == "ACTION_REQUIRED")) then "red"
+      elif ($c | any(. == "FAILURE" or . == "TIMED_OUT" or . == "ERROR" or . == "ACTION_REQUIRED")) then "red"
       elif ($c | length) > 0 and ($c | all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL")) and .mergeable == "MERGEABLE" then "green"
-      else "pending" end'
+      else "pending" end' <<<"$json"
 }
 
 open_pr_for() {
