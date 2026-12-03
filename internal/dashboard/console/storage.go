@@ -210,7 +210,7 @@ func buildStoragePanel(host string) storagePanelView {
 	p := storagePanelView{
 		Title:       "About this service",
 		Description: storageDescription,
-		EnvVar:      "export STORAGE_EMULATOR_HOST=" + host,
+		EnvVar:      "export STORAGE_EMULATOR_HOST=http://" + host,
 		Divergences: template.HTML(storageDivergences),
 		DocsURL:     storageDocsURL,
 		StorageKey:  "gcp-local:panel:storage",

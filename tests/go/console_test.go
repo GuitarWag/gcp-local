@@ -977,7 +977,9 @@ func TestConsoleStorageAboutPanel(t *testing.T) {
 	if !strings.Contains(html, "STORAGE_EMULATOR_HOST=") {
 		t.Errorf("body missing STORAGE_EMULATOR_HOST= export line")
 	}
-	if !strings.Contains(html, "STORAGE_EMULATOR_HOST="+em.Host) {
+	// em.Host is the bare host with no scheme; the export line keeps the
+	// http:// scheme prefix its SDK expects.
+	if !strings.Contains(html, "STORAGE_EMULATOR_HOST=http://"+em.Host) {
 		t.Errorf("body missing export line with request Host %q", em.Host)
 	}
 
