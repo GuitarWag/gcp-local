@@ -372,6 +372,7 @@ func (s *Service) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"TotalCount":   len(s.pages),
 		"Endpoint":     endpoint,
 		"Project":      s.opts.Project,
+		"Connect":      s.connectData(endpoint),
 	})
 }
 

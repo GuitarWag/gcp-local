@@ -49,11 +49,25 @@
     return function () { stopped = true; };
   }
 
+  function wireCopyButton() {
+    var btn = document.getElementById('copy-env');
+    var lines = document.getElementById('connect-lines');
+    if (!btn || !lines || !navigator.clipboard) return;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(lines.textContent).then(function () {
+        var original = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = original; }, 1200);
+      }).catch(function () { /* clipboard blocked */ });
+    });
+  }
+
   window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll };
 
   document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {
       try { window.__page(); } catch (e) { console.error(e); }
     }
+    wireCopyButton();
   });
 })();
