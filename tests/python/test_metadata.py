@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import sys
 
 import requests
 
@@ -51,6 +52,12 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     # in a module-level global at import time, so patch both.
     monkeypatch.setenv("GCE_METADATA_HOST", emulator_url.replace("http://", ""))
 
+    # google-api-core >= 2.45 imports google.auth.compute_engine during test
+    # collection, so cached modules may hold the default host; re-import re-captures the env var.
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine", raising=False)
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine._metadata", raising=False)
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine.credentials", raising=False)
+
     from google.auth.compute_engine import _metadata
 
     monkeypatch.setattr(
@@ -58,6 +65,13 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     )
 
     import google.auth.transport.requests as g_requests
+
+    # _GCE_METADATA_HOST is captured when the module is imported, so an
+    # earlier test that imported it already froze the default host. Patch
+    # the captured value to stay independent of import order.
+    monkeypatch.setattr(
+        _metadata, "_GCE_METADATA_HOST", emulator_url.replace("http://", "")
+    )
 
     request = g_requests.Request()
     # Skip _metadata.ping() — it probes 169.254.169.254 by default rather

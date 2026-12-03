@@ -26,6 +26,13 @@ window.__page = function () {
   var downloadBtn = document.getElementById('download');
   var state = { bucket: '', object: '' };
 
+  function showsRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
@@ -33,34 +40,52 @@ window.__page = function () {
   }
 
   function loadBuckets() {
-    return gcp.getJSON('/console/api/storage/buckets').then(function (data) {
+    var url = '/console/api/storage/buckets';
+    if (!showsRows(bucketsEl)) gcp.listLoading(bucketsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var buckets = data.buckets || [];
       bucketsEl.innerHTML = '';
-      (data.buckets || []).forEach(function (b) {
+      if (buckets.length === 0) {
+        gcp.listEmpty(bucketsEl, 'No buckets yet.', '<code>gcloud storage buckets create gs://&lt;bucket&gt;</code>');
+        return;
+      }
+      buckets.forEach(function (b) {
         var meta = [b.class, b.location, b.created].filter(function (v) { return v; }).join(' · ');
         var li = gcp.el('li', { 'data-name': b.name }, [
           gcp.el('span', { text: b.name }),
           meta ? gcp.el('small', { text: meta }) : null,
         ]);
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; setActive(bucketsEl, b.name); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
+        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; deleteBtn.disabled = true; setActive(bucketsEl, b.name); gcp.listLoading(objectsEl); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
         bucketsEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(bucketsEl, url, e.message);
     });
   }
   function loadObjects() {
-    if (!state.bucket) { objectsEl.innerHTML = ''; return; }
-    return gcp.getJSON('/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket)).then(function (data) {
+    if (!state.bucket) return;
+    var url = '/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket);
+    if (!showsRows(objectsEl)) gcp.listLoading(objectsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var objects = data.objects || [];
       objectsEl.innerHTML = '';
-      (data.objects || []).forEach(function (o) {
+      if (objects.length === 0) {
+        gcp.listEmpty(objectsEl, 'No objects in this bucket yet.', '<code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code>');
+        return;
+      }
+      objects.forEach(function (o) {
         var meta = [o.size, o.contentType, o.updated, o.md5].filter(function (v) { return v; }).join(' · ');
         var li = gcp.el('li', { 'data-name': o.name }, [
           gcp.el('span', { text: o.name }),
           meta ? gcp.el('small', { text: meta }) : null,
         ]);
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.object = o.name; setActive(objectsEl, o.name); loadPreview(); });
+        li.addEventListener('click', function () { state.object = o.name; deleteBtn.disabled = false; setActive(objectsEl, o.name); loadPreview(); });
         objectsEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(objectsEl, url, e.message);
     });
   }
   function loadPreview() {
@@ -93,23 +118,34 @@ window.__page = function () {
     }).catch(function (e) { uploadStatus.textContent = 'error: ' + e.message; });
   });
 
-  deleteBtn.addEventListener('click', function () {
-    if (!state.bucket) { deleteStatus.textContent = 'select a bucket first'; return; }
-    fetch('/console/api/storage/object?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object), { method: 'DELETE' }).then(function (res) {
-      if (res.status === 204) {
-        deleteStatus.textContent = 'deleted ' + state.object;
-        loadObjects();
+  var frozenDelete = null;
+  gcp.confirmStep(deleteBtn, {
+    question: function () {
+      frozenDelete = { bucket: state.bucket, object: state.object };
+      return 'Delete object ' + frozenDelete.object + '?';
+    },
+    onConfirm: function () {
+      return fetch('/console/api/storage/object?bucket=' + encodeURIComponent(frozenDelete.bucket) + '&object=' + encodeURIComponent(frozenDelete.object), { method: 'DELETE' }).then(function (res) {
+        if (res.status === 204) return;
+        return res.text().then(function (t) {
+          var msg = t;
+          try { msg = JSON.parse(t).error.message; } catch (e) {}
+          throw new Error(msg);
+        });
+      });
+    },
+    onSuccess: function () {
+      deleteStatus.textContent = 'deleted ' + frozenDelete.object;
+      if (state.bucket === frozenDelete.bucket && state.object === frozenDelete.object) {
+        state.object = '';
         previewTitle.textContent = 'Preview';
         previewMeta.innerHTML = '';
         previewBody.textContent = 'Select an object to preview.';
-      } else {
-        res.text().then(function (t) {
-          var msg = t;
-          try { msg = JSON.parse(t).error.message; } catch (e) {}
-          deleteStatus.textContent = 'error: ' + msg;
-        });
+        deleteBtn.disabled = true;
       }
-    }).catch(function (e) { deleteStatus.textContent = 'error: ' + e.message; });
+      loadObjects();
+    },
+    onError: function (e) { deleteStatus.textContent = 'error: ' + e.message; },
   });
 
   downloadBtn.addEventListener('click', function () {

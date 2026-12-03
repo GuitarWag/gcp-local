@@ -23,12 +23,31 @@ var tmplFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
+//go:embed data/pubsub.json
+var pubsubPanelJSON []byte
+
+// pubSubPanelData returns the generated Pub/Sub panel data. The embed file
+// is committed, so an empty slice means the build was produced without it.
+func pubSubPanelData() ([]byte, error) {
+	if len(pubsubPanelJSON) == 0 {
+		return nil, fmt.Errorf("embed data/pubsub.json is empty")
+	}
+	return pubsubPanelJSON, nil
+}
+
 const iamcredentialsPageID = "iamcredentials"
 
 // iconToken is the material-symbols ligature for the IAM Credentials
 // sidebar entry; metadata.go spells the same string for a sub-path and a
 // JSON key, so the literal here would trip the repeated-string lint.
 const iconToken = "token"
+
+// Row/nav map keys the shared row map and nav builder carry into the
+// template; single-sourced so the strings cannot drift.
+const (
+	labelKey = "Label"
+	hrefKey  = "Href"
+)
 
 // Options wires the console to its sibling services. Any service left nil
 // is treated as disabled — the corresponding page is hidden from the
@@ -277,16 +296,6 @@ type Service struct {
 	pages   []page // ordered sidebar entries
 }
 
-type page struct {
-	ID         string
-	HealthName string
-	Label      string
-	Href       string
-	Icon       string // material-symbols ligature name
-	Endpoint   string // shown on the overview row; not an exact URL, just the obvious surface
-	Enabled    bool
-}
-
 func New(store state.Store, opts Options) (*Service, error) {
 	t, err := template.New("").ParseFS(tmplFS, "templates/*.html")
 	if err != nil {
@@ -296,36 +305,13 @@ func New(store state.Store, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("static fs: %w", err)
 	}
+	pages := buildPages(opts)
 	s := &Service{
 		store:   store,
 		opts:    opts,
 		tmpls:   t,
 		staticH: http.StripPrefix("/console/static/", http.FileServer(http.FS(sub))),
-	}
-	s.pages = []page{
-		{ID: "logging", HealthName: "logging", Label: "Cloud Logging", Href: "/console/logging", Icon: "receipt_long", Endpoint: "/v2/entries:*", Enabled: opts.Logging != nil},
-		{ID: "storage", HealthName: "storage", Label: "Cloud Storage", Href: "/console/storage", Icon: "folder", Endpoint: "/storage/v1/b", Enabled: opts.Storage != nil},
-		{ID: "pubsub", HealthName: "pubsub", Label: "Pub/Sub", Href: "/console/pubsub", Icon: "swap_horiz", Endpoint: "/v1/projects/*/topics, gRPC", Enabled: opts.PubSub != nil},
-		{ID: "firestore", HealthName: "firestore", Label: "Firestore", Href: "/console/firestore", Icon: "database", Endpoint: "gRPC (firestore.v1)", Enabled: opts.Firestore != nil},
-		{ID: "secrets", HealthName: "secretmanager", Label: "Secret Manager", Href: "/console/secrets", Icon: "lock", Endpoint: "/v1/projects/*/secrets", Enabled: opts.Secrets != nil},
-		{ID: "tasks", HealthName: "tasks", Label: "Cloud Tasks", Href: "/console/tasks", Icon: "task_alt", Endpoint: "/v2/projects/*/queues", Enabled: opts.Tasks != nil},
-		{ID: "scheduler", HealthName: "scheduler", Label: "Cloud Scheduler", Href: "/console/scheduler", Icon: "schedule", Endpoint: "/v1/projects/*/jobs", Enabled: opts.Scheduler != nil},
-		{ID: "kms", HealthName: "kms", Label: "Cloud KMS", Href: "/console/kms", Icon: "vpn_key", Endpoint: "/v1/projects/*/keyRings", Enabled: opts.KMS != nil},
-		{ID: "monitoring", HealthName: "monitoring", Label: "Cloud Monitoring", Href: "/console/monitoring", Icon: "show_chart", Endpoint: "/v3/projects/*/timeSeries", Enabled: opts.Monitoring != nil},
-		{ID: "bigquery", HealthName: "bigquery", Label: "BigQuery", Href: "/console/bigquery", Icon: "table_chart", Endpoint: "/bigquery/v2/projects/*", Enabled: opts.BigQuery != nil},
-		{ID: "cloudsql", HealthName: "cloudsql", Label: "Cloud SQL", Href: "/console/cloudsql", Icon: "storage", Endpoint: "/sql/v1beta4 + pg wire", Enabled: opts.CloudSQL != nil},
-		{ID: "serviceusage", HealthName: "serviceusage", Label: "Service Usage", Href: "/console/serviceusage", Icon: "api", Endpoint: "/v1/projects/*/services", Enabled: opts.ServiceUsage != nil},
-		{ID: workflowsPageID, HealthName: workflowsPageID, Label: "Workflows", Href: "/console/workflows", Icon: "account_tree", Endpoint: "/v1/projects/*/locations/*/workflows", Enabled: opts.Workflows != nil},
-		{ID: cloudbuildPageID, HealthName: cloudbuildPageID, Label: "Cloud Build", Href: "/console/" + cloudbuildPageID, Icon: "build", Endpoint: "/v1/projects/*/builds", Enabled: opts.CloudBuild != nil},
-		{ID: "cloudrun", HealthName: "cloudrun", Label: "Cloud Run", Href: "/console/cloudrun", Icon: "rocket_launch", Endpoint: "/v2/projects/*/services", Enabled: opts.CloudRun != nil},
-		{ID: "functions", HealthName: "functions", Label: "Cloud Functions", Href: "/console/functions", Icon: "functions", Endpoint: "/v2/projects/*/functions", Enabled: opts.Functions != nil},
-		{ID: "memorystore", HealthName: "memorystore", Label: "Memorystore", Href: "/console/memorystore", Icon: "memory", Endpoint: "Redis on its own port", Enabled: opts.Memorystore != nil},
-		{ID: bigtableID, HealthName: bigtableID, Label: "Bigtable", Href: "/console/" + bigtableID, Icon: "view_module", Endpoint: "gRPC (bigtable.v2)", Enabled: opts.Bigtable != nil},
-		{ID: spannerPageID, HealthName: spannerPageID, Label: "Spanner", Href: "/console/spanner", Icon: "hub", Endpoint: "gRPC (spanner.v1)", Enabled: opts.Spanner != nil},
-		{ID: iamadminPageID, HealthName: "iamadmin", Label: "IAM Admin", Href: "/console/iamadmin", Icon: "key", Endpoint: "/v1/projects/*/serviceAccounts", Enabled: opts.IAMAdmin != nil},
-		{ID: iamcredentialsPageID, HealthName: "iamcredentials", Label: "IAM Credentials", Href: "/console/iamcredentials", Icon: iconToken, Endpoint: "/v1/projects/-/serviceAccounts/*:generate*Token", Enabled: opts.IAMCredentials != nil},
-		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/metadata", Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
-		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/gemini", Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
+		pages:   pages,
 	}
 	return s, nil
 }
@@ -338,42 +324,6 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/console/", s.routePage)
 	mux.Handle("/console/static/", s.staticH)
 	mux.HandleFunc("/console/api/", s.routeAPI)
-}
-
-func (s *Service) handleIndex(w http.ResponseWriter, r *http.Request) {
-	summary := make([]map[string]any, 0, len(s.pages))
-	enabled := 0
-	for _, p := range s.pages {
-		row := map[string]any{
-			"Label":    p.Label,
-			"Href":     p.Href,
-			"Endpoint": p.Endpoint,
-			"Enabled":  p.Enabled,
-			"Status":   "disabled",
-		}
-		if p.Enabled {
-			enabled++
-			row["Status"] = "ready"
-			if s.opts.Health != nil {
-				if st, ok := s.opts.Health.Lookup(p.HealthName); ok {
-					row["Status"] = string(st)
-				}
-			}
-		}
-		summary = append(summary, row)
-	}
-	endpoint := r.Host
-	if endpoint == "" {
-		endpoint = "localhost:4443"
-	}
-	s.render(w, "index.html", "Overview", "", map[string]any{
-		"Summary":      summary,
-		"EnabledCount": enabled,
-		"TotalCount":   len(s.pages),
-		"Endpoint":     endpoint,
-		"Project":      s.opts.Project,
-		"Connect":      s.connectData(endpoint),
-	})
 }
 
 // routePage dispatches /console/<service> to the per-service handler.
@@ -423,8 +373,8 @@ func (s *Service) routeAPI(w http.ResponseWriter, r *http.Request) {
 func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID string, data map[string]any) {
 	nav := make([]map[string]any, 0, len(s.pages))
 	nav = append(nav, map[string]any{
-		"Label":  "Overview",
-		"Href":   "/console",
+		labelKey: "Overview",
+		hrefKey:  "/console",
 		"Icon":   "dashboard",
 		"Active": activeID == "",
 	})
@@ -433,8 +383,8 @@ func (s *Service) render(w http.ResponseWriter, contentTmpl, title, activeID str
 			continue
 		}
 		nav = append(nav, map[string]any{
-			"Label":  p.Label,
-			"Href":   p.Href,
+			labelKey: p.Label,
+			hrefKey:  p.Href,
 			"Icon":   p.Icon,
 			"Active": p.ID == activeID,
 		})

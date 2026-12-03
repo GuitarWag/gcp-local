@@ -15,7 +15,6 @@ const (
 const spannerPageJS = `
 window.__page = function () {
   var dbEl = document.getElementById('databases');
-  var emptyEl = document.getElementById('empty-note');
   var tablesEl = document.getElementById('tables');
   var ddlEl = document.getElementById('ddl');
   var sessEl = document.getElementById('sessions');
@@ -24,6 +23,15 @@ window.__page = function () {
   var surfaceEl = document.getElementById('surface');
   var state = { database: '' };
 
+  var preTablesHTML = tablesEl.innerHTML;
+  var preDDLHTML = ddlEl.innerHTML;
+
+  function showsRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
@@ -36,53 +44,85 @@ window.__page = function () {
     });
   }
   function loadDatabases() {
-    return gcp.getJSON('/console/api/spanner/databases').then(function (data) {
+    var url = '/console/api/spanner/databases';
+    if (!showsRows(dbEl)) gcp.listLoading(dbEl);
+    return gcp.getJSON(url).then(function (data) {
       var dbs = data.databases || [];
-      emptyEl.hidden = dbs.length > 0;
       dbEl.innerHTML = '';
-      dbs.forEach(function (db) {
-        var li = gcp.el('li', { 'data-key': db.name, text: db.id });
-        li.appendChild(gcp.el('small', { text: (db.tables || 0) + ' tables · ' + (db.ddlStatements || 0) + ' ddl' }));
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () {
-          state.database = db.name;
-          setActive(dbEl, db.name);
-          detailTitle.textContent = 'Database · ' + db.id;
-          loadDetail();
+      if (dbs.length === 0) {
+        gcp.listEmpty(dbEl, 'No databases yet.', '<code>gcloud spanner databases create &lt;database&gt; --instance &lt;instance&gt;</code>');
+      } else {
+        dbs.forEach(function (db) {
+          var li = gcp.el('li', { 'data-key': db.name, text: db.id });
+          li.appendChild(gcp.el('small', { text: (db.tables || 0) + ' tables · ' + (db.ddlStatements || 0) + ' ddl' }));
+          li.style.cursor = 'pointer';
+          li.addEventListener('click', function () {
+            state.database = db.name;
+            setActive(dbEl, db.name);
+            detailTitle.textContent = 'Database · ' + db.id;
+            gcp.listLoading(tablesEl);
+            gcp.listLoading(ddlEl);
+            loadDetail();
+          });
+          dbEl.appendChild(li);
         });
-        dbEl.appendChild(li);
-      });
+      }
       if (state.database && !dbs.some(function (d) { return d.name === state.database; })) {
         state.database = '';
         detailTitle.textContent = 'Database';
-        tablesEl.innerHTML = '';
-        ddlEl.innerHTML = '';
+        tablesEl.innerHTML = preTablesHTML;
+        ddlEl.innerHTML = preDDLHTML;
       }
+    }).catch(function (e) {
+      gcp.listError(dbEl, url, e.message);
     });
   }
   function loadDetail() {
     if (!state.database) return Promise.resolve();
+    var tablesURL = '/console/api/spanner/tables?database=' + encodeURIComponent(state.database);
+    var ddlURL = '/console/api/spanner/ddl?database=' + encodeURIComponent(state.database);
+    var tablesCmd = '<code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl=\'CREATE TABLE …\'</code>';
+    if (!showsRows(tablesEl)) gcp.listLoading(tablesEl);
+    if (!showsRows(ddlEl)) gcp.listLoading(ddlEl);
     return Promise.all([
-      gcp.getJSON('/console/api/spanner/tables?database=' + encodeURIComponent(state.database)),
-      gcp.getJSON('/console/api/spanner/ddl?database=' + encodeURIComponent(state.database)),
-    ]).then(function (results) {
-      tablesEl.innerHTML = '';
-      (results[0].tables || []).forEach(function (t) {
-        tablesEl.appendChild(gcp.el('tr', null, [
-          gcp.el('td', { text: t.name }),
-          gcp.el('td', { text: String(t.rows) }),
-        ]));
-      });
-      ddlEl.innerHTML = '';
-      (results[1].statements || []).forEach(function (stmt) {
-        ddlEl.appendChild(gcp.el('li', { text: stmt }));
-      });
-    });
+      gcp.getJSON(tablesURL).then(function (t) {
+        var rows = t.tables || [];
+        tablesEl.innerHTML = '';
+        if (rows.length === 0) {
+          gcp.listEmpty(tablesEl, 'No tables yet.', tablesCmd);
+          return;
+        }
+        rows.forEach(function (tb) {
+          tablesEl.appendChild(gcp.el('tr', null, [
+            gcp.el('td', { text: tb.name }),
+            gcp.el('td', { text: String(tb.rows) }),
+          ]));
+        });
+      }).catch(function (e) { gcp.listError(tablesEl, tablesURL, e.message); }),
+      gcp.getJSON(ddlURL).then(function (d) {
+        var stmts = d.statements || [];
+        ddlEl.innerHTML = '';
+        if (stmts.length === 0) {
+          gcp.listEmpty(ddlEl, 'No recorded DDL yet.', tablesCmd);
+          return;
+        }
+        stmts.forEach(function (stmt) {
+          ddlEl.appendChild(gcp.el('li', { text: stmt }));
+        });
+      }).catch(function (e) { gcp.listError(ddlEl, ddlURL, e.message); }),
+    ]);
   }
   function loadSessions() {
-    return gcp.getJSON('/console/api/spanner/sessions').then(function (data) {
+    var url = '/console/api/spanner/sessions';
+    if (!showsRows(sessEl)) gcp.listLoading(sessEl);
+    return gcp.getJSON(url).then(function (data) {
+      var sessions = data.sessions || [];
       sessEl.innerHTML = '';
-      (data.sessions || []).forEach(function (s) {
+      if (sessions.length === 0) {
+        gcp.listEmpty(sessEl, 'No sessions yet.', 'Open one with the <code>Cloud Spanner</code> SDK.');
+        return;
+      }
+      sessions.forEach(function (s) {
         sessEl.appendChild(gcp.el('tr', null, [
           gcp.el('td', { text: s.name }),
           gcp.el('td', { text: s.database || '' }),
@@ -91,6 +131,8 @@ window.__page = function () {
           gcp.el('td', { text: s.lastUsed || '' }),
         ]));
       });
+    }).catch(function (e) {
+      gcp.listError(sessEl, url, e.message);
     });
   }
   gcp.poll(function () {

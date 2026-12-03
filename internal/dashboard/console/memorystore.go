@@ -12,17 +12,35 @@ window.__page = function () {
   var portEl = document.getElementById('port');
   var countEl = document.getElementById('keycount');
   var listEl = document.getElementById('keys');
+
+  function hasItems() {
+    for (var i = 0; i < listEl.children.length; i++) {
+      if (!listEl.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function load() {
-    return gcp.getJSON('/console/api/memorystore/status').then(function (data) {
+    var url = '/console/api/memorystore/status';
+    if (!hasItems()) gcp.listLoading(listEl);
+    return gcp.getJSON(url).then(function (data) {
       hostEl.textContent = data.host || '127.0.0.1';
       portEl.textContent = String(data.port || '');
       countEl.textContent = String(data.keyCount || 0);
+      var keys = data.keys || [];
+      if (!keys.length) {
+        gcp.listEmpty(listEl, 'No keys yet.', '<code>redis-cli -h 127.0.0.1 -p &lt;port&gt; SET &lt;key&gt; &lt;value&gt;</code>');
+        return;
+      }
       listEl.innerHTML = '';
-      (data.keys || []).forEach(function (k) {
+      keys.forEach(function (k) {
         listEl.appendChild(gcp.el('li', { text: k }));
       });
+    }).catch(function (e) {
+      gcp.listError(listEl, url, e.message);
     });
   }
+
   gcp.poll(load, 2000);
 };
 `

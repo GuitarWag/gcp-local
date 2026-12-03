@@ -12,9 +12,19 @@ window.__page = function () {
   var qEl = document.getElementById('queues');
   var tEl = document.getElementById('tasks');
   var tTitle = document.getElementById('tasks-title');
+  var queuesURL = '/console/api/tasks/queues';
+  function tasksURL(queue) {
+    return '/console/api/tasks/tasks?queue=' + encodeURIComponent(queue);
+  }
   var tableEl = document.querySelector('table.compact');
   var state = { queue: '' };
 
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
@@ -41,23 +51,49 @@ window.__page = function () {
     outcomeEl.textContent = '';
   }
   function loadQueues() {
-    return gcp.getJSON('/console/api/tasks/queues').then(function (data) {
+    if (!showingItems(qEl)) gcp.listLoading(qEl);
+    return gcp.getJSON(queuesURL).then(function (data) {
+      var queues = data.queues || [];
+      if (queues.length === 0) {
+        gcp.listEmpty(qEl, 'No queues yet.', '<code>gcloud tasks queues create &lt;queue&gt;</code>');
+        return;
+      }
       qEl.innerHTML = '';
-      (data.queues || []).forEach(function (q) {
+      queues.forEach(function (q) {
         var li = gcp.el('li', { 'data-key': q.name, text: q.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.queue = q.name; setActive(qEl, q.name); tTitle.textContent = 'Tasks · ' + q.id; clearOutcome(); loadTasks(); });
+        li.addEventListener('click', function () {
+          state.queue = q.name;
+          setActive(qEl, q.name);
+          tTitle.textContent = 'Tasks · ' + q.id;
+          clearOutcome();
+          tEl.innerHTML = '';
+          loadTasks();
+        });
         qEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(qEl, queuesURL, e.message);
     });
   }
   function loadTasks() {
     if (!state.queue) return;
-    return gcp.getJSON('/console/api/tasks/tasks?queue=' + encodeURIComponent(state.queue)).then(function (data) {
+    if (!showingItems(tEl)) gcp.listLoading(tEl);
+    return gcp.getJSON(tasksURL(state.queue)).then(function (data) {
+      var tasks = data.tasks || [];
+      if (tasks.length === 0) {
+        gcp.listEmpty(tEl, 'No tasks yet.', '<code>gcloud tasks create-http-task --queue &lt;queue&gt; --url &lt;url&gt;</code>');
+        return;
+      }
       tEl.innerHTML = '';
       (data.tasks || []).forEach(function (t) {
-        var deleteButton = gcp.el('button', { class: 'secondary', text: 'delete' });
-        deleteButton.addEventListener('click', function () { deleteTask(t.name); });
+        var deleteButton = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        gcp.confirmStep(deleteButton, {
+          question: 'Delete task ' + (t.id || t.name) + '?',
+          onConfirm: function () { return deleteTask(t.name); },
+          onSuccess: function () { showOutcome('deleted ' + (t.id || t.name), 'ok'); return loadTasks(); },
+          onError: function (e) { showOutcome(e.message, 'error'); }
+        });
         var tr = gcp.el('tr', null, [
           gcp.el('td', { text: t.id || '' }),
           gcp.el('td', { text: t.method || '' }),
@@ -68,14 +104,14 @@ window.__page = function () {
         ]);
         tEl.appendChild(tr);
       });
+    }).catch(function (e) {
+      gcp.listError(tEl, tasksURL(state.queue), e.message);
     });
   }
   function deleteTask(name) {
     return fetch('/console/api/tasks/task?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      showOutcome('deleted ' + name, 'ok');
-      return loadTasks();
-    }).catch(function (e) { showOutcome(e.message, 'error'); });
+    });
   }
   loadQueues();
   gcp.poll(function () { if (state.queue) return loadTasks(); }, 2000);

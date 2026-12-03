@@ -37,11 +37,61 @@
     return e;
   }
 
+
+  function confirmStep(button, opts) {
+    opts = opts || {};
+    var question = opts.question != null ? opts.question : 'Are you sure?';
+    var confirmLabel = opts.confirmLabel || 'Confirm';
+    var cancelLabel = opts.cancelLabel || 'Cancel';
+    var onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : function () { return Promise.resolve(); };
+    var onSuccess = typeof opts.onSuccess === 'function' ? opts.onSuccess : null;
+    var onError = typeof opts.onError === 'function' ? opts.onError : null;
+
+    button.addEventListener('click', function () {
+      if (!button.parentNode) return;
+      var qText = typeof question === 'function' ? question() : question;
+      var confirmText = typeof confirmLabel === 'function' ? confirmLabel() : confirmLabel;
+      var cancelText = typeof cancelLabel === 'function' ? cancelLabel() : cancelLabel;
+      var step = el('span', { class: 'confirm-step' });
+      var q = el('span', { class: 'confirm-question', text: qText });
+      var confirmBtn = el('button', { class: 'btn-destructive', text: confirmText });
+      var cancelBtn = el('button', { class: 'secondary', text: cancelText });
+
+      function close() {
+        if (step.parentNode) step.parentNode.removeChild(step);
+        button.style.display = '';
+      }
+
+      cancelBtn.addEventListener('click', function () { close(); });
+
+      confirmBtn.addEventListener('click', function () {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        Promise.resolve().then(onConfirm).then(function () {
+          close();
+          if (onSuccess) onSuccess();
+        }).catch(function (err) {
+          close();
+          if (onError) onError(err);
+        });
+      });
+
+      step.appendChild(q);
+      step.appendChild(confirmBtn);
+      step.appendChild(cancelBtn);
+      button.style.display = 'none';
+      button.parentNode.insertBefore(step, button.nextSibling);
+    });
+  }
+
   function poll(fn, ms) {
     var stopped = false;
     function tick() {
       if (stopped) return;
-      Promise.resolve(fn()).catch(function () { /* swallow */ }).then(function () {
+      // re-render would wipe an open confirm step
+      var busy = document.querySelector('.confirm-step');
+      var run = busy ? Promise.resolve() : Promise.resolve(fn()).catch(function () { /* swallow */ });
+      run.then(function () {
         if (!stopped) setTimeout(tick, ms);
       });
     }
@@ -62,7 +112,142 @@
     });
   }
 
-  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll };
+  function childTagFor(el) {
+    var tag = el.tagName;
+    if (tag === 'UL' || tag === 'OL') return 'li';
+    if (tag === 'TBODY' || tag === 'TABLE') return 'tr';
+    return 'div';
+  }
+
+  function tableColspan(el) {
+    var table = el.tagName === 'TABLE' ? el : el.closest('table');
+    if (!table) return 1;
+    var headerRow = table.querySelector('thead tr');
+    if (!headerRow) return 1;
+    var cells = headerRow.querySelectorAll('th, td');
+    return cells.length > 0 ? cells.length : 1;
+  }
+
+  // Build the block element for the container's tag. Tables wrap the block in
+  // a <td> colspan-ed to the header row width. Returns { outer, inner }.
+  function makeListStateBlock(el, state) {
+    var tag = childTagFor(el);
+    if (tag === 'tr') {
+      var tr = document.createElement('tr');
+      tr.className = 'list-state ' + state;
+      tr.setAttribute('data-list-state', state);
+      var td = document.createElement('td');
+      td.setAttribute('colspan', String(tableColspan(el)));
+      tr.appendChild(td);
+      return { outer: tr, inner: td };
+    }
+    var block = document.createElement(tag);
+    block.className = 'list-state ' + state;
+    block.setAttribute('data-list-state', state);
+    return { outer: block, inner: block };
+  }
+
+  function listSentence(text) {
+    var p = document.createElement('p');
+    p.className = 'list-state-sentence';
+    p.appendChild(document.createTextNode(text == null ? '' : String(text)));
+    return p;
+  }
+
+  // listEmpty hint: if hintHTML starts with "<code>" it is a command rendered
+  // after the fixed lead-in "Create one with "; otherwise it is a full phrase
+  // rendered verbatim. Callers escape < and > inside commands as &lt; &gt;.
+  function listHint(hintHTML) {
+    var p = document.createElement('p');
+    p.className = 'list-state-hint';
+    if (typeof hintHTML !== 'string' || hintHTML.length === 0) return p;
+    if (hintHTML.indexOf('<code>') === 0) {
+      p.appendChild(document.createTextNode('Create one with '));
+      p.insertAdjacentHTML('beforeend', hintHTML);
+    } else {
+      p.innerHTML = hintHTML;
+    }
+    return p;
+  }
+
+  function listLoading(el) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'loading');
+    block.inner.appendChild(listSentence('Loading…'));
+    el.appendChild(block.outer);
+  }
+
+  function listEmpty(el, sentence, hintHTML) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'empty');
+    block.inner.appendChild(listSentence(sentence));
+    block.inner.appendChild(listHint(hintHTML));
+    el.appendChild(block.outer);
+  }
+
+  function listError(el, url, message) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'error');
+    var sentence = document.createElement('p');
+    sentence.className = 'list-state-sentence';
+    sentence.appendChild(document.createTextNode("Couldn't load "));
+    var code = document.createElement('code');
+    code.appendChild(document.createTextNode(url == null ? '' : String(url)));
+    sentence.appendChild(code);
+    block.inner.appendChild(sentence);
+    var hint = document.createElement('p');
+    hint.className = 'list-state-hint';
+    hint.appendChild(document.createTextNode(message == null ? '' : String(message)));
+    block.inner.appendChild(hint);
+    el.appendChild(block.outer);
+  }
+
+  window.gcp = {
+    getJSON: getJSON,
+    postJSON: postJSON,
+    el: el,
+    poll: poll,
+    confirmStep: confirmStep,
+    listLoading: listLoading,
+    listEmpty: listEmpty,
+    listError: listError,
+  };
+
+
+  function bindPanels() {
+    var sections = document.querySelectorAll('[data-panel]');
+    for (var i = 0; i < sections.length; i++) {
+      var section = sections[i];
+      var title = section.querySelector('.panel-title');
+      var body = section.querySelector('.panel-body');
+      if (!title || !body) continue;
+      var key = section.getAttribute('data-storage-key');
+      function storedValue() {
+        try {
+          return key ? localStorage.getItem(key) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+      function setOpen(open) {
+        body.hidden = !open;
+        title.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var icon = title.querySelector('.panel-toggle');
+        if (icon) icon.textContent = open ? 'expand_less' : 'expand_more';
+      }
+      setOpen(storedValue() === 'open');
+      title.addEventListener('click', function () {
+        var open = body.hidden;
+        setOpen(open);
+        try { if (key) localStorage.setItem(key, open ? 'open' : 'closed'); } catch (e) { /* storage unavailable */ }
+      });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', bindPanels);
 
   document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.__page === 'function') {

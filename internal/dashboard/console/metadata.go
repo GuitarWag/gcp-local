@@ -42,26 +42,29 @@ window.__page = function () {
   }
   gcp.poll(loadStatus, 3000);
 
-  gcp.getJSON('/console/api/metadata/jwks').then(function (d) {
+  var jwksUrl = '/console/api/metadata/jwks';
+  function hasItems() {
+    for (var i = 0; i < jwksBody.children.length; i++) {
+      if (!jwksBody.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+  if (!hasItems()) gcp.listLoading(jwksBody);
+  gcp.getJSON(jwksUrl).then(function (d) {
     var keys = d.keys || [];
-    if (!keys.length) { return; }
+    if (!keys.length) {
+      gcp.listEmpty(jwksBody, 'No signing keys yet.', 'Read them from <code>/computeMetadata/v1/jwks</code>.');
+      return;
+    }
     var k = keys[0];
     jwksBody.innerHTML = '';
-    jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'kid' }), gcp.el('td', { text: k.kid || '-' }),
-    ]));
-    jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'alg' }), gcp.el('td', { text: k.alg || '-' }),
-    ]));
-    jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'kty' }), gcp.el('td', { text: k.kty || '-' }),
-    ]));
-    jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'n' }), gcp.el('td', { text: k.n || '-' }),
-    ]));
-    jwksBody.appendChild(gcp.el('tr', {}, [
-      gcp.el('td', { text: 'e' }), gcp.el('td', { text: k.e || '-' }),
-    ]));
+    [['kid', k.kid || '-'], ['alg', k.alg || '-'], ['kty', k.kty || '-'], ['n', k.n || '-'], ['e', k.e || '-']].forEach(function (r) {
+      jwksBody.appendChild(gcp.el('tr', {}, [
+        gcp.el('td', { text: r[0] }), gcp.el('td', { text: r[1] }),
+      ]));
+    });
+  }).catch(function (e) {
+    gcp.listError(jwksBody, jwksUrl, e.message);
   });
 
   document.getElementById('token-btn').addEventListener('click', function () {

@@ -32,7 +32,7 @@ func (s *Service) ConsoleResources() ([]map[string]any, error) {
 			labels = map[string]string{}
 		}
 		out = append(out, map[string]any{
-			"name":       r.Name,
+			keyName:      r.Name,
 			"backendUrl": r.BackendURL,
 			"createTime": r.CreateTime,
 			"command":    cmd,
@@ -41,8 +41,8 @@ func (s *Service) ConsoleResources() ([]map[string]any, error) {
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		a, _ := out[i]["name"].(string)
-		b, _ := out[j]["name"].(string)
+		a, _ := out[i][keyName].(string)
+		b, _ := out[j][keyName].(string)
 		return a < b
 	})
 	return out, nil

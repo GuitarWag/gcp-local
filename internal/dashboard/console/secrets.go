@@ -13,29 +13,60 @@ window.__page = function () {
   var verTitle = document.getElementById('versions-title');
   var payloadTitle = document.getElementById('payload-title');
   var payloadEl = document.getElementById('payload');
+  var secretsURL = '/console/api/secrets/secrets';
+  function versionsURL(secret) {
+    return '/console/api/secrets/versions?secret=' + encodeURIComponent(secret);
+  }
   var state = { secret: '' };
 
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
   function loadSecrets() {
-    return gcp.getJSON('/console/api/secrets/secrets').then(function (data) {
+    if (!showingItems(secEl)) gcp.listLoading(secEl);
+    return gcp.getJSON(secretsURL).then(function (data) {
+      var secrets = data.secrets || [];
+      if (secrets.length === 0) {
+        gcp.listEmpty(secEl, 'No secrets yet.', '<code>gcloud secrets create &lt;secret&gt;</code>');
+        return;
+      }
       secEl.innerHTML = '';
-      (data.secrets || []).forEach(function (s) {
+      secrets.forEach(function (s) {
         var li = gcp.el('li', { 'data-key': s.name, text: s.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.secret = s.name; setActive(secEl, s.name); verTitle.textContent = 'Versions · ' + s.id; loadVersions(); payloadEl.textContent = 'Reveal a version to see its payload.'; });
+        li.addEventListener('click', function () {
+          state.secret = s.name;
+          setActive(secEl, s.name);
+          verTitle.textContent = 'Versions · ' + s.id;
+          verEl.innerHTML = '';
+          loadVersions();
+          payloadEl.textContent = 'Reveal a version to see its payload.';
+        });
         secEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(secEl, secretsURL, e.message);
     });
   }
   function loadVersions() {
     if (!state.secret) return;
-    return gcp.getJSON('/console/api/secrets/versions?secret=' + encodeURIComponent(state.secret)).then(function (data) {
+    if (!showingItems(verEl)) gcp.listLoading(verEl);
+    return gcp.getJSON(versionsURL(state.secret)).then(function (data) {
+      var versions = data.versions || [];
+      if (versions.length === 0) {
+        gcp.listEmpty(verEl, 'No versions yet.', '<code>gcloud secrets versions add &lt;secret&gt;</code>');
+        return;
+      }
       verEl.innerHTML = '';
-      (data.versions || []).forEach(function (v) {
+      versions.forEach(function (v) {
         var btn = gcp.el('button', { class: 'secondary', text: 'reveal' });
         btn.addEventListener('click', function () { revealPayload(v.version); });
         var tr = gcp.el('tr', null, [
@@ -46,6 +77,8 @@ window.__page = function () {
         ]);
         verEl.appendChild(tr);
       });
+    }).catch(function (e) {
+      gcp.listError(verEl, versionsURL(state.secret), e.message);
     });
   }
   function revealPayload(v) {

@@ -8,6 +8,44 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-03
+
+### Added
+
+- **Overview table shows per-service counts.** The Overview page's service table now shows, per service, the count of its main resources in a Count column, read from the same state the service page reads, with an em dash where a service exposes no count or the adapter fails. Closes #668.
+
+## [0.55.0] - 2026-12-03
+
+### Added
+
+- **Console shared list states.** Every console list and table now shows a shared empty state: a short sentence plus a hint naming the gcloud/bq/redis command or the API to create the first resource, a loading state on the first fetch, and an inline error state when a list request fails. Selection-gated containers keep their pre-selection hint visible until you pick a parent resource.
+
+## [0.54.0] - 2026-12-03
+
+### Added
+
+- **Cloud SQL sqladmin users, ssl certs and instance lifecycle.**
+  `/sql/v1beta4` now serves the sqladmin v1beta4 users, ssl certs, tiers and instance lifecycle surface: users (insert/get/list/update/delete — host immutable, passwords stored but never returned, duplicate insert 409), client ssl certs (insert/get/list/delete plus createEphemeral, whose synthetic ~1h cert is never persisted), a static tiers list, and the instance lifecycle methods (restart/failover/promoteReplica/startReplica/stopReplica/clone/resetSslConfig), all returning DONE operations readable through operations.get. Instance delete cascades the new records. Closes #623.
+
+- **Console safe delete pattern.** Every destructive button on the console pages uses one shared red-outline style, stays disabled until an item is selected, and confirms by naming the item — storage object, firestore document, workflow, task, IAM account and key — before the delete runs; success shows a short message and refreshes the list. Closes #667.
+
+## [0.53.0] - 2026-12-02
+
+### Added
+
+- **Pub/Sub SchemaService.** The emulator now serves the Pub/Sub SchemaService.
+  It creates and gets schemas (FULL and BASIC views, plus a revision by
+  revision id), lists schemas and schema revisions (newest first), commits
+  and rolls back revisions, deletes schema revisions and deletes schemas, and
+  validates schemas and messages. Both gRPC and the REST API are served, with
+  AVRO and PROTOCOL_BUFFER schema types. Closes #624.
+
+- **Cloud Functions v2 operations and locations.** v2 functions create, patch and delete calls now return long-running Operations, and operations.get and operations.list are served. Location and runtime discovery is served: locations.list (including the v1 locations path that the shared location client uses) and runtimes.list. generateUploadUrl is served, and its upload URL accepts zip archive uploads. Closes #625.
+
+- **Pub/Sub console "About this service" panel.** The Pub/Sub console page now shows a collapsible panel with the one-sentence service description, the `export PUBSUB_EMULATOR_HOST=<host>` line, the supported and unsupported method lists from the apicoverage data, the divergences note and a docs link; the panel is closed by default and remembers its state in localStorage. Closes #664.
+
+- **Offline console fonts.** The console now works with no network. Roboto, Roboto Mono and the Material Symbols icons the console uses are embedded in the binary and served from /console/static/fonts/ instead of being requested from Google Fonts. Sidebar icons and text render offline, on a plane or in CI. Closes #665.
+
 ## [0.52.0] - 2026-12-02
 
 ### Added
@@ -1461,7 +1499,11 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
+[0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
+[0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
+[0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
 [0.52.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.52.0
 [0.51.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.51.0
 [0.50.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.50.0

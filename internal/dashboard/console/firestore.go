@@ -14,12 +14,18 @@ window.__page = function () {
   var docMeta = document.getElementById('doc-meta');
   var docFields = document.getElementById('doc-fields');
   var deleteBtn = document.getElementById('delete-btn');
-  var state = { collection: '', doc: '' };
+  var state = { collection: '', doc: '', docId: '' };
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
     });
+  }
+  function hasItemRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
   }
   function errorMessage(text) {
     try {
@@ -42,27 +48,41 @@ window.__page = function () {
     outcomeEl.textContent = '';
   }
   function loadCollections() {
-    return gcp.getJSON('/console/api/firestore/collections').then(function (data) {
+    var url = '/console/api/firestore/collections';
+    if (!hasItemRows(collEl)) gcp.listLoading(collEl);
+    return gcp.getJSON(url).then(function (data) {
+      var rows = data.collections || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(collEl, 'No collections yet.', 'Create one with the <code>Cloud Firestore</code> SDK.');
+        return;
+      }
       collEl.innerHTML = '';
-      (data.collections || []).forEach(function (c) {
+      rows.forEach(function (c) {
         var li = gcp.el('li', { 'data-key': c, text: c });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.collection = c; state.doc = ''; clearOutcome(); setActive(collEl, c); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; });
+        li.addEventListener('click', function () { state.collection = c; state.doc = ''; state.docId = ''; clearOutcome(); setActive(collEl, c); gcp.listLoading(docsEl); loadDocs(); docFields.textContent = 'Select a document.'; docMeta.innerHTML = ''; docTitle.textContent = 'Document'; deleteBtn.disabled = true; });
         collEl.appendChild(li);
       });
-    });
+    }).catch(function (e) { gcp.listError(collEl, url, e.message); });
   }
   function loadDocs() {
-    if (!state.collection) { docsEl.innerHTML = ''; return; }
-    return gcp.getJSON('/console/api/firestore/documents?collection=' + encodeURIComponent(state.collection)).then(function (data) {
+    if (!state.collection) return;
+    var url = '/console/api/firestore/documents?collection=' + encodeURIComponent(state.collection);
+    if (!hasItemRows(docsEl)) gcp.listLoading(docsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var rows = data.documents || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(docsEl, 'No documents yet.', 'Create one with the <code>Cloud Firestore</code> SDK.');
+        return;
+      }
       docsEl.innerHTML = '';
-      (data.documents || []).forEach(function (d) {
+      rows.forEach(function (d) {
         var li = gcp.el('li', { 'data-key': d.name, text: d.id });
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.doc = d.name; clearOutcome(); setActive(docsEl, d.name); loadDoc(); });
+        li.addEventListener('click', function () { state.doc = d.name; state.docId = d.id; clearOutcome(); setActive(docsEl, d.name); loadDoc(); deleteBtn.disabled = false; });
         docsEl.appendChild(li);
       });
-    });
+    }).catch(function (e) { gcp.listError(docsEl, url, e.message); });
   }
   function loadDoc() {
     if (!state.doc) return;
@@ -75,21 +95,31 @@ window.__page = function () {
     }).catch(function (e) { docFields.textContent = 'error: ' + e.message; });
   }
 
-  deleteBtn.addEventListener('click', function () {
-    if (!state.doc) { showOutcome('select a document first', 'error'); return; }
-    var name = state.doc;
-    fetch('/console/api/firestore/document?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      showOutcome('deleted ' + name, 'ok');
-      loadDocs();
-      if (state.doc === name) {
+  var frozenDelete = null;
+  gcp.confirmStep(deleteBtn, {
+    question: function () {
+      frozenDelete = { doc: state.doc, docId: state.docId };
+      return 'Delete document ' + frozenDelete.docId + '?';
+    },
+    onConfirm: function () {
+      return fetch('/console/api/firestore/document?name=' + encodeURIComponent(frozenDelete.doc), { method: 'DELETE' }).then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
+      });
+    },
+    onSuccess: function () {
+      showOutcome('deleted ' + frozenDelete.docId, 'ok');
+      if (state.doc === frozenDelete.doc) {
+        state.doc = '';
+        state.docId = '';
         docTitle.textContent = 'Document';
         docMeta.innerHTML = '';
         docFields.textContent = 'Select a document.';
-        state.doc = '';
         setActive(docsEl, '');
+        deleteBtn.disabled = true;
       }
-    }).catch(function (e) { showOutcome(e.message, 'error'); });
+      loadDocs();
+    },
+    onError: function (e) { showOutcome(e.message, 'error'); },
   });
 
   loadCollections();

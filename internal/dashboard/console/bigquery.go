@@ -16,27 +16,51 @@ window.__page = function () {
   var qOut = document.getElementById('result');
   var state = { dataset: '' };
 
+  function hasItemRows(el) {
+    if (!el) return false;
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
     });
   }
   function loadDatasets() {
-    return gcp.getJSON('/console/api/bigquery/datasets').then(function (data) {
+    var url = '/console/api/bigquery/datasets';
+    if (!hasItemRows(dsEl)) gcp.listLoading(dsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var datasets = data.datasets || [];
+      if (datasets.length === 0) {
+        gcp.listEmpty(dsEl, 'No datasets yet.', '<code>bq mk &lt;dataset&gt;</code>');
+        return;
+      }
       dsEl.innerHTML = '';
-      (data.datasets || []).forEach(function (d) {
+      datasets.forEach(function (d) {
         var li = gcp.el('li', { 'data-name': d.id, text: d.id });
         li.style.cursor = 'pointer';
         li.addEventListener('click', function () { state.dataset = d.id; setActive(dsEl, d.id); loadTables(); });
         dsEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(dsEl, url, e.message);
     });
   }
   function loadTables() {
     if (!state.dataset) return;
-    return gcp.getJSON('/console/api/bigquery/tables?dataset=' + encodeURIComponent(state.dataset)).then(function (data) {
+    var url = '/console/api/bigquery/tables?dataset=' + encodeURIComponent(state.dataset);
+    if (!hasItemRows(tblEl)) gcp.listLoading(tblEl);
+    return gcp.getJSON(url).then(function (data) {
+      var tables = data.tables || [];
+      if (tables.length === 0) {
+        gcp.listEmpty(tblEl, 'No tables yet.', '<code>bq mk --table &lt;dataset&gt;.&lt;table&gt;</code>');
+        return;
+      }
       tblEl.innerHTML = '';
-      (data.tables || []).forEach(function (t) {
+      tables.forEach(function (t) {
         var tr = gcp.el('tr', null, [
           gcp.el('td', { text: t.id || '' }),
           gcp.el('td', { text: String(t.fields || 0), class: 'num' }),
@@ -45,6 +69,8 @@ window.__page = function () {
         ]);
         tblEl.appendChild(tr);
       });
+    }).catch(function (e) {
+      gcp.listError(tblEl, url, e.message);
     });
   }
   qBtn.addEventListener('click', function () {
