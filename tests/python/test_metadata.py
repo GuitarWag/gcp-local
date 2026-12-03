@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import sys
 
 import requests
 
@@ -51,6 +52,12 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     # primitive google.auth.default() falls through to on a real VM works
     # against the emulator without bringing gcloud or ADC files into play.
     monkeypatch.setenv("GCE_METADATA_HOST", emulator_url.replace("http://", ""))
+
+    # google-api-core >= 2.45 imports google.auth.compute_engine during test
+    # collection, so cached modules may hold the default host; re-import re-captures the env var.
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine", raising=False)
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine._metadata", raising=False)
+    monkeypatch.delitem(sys.modules, "google.auth.compute_engine.credentials", raising=False)
 
     from google.auth.compute_engine import _metadata
 
