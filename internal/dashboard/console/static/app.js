@@ -84,7 +84,7 @@
   }
 
   function code(text) {
-    return escapeHTML(text).replace(/([./])/g, '$1<br>');
+    return escapeHTML(text).replace(/([./])/g, '$1<wbr>');
   }
 
   function copyText(text) {
