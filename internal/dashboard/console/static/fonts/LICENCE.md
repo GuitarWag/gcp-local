@@ -28,9 +28,14 @@ subset uses `pyftsubset` only to keep the 24 icons the console renders.
 
 ## Material Symbols Outlined (material-symbols-outlined.woff2)
 
-- Source: Google Fonts — Material Symbols Outlined, pinned instance
-  `opsz=20, wght=400, FILL=0, GRAD=0` (v387), from
+- Source: Google Fonts — Material Symbols Outlined, static Regular
+  `wght=400` (v389), from
   https://fonts.google.com/specimen/Material+Symbols+Outlined
+- Subset: 30 ligatures — account_tree, api, auto_awesome, build, cloud,
+  dashboard, database, folder, functions, hub, key, lock, memory,
+  receipt_long, rocket_launch, schedule, show_chart, storage, swap_horiz,
+  table_chart, task_alt, token, view_module, vpn_key, chevron_right,
+  content_copy, check, expand_more, expand_less, open_in_new
 - License: Apache License, Version 2.0
 - Copyright: Copyright 2026 Google LLC.  All Rights Reserved.
 - Subset to the 24 icon ligature names the console uses
