@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-03
+
+### Added
+
+The Overview page (/console) now has a Connect panel with the export lines for every enabled service (the same lines `gcp-local env` prints, with the real port), a Copy button, and a note with the fake credentials path.
+
 ## [0.56.0] - 2026-12-03
 
 ### Added
@@ -1499,7 +1505,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.57.0
 [0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
 [0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
 [0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
