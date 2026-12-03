@@ -336,7 +336,7 @@ func (s *Service) serviceAccountDisableEnable(w http.ResponseWriter, r *http.Req
 	}
 	// Body is ignored; the spec defines the action as an empty-body POST.
 	if resource == "" {
-		s.writeErr(w, http.StatusBadRequest, "account required")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "account required")
 		return
 	}
 	targetDisabled := action == "disable"
@@ -344,9 +344,9 @@ func (s *Service) serviceAccountDisableEnable(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		if errors.Is(err, state.ErrNotFound) {
 			if project == "-" {
-				s.writeErr(w, http.StatusForbidden, "service account not found")
+				s.writeErrStatus(w, http.StatusForbidden, statusPermissionDenied, "service account not found")
 			} else {
-				s.writeErr(w, http.StatusNotFound, "service account not found")
+				s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "service account not found")
 			}
 			return
 		}
@@ -355,7 +355,7 @@ func (s *Service) serviceAccountDisableEnable(w http.ResponseWriter, r *http.Req
 	}
 	data, err := s.store.Get(NamespaceAccounts, name)
 	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "service account not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "service account not found")
 		return
 	}
 	var sa serviceAccount

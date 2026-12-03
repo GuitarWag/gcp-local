@@ -210,12 +210,18 @@ func TestServiceAccountDisable(t *testing.T) {
 		if code != 404 {
 			t.Fatalf("disable unknown: status %d, want 404 (body %s)", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 404, body); status != "NOT_FOUND" {
+			t.Errorf("disable unknown: status %q, want NOT_FOUND", status)
+		}
 	})
 
 	t.Run("unknown account via wildcard project", func(t *testing.T) {
 		code, body := disableEnableRaw(t, em, "-", "no-such@local-project.iam.gserviceaccount.com", "disable")
 		if code != 403 {
 			t.Fatalf("disable unknown wildcard: status %d, want 403 (body %s)", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 403, body); status != "PERMISSION_DENIED" {
+			t.Errorf("disable unknown wildcard: status %q, want PERMISSION_DENIED", status)
 		}
 	})
 }
@@ -446,20 +452,32 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		if code != 400 {
 			t.Fatalf("bad roleId: status %d body %s", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("bad roleId: status %q, want INVALID_ARGUMENT", status)
+		}
 		// Oversize title (>100 bytes).
 		code, body = createRoleRaw(`{"roleId":"toolong_title","role":{"title":"` + strings.Repeat("t", 101) + `"}}`)
 		if code != 400 {
 			t.Fatalf("oversize title: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("oversize title: status %q, want INVALID_ARGUMENT", status)
 		}
 		// Oversize description (>300 bytes).
 		code, body = createRoleRaw(`{"roleId":"toolong_desc","role":{"title":"x","description":"` + strings.Repeat("d", 301) + `"}}`)
 		if code != 400 {
 			t.Fatalf("oversize description: status %d body %s", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("oversize description: status %q, want INVALID_ARGUMENT", status)
+		}
 		// Permissions containing '*'.
 		code, body = createRoleRaw(`{"roleId":"glob_role","role":{"title":"x","includedPermissions":["roles.test.*"]}}`)
 		if code != 400 {
 			t.Fatalf("wildcard permission: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("wildcard permission: status %q, want INVALID_ARGUMENT", status)
 		}
 		// More than 3000 includedPermissions.
 		perms := make([]string, 3001)
@@ -471,6 +489,9 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		if code != 400 {
 			t.Fatalf("too many permissions: status %d body %s", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("too many permissions: status %q, want INVALID_ARGUMENT", status)
+		}
 	})
 
 	t.Run("duplicate roleId", func(t *testing.T) {
@@ -481,6 +502,9 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		code, body = createRoleRaw(`{"roleId":"dupes_role","role":{"title":"y"}}`)
 		if code != 409 {
 			t.Fatalf("duplicate create: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "ALREADY_EXISTS" {
+			t.Errorf("duplicate create: status %q, want ALREADY_EXISTS", status)
 		}
 	})
 
@@ -496,6 +520,9 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		code, body = createRoleRaw(`{"roleId":"reserved_role","role":{"title":"y"}}`)
 		if code != 409 {
 			t.Fatalf("reuse reserved role id: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "FAILED_PRECONDITION" {
+			t.Errorf("reuse reserved role id: status %q, want FAILED_PRECONDITION", status)
 		}
 	})
 
@@ -513,10 +540,16 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		if code != 409 {
 			t.Fatalf("patch deleted role: status %d body %s", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "FAILED_PRECONDITION" {
+			t.Errorf("patch deleted role: status %q, want FAILED_PRECONDITION", status)
+		}
 
 		code, body = rawReq(t, http.MethodDelete, base+"/gone_role", "")
 		if code != 409 {
 			t.Fatalf("delete deleted role: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "FAILED_PRECONDITION" {
+			t.Errorf("delete deleted role: status %q, want FAILED_PRECONDITION", status)
 		}
 
 		code, body = rawReq(t, http.MethodPost, base+"/gone_role:undelete", `{}`)
@@ -528,6 +561,9 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		code, body = rawReq(t, http.MethodPost, base+"/gone_role:undelete", `{}`)
 		if code != 409 {
 			t.Fatalf("undelete active role: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "FAILED_PRECONDITION" {
+			t.Errorf("undelete active role: status %q, want FAILED_PRECONDITION", status)
 		}
 	})
 
@@ -548,11 +584,17 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		if code != 409 {
 			t.Fatalf("patch stale etag: status %d body %s", code, body)
 		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "ABORTED" {
+			t.Errorf("patch stale etag: status %q, want ABORTED", status)
+		}
 
 		// Delete with a stale etag.
 		code, body = rawReq(t, http.MethodDelete, base+"/etag_role?etag=not-the-etag", "")
 		if code != 409 {
 			t.Fatalf("delete stale etag: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "ABORTED" {
+			t.Errorf("delete stale etag: status %q, want ABORTED", status)
 		}
 
 		// Undelete the role with a stale etag in the body.
@@ -563,6 +605,9 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		code, body = rawReq(t, http.MethodPost, base+"/etag_role:undelete", `{"etag":"not-the-etag"}`)
 		if code != 409 {
 			t.Fatalf("undelete stale etag: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 409, body); status != "ABORTED" {
+			t.Errorf("undelete stale etag: status %q, want ABORTED", status)
 		}
 
 		// Undelete with the current etag, then delete with that etag works.
@@ -596,10 +641,39 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("list of an unknown role 404s", func(t *testing.T) {
+	t.Run("bad pageSize", func(t *testing.T) {
+		code, body := rawReq(t, http.MethodGet, base+"?pageSize=not-a-number", "")
+		if code != 400 {
+			t.Fatalf("bad pageSize: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("bad pageSize: status %q, want INVALID_ARGUMENT", status)
+		}
+	})
+
+	t.Run("unknown role 404s", func(t *testing.T) {
 		code, body := rawReq(t, http.MethodGet, base+"/no_such_role", "")
 		if code != 404 {
 			t.Fatalf("get unknown role: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 404, body); status != "NOT_FOUND" {
+			t.Errorf("get unknown role: status %q, want NOT_FOUND", status)
+		}
+
+		code, body = rawReq(t, http.MethodPatch, base+"/no_such_role", `{"title":"y"}`)
+		if code != 404 {
+			t.Fatalf("patch unknown role: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 404, body); status != "NOT_FOUND" {
+			t.Errorf("patch unknown role: status %q, want NOT_FOUND", status)
+		}
+
+		code, body = rawReq(t, http.MethodDelete, base+"/no_such_role", "")
+		if code != 404 {
+			t.Fatalf("delete unknown role: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 404, body); status != "NOT_FOUND" {
+			t.Errorf("delete unknown role: status %q, want NOT_FOUND", status)
 		}
 	})
 }

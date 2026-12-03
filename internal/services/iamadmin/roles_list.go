@@ -51,7 +51,7 @@ func (s *Service) listRoles(w http.ResponseWriter, r *http.Request, project stri
 	})
 	pageSize, err := parsePageSize(r.URL.Query().Get("pageSize"), 300, 1000)
 	if err != nil {
-		s.writeErr(w, http.StatusBadRequest, err.Error())
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, err.Error())
 		return
 	}
 	cursor := r.URL.Query().Get("pageToken")

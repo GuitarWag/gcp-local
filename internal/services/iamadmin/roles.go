@@ -103,20 +103,20 @@ var roleIDPattern = regexp.MustCompile(`^[a-z0-9_.]{3,64}$`)
 
 func (s *Service) validateRoleFields(w http.ResponseWriter, role *roleRecord) bool {
 	if len([]byte(role.Title)) > 100 {
-		s.writeErr(w, http.StatusBadRequest, "title must not exceed 100 bytes")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "title must not exceed 100 bytes")
 		return false
 	}
 	if len([]byte(role.Description)) > 300 {
-		s.writeErr(w, http.StatusBadRequest, "description must not exceed 300 bytes")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "description must not exceed 300 bytes")
 		return false
 	}
 	if len(role.IncludedPermissions) > 3000 {
-		s.writeErr(w, http.StatusBadRequest, "includedPermissions must not exceed 3000 entries")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "includedPermissions must not exceed 3000 entries")
 		return false
 	}
 	for _, p := range role.IncludedPermissions {
 		if strings.Contains(p, "*") {
-			s.writeErr(w, http.StatusBadRequest, "permissions must not contain '*'")
+			s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "permissions must not contain '*'")
 			return false
 		}
 	}
@@ -167,7 +167,7 @@ func (s *Service) handleRoleItem(w http.ResponseWriter, r *http.Request, parts [
 	project := parts[1]
 	roleID := parts[3]
 	if !roleIDPattern.MatchString(roleID) {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return true
 	}
 	switch r.Method {
@@ -209,11 +209,11 @@ func (s *Service) createRole(w http.ResponseWriter, r *http.Request, project str
 		RoleID string     `json:"roleId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.writeErr(w, http.StatusBadRequest, "invalid json")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
 		return
 	}
 	if !roleIDPattern.MatchString(body.RoleID) {
-		s.writeErr(w, http.StatusBadRequest, "roleId must match ^[a-z0-9_.]{3,64}$")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "roleId must match ^[a-z0-9_.]{3,64}$")
 		return
 	}
 	rec := body.Role
@@ -226,9 +226,9 @@ func (s *Service) createRole(w http.ResponseWriter, r *http.Request, project str
 	existing, err := s.loadRole(project, body.RoleID)
 	if err == nil && existing != nil {
 		if existing.Deleted {
-			s.writeErr(w, http.StatusConflict, "roleId is reserved by a deleted role")
+			s.writeErrStatus(w, http.StatusConflict, statusFailedPrecondition, "roleId is reserved by a deleted role")
 		} else {
-			s.writeErr(w, http.StatusConflict, "role already exists")
+			s.writeErrStatus(w, http.StatusConflict, statusAlreadyExists, "role already exists")
 		}
 		return
 	}
@@ -252,7 +252,7 @@ func (s *Service) createRole(w http.ResponseWriter, r *http.Request, project str
 func (s *Service) getRole(w http.ResponseWriter, project, roleID string) {
 	rec, err := s.loadRole(project, roleID)
 	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, fullRecordMap(rec))
@@ -326,27 +326,27 @@ func applyMaskedPatch(rec *roleRecord, body *rolePatchBody, mask string) string 
 func (s *Service) patchRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
 	rec, err := s.loadRole(project, roleID)
 	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return
 	}
 	if rec.Deleted {
-		s.writeErr(w, http.StatusConflict, "cannot update a deleted role")
+		s.writeErrStatus(w, http.StatusConflict, statusFailedPrecondition, "cannot update a deleted role")
 		return
 	}
 	if etag := r.URL.Query().Get("etag"); etag != "" && etag != rec.Etag {
-		s.writeErr(w, http.StatusConflict, "stale etag")
+		s.writeErrStatus(w, http.StatusConflict, statusAborted, "stale etag")
 		return
 	}
 	var body rolePatchBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.writeErr(w, http.StatusBadRequest, "invalid json")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
 		return
 	}
 	mask := r.URL.Query().Get("updateMask")
 	if mask == "" {
 		applyFullPatch(rec, &body)
 	} else if msg := applyMaskedPatch(rec, &body, mask); msg != "" {
-		s.writeErr(w, http.StatusBadRequest, msg)
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, msg)
 		return
 	}
 	if !s.validateRoleFields(w, rec) {
@@ -368,15 +368,15 @@ func (s *Service) patchRole(w http.ResponseWriter, r *http.Request, project, rol
 func (s *Service) deleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
 	rec, err := s.loadRole(project, roleID)
 	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return
 	}
 	if rec.Deleted {
-		s.writeErr(w, http.StatusConflict, "role is already deleted")
+		s.writeErrStatus(w, http.StatusConflict, statusFailedPrecondition, "role is already deleted")
 		return
 	}
 	if etag := r.URL.Query().Get("etag"); etag != "" && etag != rec.Etag {
-		s.writeErr(w, http.StatusConflict, "stale etag")
+		s.writeErrStatus(w, http.StatusConflict, statusAborted, "stale etag")
 		return
 	}
 	rec.Deleted = true
@@ -396,11 +396,11 @@ func (s *Service) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 func (s *Service) undeleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
 	rec, err := s.loadRole(project, roleID)
 	if err != nil {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return
 	}
 	if !rec.Deleted {
-		s.writeErr(w, http.StatusConflict, "role is not deleted")
+		s.writeErrStatus(w, http.StatusConflict, statusFailedPrecondition, "role is not deleted")
 		return
 	}
 	var body struct {
@@ -410,7 +410,7 @@ func (s *Service) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 		_ = json.NewDecoder(r.Body).Decode(&body)
 	}
 	if body.Etag != "" && body.Etag != rec.Etag {
-		s.writeErr(w, http.StatusConflict, "stale etag")
+		s.writeErrStatus(w, http.StatusConflict, statusAborted, "stale etag")
 		return
 	}
 	rec.Deleted = false
