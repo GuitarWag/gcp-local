@@ -8,6 +8,25 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-03
+
+### Added
+
+- **BigQuery ML models, routines and service account email.** The emulator
+  now serves BigQuery ML models (list/get/patch/delete), user-defined
+  routines (insert/list/get/update/delete) and the projects.getServiceAccount
+  call on `/bigquery/v2`, so the real SDKs in Go, Python and TypeScript can
+  use them. Routine IAM verbs (getIamPolicy/setIamPolicy/testIamPermissions)
+  are served on the routine resource paths. Models have no real insert route
+  in the API, so tests seed them through the test-only admin route
+  POST /admin/bigquery/models. Tracked in #749.
+
+## [0.58.0] - 2026-12-03
+
+### Added
+
+- **Connect panel SDK example tabs.** The Overview Connect panel now renders Go, Python and TypeScript SDK example tabs. Each tab shows the smallest working storage client example for that language, with the real request host inlined. The Copy control still copies the export lines. Tracked in #742.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added
@@ -1505,7 +1524,9 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.59.0
+[0.58.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.58.0
 [0.57.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.57.0
 [0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
 [0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0

@@ -523,3 +523,52 @@ table.compact tbody tr.list-state:last-child td { border-bottom: none; }
   color: var(--text-primary);
 }
 
+/* connect panel tabs */
+.connect-tabs {
+  display: inline-flex;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.connect-tab {
+  background: transparent;
+  color: var(--text-secondary);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.connect-tab + .connect-tab { border-left: 1px solid var(--border); }
+.connect-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+.connect-tab[aria-selected="true"] {
+  background: var(--primary);
+  color: #fff;
+}
+.connect-tab[aria-selected="true"]:hover {
+  background: var(--primary-hover);
+  box-shadow: none;
+}
+
+.connect-example {
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  padding: 16px 18px;
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 60vh;
+  overflow: auto;
+}

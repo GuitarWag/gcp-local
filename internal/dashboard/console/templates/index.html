@@ -70,6 +70,14 @@
   </div>
   <pre class="connect-lines mono" id="connect-lines">{{range .Connect.Lines}}{{.}}
 {{end}}</pre>
+  <div class="connect-tabs" role="tablist">
+    <button class="connect-tab" type="button" data-tab="go" role="tab" aria-selected="true">Go</button>
+    <button class="connect-tab" type="button" data-tab="python" role="tab" aria-selected="false">Python</button>
+    <button class="connect-tab" type="button" data-tab="typescript" role="tab" aria-selected="false">TypeScript</button>
+  </div>
+  <pre class="connect-example mono" data-example="go"><code>{{.Connect.GoExample}}</code></pre>
+  <pre class="connect-example mono" data-example="python" hidden><code>{{.Connect.PythonExample}}</code></pre>
+  <pre class="connect-example mono" data-example="typescript" hidden><code>{{.Connect.TypeScriptExample}}</code></pre>
   <div class="connect-note sub">The fake credentials file is at <code>{{.Connect.CredsPath}}</code> — gcp-local writes it at startup.</div>
 </div>
 

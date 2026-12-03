@@ -4803,3 +4803,152 @@ func TestConsoleOverviewDisabledRowsAcceptance(t *testing.T) {
 		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
 	}
 }
+
+// TestConsoleConnectPanelSDKTabs verifies the Connect panel renders the Go,
+// Python and TypeScript SDK examples with the real emulator host INSIDE each
+// example block, not just on the page.
+func TestConsoleConnectPanelSDKTabs(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	page := string(body)
+
+	for _, tab := range []string{`data-tab="go"`, `data-tab="python"`, `data-tab="typescript"`} {
+		if !strings.Contains(page, tab) {
+			t.Errorf("tab %s missing", tab)
+		}
+	}
+
+	exampleBlock := func(lang string) string {
+		marker := `data-example="` + lang + `"`
+		start := strings.Index(page, marker)
+		if start < 0 {
+			t.Fatalf("example block %s missing", marker)
+		}
+		rest := page[start:]
+		end := strings.Index(rest, "</pre>")
+		if end < 0 {
+			t.Fatalf("closing </pre> for %s missing", marker)
+		}
+		return rest[:end]
+	}
+
+	goBlock := exampleBlock("go")
+	if !strings.Contains(goBlock, "http://"+em.Host+"/storage/v1/") {
+		t.Errorf("Go example missing storage endpoint for host %s", em.Host)
+	}
+	if !strings.Contains(goBlock, "storage.NewClient") {
+		t.Errorf("Go example missing storage.NewClient")
+	}
+	if !strings.Contains(goBlock, "package main") {
+		t.Errorf("Go example missing package main")
+	}
+	if !strings.Contains(goBlock, "func main()") {
+		t.Errorf("Go example missing func main()")
+	}
+	if !strings.Contains(goBlock, "defer client.Close()") {
+		t.Errorf("Go example missing defer client.Close()")
+	}
+	if !strings.Contains(goBlock, "fmt.Println") {
+		t.Errorf("Go example missing fmt.Println")
+	}
+
+	pythonBlock := exampleBlock("python")
+	if !strings.Contains(pythonBlock, "api_endpoint") {
+		t.Errorf("Python example missing api_endpoint")
+	}
+	if !strings.Contains(pythonBlock, "http://"+em.Host) {
+		t.Errorf("Python example missing host %s", em.Host)
+	}
+	if !strings.Contains(pythonBlock, "storage.Client") {
+		t.Errorf("Python example missing storage.Client")
+	}
+
+	tsBlock := exampleBlock("typescript")
+	if !strings.Contains(tsBlock, "apiEndpoint") {
+		t.Errorf("TypeScript example missing apiEndpoint")
+	}
+	if !strings.Contains(tsBlock, "http://"+em.Host) {
+		t.Errorf("TypeScript example missing host %s", em.Host)
+	}
+	if !strings.Contains(tsBlock, "new Storage") {
+		t.Errorf("TypeScript example missing new Storage")
+	}
+
+	if !strings.Contains(page, "http://"+em.Host+"/storage/v1/") {
+		t.Errorf("Go example missing storage endpoint for host %s", em.Host)
+	}
+	if !strings.Contains(page, "api_endpoint") {
+		t.Errorf("Python example missing api_endpoint")
+	}
+	if !strings.Contains(page, "apiEndpoint") {
+		t.Errorf("TypeScript example missing apiEndpoint")
+	}
+	for _, call := range []string{"storage.NewClient", "storage.Client", "new Storage"} {
+		if !strings.Contains(page, call) {
+			t.Errorf("client-construction call %q missing", call)
+		}
+	}
+}
+
+// TestConsoleConnectPanelCopyUnchanged verifies the Copy control and the
+// export block render unchanged: every export line appears exactly once in
+// the page and the tab example content stays out of the copied content.
+func TestConsoleConnectPanelCopyUnchanged(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	page := string(body)
+
+	for _, id := range []string{`id="copy-env"`, `id="connect-lines"`} {
+		if !strings.Contains(page, id) {
+			t.Errorf("control %s missing", id)
+		}
+	}
+
+	for _, line := range []string{
+		"export STORAGE_EMULATOR_HOST=http://" + em.Host,
+		"export GOOGLE_CLOUD_PROJECT=local-project",
+		"export GOOGLE_APPLICATION_CREDENTIALS=",
+	} {
+		if n := strings.Count(page, line); n != 1 {
+			t.Errorf("export line %q appears %d times, want exactly 1", line, n)
+		}
+	}
+
+	start := strings.Index(page, `id="connect-lines"`)
+	if start < 0 {
+		t.Fatal("id=\"connect-lines\" missing")
+	}
+	rest := page[start:]
+	end := strings.Index(rest, "</pre>")
+	if end < 0 {
+		t.Fatal("closing </pre> of connect-lines missing")
+	}
+	exportBlock := rest[:end]
+	for _, bad := range []string{"storage.NewClient", "new Storage", "connect-example"} {
+		if strings.Contains(exportBlock, bad) {
+			t.Errorf("export block contains tab content %q", bad)
+		}
+	}
+}
