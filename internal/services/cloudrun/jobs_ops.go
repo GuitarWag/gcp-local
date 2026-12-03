@@ -118,16 +118,25 @@ func rpcStatusName(code int) string {
 	return names[code]
 }
 
+// jobs error wire-field names, hoisted so the write path stays literal-free.
+// httpresp.Err cannot carry the status field this API requires, so the shape
+// is built here rather than shared.
+const (
+	jobsErrCode    = "code"
+	jobsErrMessage = "message"
+	jobsErrError   = "error"
+)
+
 // writeJobsError writes a GCP-style error body to the response. The body
 // code is the HTTP status, as real GCP APIs do; status carries the gRPC
 // status name when one is known.
 func writeJobsError(w http.ResponseWriter, httpCode, grpcCode int, msg string) {
 	body := map[string]any{
-		"code":    httpCode,
-		"message": msg,
+		jobsErrCode:    httpCode,
+		jobsErrMessage: msg,
 	}
 	if name := rpcStatusName(grpcCode); name != "" {
 		body["status"] = name
 	}
-	writeJSON(w, httpCode, map[string]any{"error": body})
+	writeJSON(w, httpCode, map[string]any{jobsErrError: body})
 }
