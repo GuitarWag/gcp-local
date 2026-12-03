@@ -104,6 +104,9 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		dashboard.New(store).Register(g.mux)
 	}
 	g.mux.HandleFunc("/v1/projects/", g.dispatchV1)
+	g.mux.HandleFunc("/v1/roles", g.handleRolesV1)
+	g.mux.HandleFunc("/v1/roles/", g.handleRolesV1)
+	g.mux.HandleFunc("/v1/roles:queryGrantableRoles", g.handleRolesV1)
 	g.mux.HandleFunc("/v2/projects/", g.dispatchV2)
 	g.mux.HandleFunc("/v3/projects/", g.dispatchV3)
 
@@ -398,4 +401,13 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 	}
 
 	return g, nil
+}
+
+// handleRolesV1 dispatches the global /v1/roles paths to the iamadmin
+// roles handler. The /v1/projects/ subtree never reaches these paths.
+func (g *Gateway) handleRolesV1(w http.ResponseWriter, r *http.Request) {
+	parts := splitPath(r.URL.Path, "/v1/")
+	if g.iamSA == nil || !g.iamSA.HandleRolesV1(w, r, parts) {
+		http.NotFound(w, r)
+	}
 }

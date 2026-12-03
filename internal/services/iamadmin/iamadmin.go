@@ -63,13 +63,24 @@ func New(store state.Store, cfg *config.Config) *Service {
 func (s *Service) Name() string              { return "iamadmin" }
 func (s *Service) Register(_ *http.ServeMux) {}
 
-// HandleV1 dispatches /v1/projects/{p}/serviceAccounts[/{email}[/keys[/{keyId}]]].
-// Returns false for paths the impersonation service (iamcredentials)
-// owns — those go through a colon-action and are handled there.
+// HandleV1 dispatches /v1/projects/{p}/serviceAccounts[/{email}[/keys[/{keyId}]]]
+// and /v1/projects/{p}/roles[/{roleId}[:undelete]]. Returns false for paths
+// the impersonation service (iamcredentials) owns — those go through a
+// colon-action and are handled there.
 func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []string) bool {
-	if len(parts) < 3 || parts[2] != "serviceAccounts" {
+	if len(parts) < 3 {
 		return false
 	}
+	switch parts[2] {
+	case "roles":
+		return s.handleProjectsRoles(w, r, parts)
+	case "serviceAccounts":
+		return s.handleServiceAccounts(w, r, parts)
+	}
+	return false
+}
+
+func (s *Service) handleServiceAccounts(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	switch len(parts) {
 	case 3:
 		s.collection(w, r, parts)
@@ -77,6 +88,11 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	case 4:
 		// /v1/projects/{p}/serviceAccounts/{email}[:action]
 		if strings.Contains(parts[3], ":") {
+			email, action := splitCol(parts[3])
+			if action == "disable" || action == "enable" {
+				s.serviceAccountDisableEnable(w, r, parts[1], email, action)
+				return true
+			}
 			// Colon actions on a service-account resource (e.g.
 			// :generateAccessToken) belong to iamcredentials. Let the
 			// next handler claim it.
@@ -306,4 +322,112 @@ func randomID(n int) string {
 
 func fakeCredJSON(email, keyID string) string {
 	return fmt.Sprintf(`{"type":"service_account","client_email":%q,"private_key_id":%q,"private_key":"-----BEGIN PRIVATE KEY-----\nfake-emulator-key\n-----END PRIVATE KEY-----\n","token_uri":"https://oauth2.googleapis.com/token"}`, email, keyID)
+}
+
+// serviceAccountDisableEnable flips the disabled flag of the account
+// named by email or uniqueId on the given project (or the "-" wildcard).
+// The target state is disable (disabled=true) or enable (disabled=false).
+// Already in the target state is an idempotent 200 no-op. Unknown accounts
+// return 404 for a concrete project, 403 for the wildcard.
+func (s *Service) serviceAccountDisableEnable(w http.ResponseWriter, r *http.Request, project, resource, action string) {
+	if r.Method != http.MethodPost {
+		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	// Body is ignored; the spec defines the action as an empty-body POST.
+	if resource == "" {
+		s.writeErr(w, http.StatusBadRequest, "account required")
+		return
+	}
+	targetDisabled := action == "disable"
+	name, err := s.findAccount(project, resource)
+	if err != nil {
+		if errors.Is(err, state.ErrNotFound) {
+			if project == "-" {
+				s.writeErr(w, http.StatusForbidden, "service account not found")
+			} else {
+				s.writeErr(w, http.StatusNotFound, "service account not found")
+			}
+			return
+		}
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	data, err := s.store.Get(NamespaceAccounts, name)
+	if err != nil {
+		s.writeErr(w, http.StatusNotFound, "service account not found")
+		return
+	}
+	var sa serviceAccount
+	if err := json.Unmarshal(data, &sa); err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if sa.Disabled == targetDisabled {
+		s.writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
+	sa.Disabled = targetDisabled
+	out, err := json.Marshal(sa)
+	if err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.store.Put(NamespaceAccounts, name, out); err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// findAccount resolves an account by email or uniqueId. With a concrete
+// project it only matches records in that project; with "-" it scans all
+// records. Unknown accounts return state.ErrNotFound.
+func (s *Service) findAccount(project, resource string) (string, error) {
+	looksLikeEmail := strings.Contains(resource, "@")
+	if project != "-" {
+		if looksLikeEmail {
+			name := accountName(project, resource)
+			if _, err := s.store.Get(NamespaceAccounts, name); err == nil {
+				return name, nil
+			} else if !errors.Is(err, state.ErrNotFound) {
+				return "", err
+			}
+		}
+		prefix := fmt.Sprintf("projects/%s/serviceAccounts/", project)
+		all, err := s.store.List(NamespaceAccounts, prefix)
+		if err != nil {
+			return "", err
+		}
+		for k, v := range all {
+			var rec serviceAccount
+			if json.Unmarshal(v, &rec) != nil {
+				continue
+			}
+			if looksLikeEmail && rec.Email == resource {
+				return k, nil
+			}
+			if !looksLikeEmail && rec.UniqueID == resource {
+				return k, nil
+			}
+		}
+		return "", state.ErrNotFound
+	}
+	all, err := s.store.List(NamespaceAccounts, "")
+	if err != nil {
+		return "", err
+	}
+	for k, v := range all {
+		var rec serviceAccount
+		if json.Unmarshal(v, &rec) != nil {
+			continue
+		}
+		if looksLikeEmail && rec.Email == resource {
+			return k, nil
+		}
+		if !looksLikeEmail && rec.UniqueID == resource {
+			return k, nil
+		}
+	}
+	return "", state.ErrNotFound
 }
