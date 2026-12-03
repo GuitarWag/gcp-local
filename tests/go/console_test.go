@@ -4812,6 +4812,18 @@ func TestConsoleConnectPanelSDKTabs(t *testing.T) {
 	if !strings.Contains(goBlock, "storage.NewClient") {
 		t.Errorf("Go example missing storage.NewClient")
 	}
+	if !strings.Contains(goBlock, "package main") {
+		t.Errorf("Go example missing package main")
+	}
+	if !strings.Contains(goBlock, "func main()") {
+		t.Errorf("Go example missing func main()")
+	}
+	if !strings.Contains(goBlock, "defer client.Close()") {
+		t.Errorf("Go example missing defer client.Close()")
+	}
+	if !strings.Contains(goBlock, "fmt.Println") {
+		t.Errorf("Go example missing fmt.Println")
+	}
 
 	pythonBlock := exampleBlock("python")
 	if !strings.Contains(pythonBlock, "api_endpoint") {

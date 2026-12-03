@@ -9,24 +9,34 @@ import (
 	"github.com/GuitarWag/gcp-local/internal/env"
 )
 
-// goExample mirrors newClient in tests/go/storage_test.go; %s is the host.
-const goExample = `import (
+// goExample is a complete program; %s is the host.
+const goExample = `package main
+
+import (
 	"context"
+	"fmt"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
 )
 
-ctx := context.Background()
-client, err := storage.NewClient(ctx,
-	option.WithoutAuthentication(),
-	option.WithEndpoint("http://%s/storage/v1/"),
-)
-if err != nil {
-	panic(err)
-}
-if err := client.Bucket("my-bucket").Create(ctx, "local-project", nil); err != nil {
-	panic(err)
+func main() {
+	ctx := context.Background()
+	client, err := storage.NewClient(ctx,
+		option.WithoutAuthentication(),
+		option.WithEndpoint("http://%s/storage/v1/"),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+
+	if err := client.Bucket("my-bucket").Create(ctx, "local-project", nil); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("bucket created")
 }`
 
 // pythonExample mirrors the storage_client fixture in
@@ -49,7 +59,8 @@ const storage = new Storage({
   projectId: "local-project",
   apiEndpoint: "http://%s",
 });
-await storage.createBucket("my-bucket");`
+const [bucket] = await storage.createBucket("my-bucket");
+console.log(bucket.name);`
 
 // connectData builds the Connect panel: one export line per enabled
 // service that has an SDK discovery variable (through the same env
