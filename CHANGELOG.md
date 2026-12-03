@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-03
+
+### Added
+
+- **Overview table shows per-service counts.** The Overview page's service table now shows, per service, the count of its main resources in a Count column, read from the same state the service page reads, with an em dash where a service exposes no count or the adapter fails. Closes #668.
+
 ## [0.55.0] - 2026-12-03
 
 ### Added
@@ -1493,7 +1499,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
 [0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
 [0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
 [0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
