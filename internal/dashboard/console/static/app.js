@@ -99,6 +99,19 @@
     return function () { stopped = true; };
   }
 
+  function wireCopyButton() {
+    var btn = document.getElementById('copy-env');
+    var lines = document.getElementById('connect-lines');
+    if (!btn || !lines || !navigator.clipboard) return;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(lines.textContent).then(function () {
+        var original = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = original; }, 1200);
+      }).catch(function () { /* clipboard blocked */ });
+    });
+  }
+
   function childTagFor(el) {
     var tag = el.tagName;
     if (tag === 'UL' || tag === 'OL') return 'li';
@@ -240,5 +253,6 @@
     if (typeof window.__page === 'function') {
       try { window.__page(); } catch (e) { console.error(e); }
     }
+    wireCopyButton();
   });
 })();

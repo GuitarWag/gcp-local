@@ -60,6 +60,19 @@
   </tbody>
 </table>
 
+<div class="card connect-panel">
+  <div class="connect-head">
+    <div>
+      <div class="label">Connect your app</div>
+      <div class="sub">Export these, then point an SDK at the same port.</div>
+    </div>
+    <button id="copy-env" class="connect-copy" type="button">Copy</button>
+  </div>
+  <pre class="connect-lines mono" id="connect-lines">{{range .Connect.Lines}}{{.}}
+{{end}}</pre>
+  <div class="connect-note sub">The fake credentials file is at <code>{{.Connect.CredsPath}}</code> — gcp-local writes it at startup.</div>
+</div>
+
 <div class="hint-block">
   Pick a service from the sidebar to drill into resources. Pages poll for fresh state every 1–3s.
   Seed data with the standard SDKs or <code>curl</code> against the same emulator port.
