@@ -4,31 +4,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
-	"time"
 )
 
 // jobsOperations store the mutation/async operation record for a Job or
-// Execution. Operations are keyed by projects/{p}/locations/{l}/operations/{id},
-// same shape as the functions operations, Any-encoded by type URL.
+// Execution. Operations are keyed by projects/{p}/locations/{l}/operations/{id}.
+// Metadata and response are Any-encoded resources (Job or Execution), matching
+// the real run v2 API: the operation metadata IS the resource, with the @type
+// field carrying the resource's Any type URL. There is no separate
+// OperationMetadata message in this API.
 
-type jobsOperationMetadata struct {
-	Type       string `json:"@type"`
-	Target     string `json:"target"`
-	Verb       string `json:"verb"`
-	CreateTime string `json:"createTime"`
-	EndTime    string `json:"endTime,omitempty"`
-	APIVersion string `json:"apiVersion"`
-}
-
-// jobsOperation is the JSON shape of a stored jobs Operation. Response must
-// stay a pointer so a success with an empty response still serializes.
+// jobsOperation is the JSON shape of a stored jobs Operation. The pointer
+// types keep omitempty working: a pending op has no response yet.
 type jobsOperation struct {
-	Name     string                 `json:"name"`
-	Done     bool                   `json:"done"`
-	Metadata *jobsOperationMetadata `json:"metadata,omitempty"`
-	Response *map[string]any        `json:"response,omitempty"`
-	Error    *operationError        `json:"error,omitempty"`
+	Name     string          `json:"name"`
+	Done     bool            `json:"done"`
+	Metadata *map[string]any `json:"metadata,omitempty"`
+	Response *map[string]any `json:"response,omitempty"`
+	Error    *operationError `json:"error,omitempty"`
 }
 
 func jobsOperationKey(project, loc, opID string) string {
@@ -36,31 +28,26 @@ func jobsOperationKey(project, loc, opID string) string {
 }
 
 // jobsOperationFor builds one jobs Operation record. It does not persist it;
-// call jobOperationPut for that. responseType is the Any type URL of the
-// response resource (Job or Execution).
-func jobsOperationFor(project, loc, target, verb string, done bool, success bool, response map[string]any, endTime *time.Time, responseType string) jobsOperation {
-	now := time.Now().UTC()
-	ts := now.Format(time.RFC3339)
+// call putJobsOperation for that. metadata and response are resource JSON
+// views (the same shape the Job/Execution endpoints return); responseType is
+// the matching Any type URL.
+func jobsOperationFor(project, loc string, done bool, success bool, metadata map[string]any, response map[string]any, responseType string) jobsOperation {
 	op := jobsOperation{
 		Name: jobsOperationKey(project, loc, randomHexID()),
 		Done: done,
-		Metadata: &jobsOperationMetadata{
-			Type:       jobsMetadataType,
-			Target:     target,
-			Verb:       verb,
-			CreateTime: ts,
-			APIVersion: "v2",
-		},
 	}
-	if endTime != nil {
-		op.Metadata.EndTime = endTime.Format(time.RFC3339)
+	if metadata != nil {
+		meta := map[string]any{}
+		for k, v := range metadata {
+			meta[k] = v
+		}
+		meta["@type"] = responseType
+		op.Metadata = &meta
 	}
-	if success && responseType != "" {
+	if success && responseType != "" && response != nil {
 		resp := map[string]any{}
-		if response != nil {
-			for k, v := range response {
-				resp[k] = v
-			}
+		for k, v := range response {
+			resp[k] = v
 		}
 		resp["@type"] = responseType
 		op.Response = &resp
@@ -106,63 +93,8 @@ func (s *Service) getJobsOperation(w http.ResponseWriter, name string) bool {
 	return true
 }
 
-// listJobsOperations returns the union of jobs and functions operations for
-// the project/location, sorted by metadata.createTime descending. Jobs ops
-// come from the jobs namespace; function ops from the functions namespace.
-func (s *Service) listJobsOperations(project, loc string) []jobsOperation {
-	// Jobs ops
-	prefix := fmt.Sprintf("projects/%s/locations/%s/operations/", project, loc)
-	raw, _ := s.store.List(nsJobOperations, prefix)
-	ops := []jobsOperation{}
-	for _, v := range raw {
-		var op jobsOperation
-		if json.Unmarshal(v, &op) == nil {
-			ops = append(ops, op)
-		}
-	}
-	// Functions ops (same envelope, tagged for the union listing)
-	rawF, _ := s.store.List(nsFunctionsOperations, prefix)
-	for _, v := range rawF {
-		var op functionOperation
-		if json.Unmarshal(v, &op) != nil {
-			continue
-		}
-		if op.Metadata == nil {
-			continue
-		}
-		jop := jobsOperation{
-			Name: op.Name,
-			Done: op.Done,
-			Metadata: &jobsOperationMetadata{
-				Type:       op.Metadata.Type,
-				Target:     op.Metadata.Target,
-				Verb:       op.Metadata.Verb,
-				CreateTime: op.Metadata.CreateTime,
-				EndTime:    op.Metadata.EndTime,
-				APIVersion: op.Metadata.APIVersion,
-			},
-			Response: op.Response,
-			Error:    op.Error,
-		}
-		ops = append(ops, jop)
-	}
-	sort.Slice(ops, func(i, j int) bool {
-		ci, cj := "", ""
-		if ops[i].Metadata != nil {
-			ci = ops[i].Metadata.CreateTime
-		}
-		if ops[j].Metadata != nil {
-			cj = ops[j].Metadata.CreateTime
-		}
-		if ci != cj {
-			return ci > cj
-		}
-		return ops[i].Name < ops[j].Name
-	})
-	return ops
-}
-
-// findJobsOperationsByTarget returns operations whose metadata target matches.
+// findJobsOperationsByTarget returns operations whose metadata resource is the
+// named target (the job or execution).
 func (s *Service) findJobsOperationsByTarget(target string) []jobsOperation {
 	raw, _ := s.store.List(nsJobOperations, "")
 	out := []jobsOperation{}
@@ -171,8 +103,10 @@ func (s *Service) findJobsOperationsByTarget(target string) []jobsOperation {
 		if json.Unmarshal(v, &op) != nil {
 			continue
 		}
-		if op.Metadata != nil && op.Metadata.Target == target {
-			out = append(out, op)
+		if op.Metadata != nil {
+			if name, _ := (*op.Metadata)["name"].(string); name == target {
+				out = append(out, op)
+			}
 		}
 	}
 	return out
@@ -181,4 +115,42 @@ func (s *Service) findJobsOperationsByTarget(target string) []jobsOperation {
 // deleteJobsOperation removes one operation from the store.
 func (s *Service) deleteJobsOperation(name string) error {
 	return s.store.Delete(nsJobOperations, name)
+}
+
+// rpcStatusName maps a gRPC status code to its upper-snake name for the
+// GCP error body's status field.
+func rpcStatusName(code int) string {
+	names := map[int]string{
+		1:  "CANCELLED",
+		2:  "UNKNOWN",
+		3:  "INVALID_ARGUMENT",
+		4:  "DEADLINE_EXCEEDED",
+		5:  "NOT_FOUND",
+		6:  "ALREADY_EXISTS",
+		7:  "PERMISSION_DENIED",
+		8:  "RESOURCE_EXHAUSTED",
+		9:  "FAILED_PRECONDITION",
+		10: "ABORTED",
+		11: "OUT_OF_RANGE",
+		12: "UNIMPLEMENTED",
+		13: "INTERNAL",
+		14: "UNAVAILABLE",
+		15: "DATA_LOSS",
+		16: "UNAUTHENTICATED",
+	}
+	return names[code]
+}
+
+// writeJobsError writes a GCP-style error body to the response. The body
+// code is the HTTP status, as real GCP APIs do; status carries the gRPC
+// status name when one is known.
+func writeJobsError(w http.ResponseWriter, httpCode, grpcCode int, msg string) {
+	body := map[string]any{
+		"code":    httpCode,
+		"message": msg,
+	}
+	if name := rpcStatusName(grpcCode); name != "" {
+		body["status"] = name
+	}
+	writeJSON(w, httpCode, map[string]any{"error": body})
 }

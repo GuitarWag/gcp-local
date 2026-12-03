@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // jobsExecutions routes the /jobs/{job}/executions subtree and the
@@ -64,7 +63,7 @@ func (s *Service) jobsExecutions(w http.ResponseWriter, r *http.Request, project
 // jobsExecutionsList serves executions for a job, newest first.
 func (s *Service) jobsExecutionsList(w http.ResponseWriter, r *http.Request, project, loc, jobID string) {
 	if s.loadJob(jobName(project, loc, jobID)) == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", jobID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", jobID))
 		return
 	}
 	prefix := fmt.Sprintf("projects/%s/locations/%s/jobs/%s/executions/", project, loc, jobID)
@@ -111,7 +110,7 @@ func (s *Service) jobsExecutionGet(w http.ResponseWriter, project, loc, jobID, e
 	name := executionName(project, loc, jobID, execID)
 	rec := s.loadExecution(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
 		return
 	}
 	writeJSON(w, http.StatusOK, executionView(rec))
@@ -123,7 +122,7 @@ func (s *Service) jobsExecutionDelete(w http.ResponseWriter, project, loc, jobID
 	name := executionName(project, loc, jobID, execID)
 	rec := s.loadExecution(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
 		return
 	}
 	tasks := s.loadTasksForExecution(name)
@@ -141,8 +140,7 @@ func (s *Service) jobsExecutionDelete(w http.ResponseWriter, project, loc, jobID
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	now := time.Now().UTC()
-	op := jobsOperationFor(project, loc, name, jobVerbDelete, true, true, executionView(rec), &now, jobsExecutionResponseType)
+	op := jobsOperationFor(project, loc, true, true, executionView(rec), executionView(rec), jobsExecutionResponseType)
 	_ = s.putJobsOperation(&op)
 	writeJSON(w, http.StatusOK, op)
 }
@@ -153,34 +151,36 @@ func (s *Service) jobsExecutionCancel(w http.ResponseWriter, project, loc, jobID
 	name := executionName(project, loc, jobID, execID)
 	rec := s.loadExecution(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
 		return
 	}
 	if isTerminalExecution(rec) {
-		writeGCPError(w, http.StatusBadRequest, 9, fmt.Sprintf("Execution %s is already in terminal state %s.", execID, terminalExecution(rec)))
+		writeJobsError(w, http.StatusBadRequest, 9, fmt.Sprintf("Execution %s is already in terminal state %s.", execID, terminalExecution(rec)))
 		return
 	}
 	s.requestExecutorCancel(name)
-	op := jobsOperationFor(project, loc, name, jobVerbCancel, false, false, nil, nil, "")
+	op := jobsOperationFor(project, loc, false, false, executionView(rec), nil, jobsExecutionResponseType)
 	sched := s.lookupExecutorScheduler(name)
 	if sched == nil {
 		// The scheduler already exited (execution terminal on write). Complete
 		// the op right away so it never hangs; the execution itself stays
 		// terminal.
-		now := time.Now().UTC()
 		rec := s.loadExecution(name)
 		if rec != nil {
 			execView := executionView(rec)
+			meta := map[string]any{}
+			for k, v := range execView {
+				meta[k] = v
+			}
+			meta["@type"] = jobsExecutionResponseType
+			op.Metadata = &meta
 			resp := map[string]any{}
 			for k, v := range execView {
 				resp[k] = v
 			}
 			resp["@type"] = jobsExecutionResponseType
-			op.Done = true
-			if op.Metadata != nil {
-				op.Metadata.EndTime = now.Format(time.RFC3339)
-			}
 			op.Response = &resp
+			op.Done = true
 		}
 	}
 	_ = s.putJobsOperation(&op)
@@ -191,7 +191,7 @@ func (s *Service) jobsExecutionCancel(w http.ResponseWriter, project, loc, jobID
 func (s *Service) jobsTasksList(w http.ResponseWriter, r *http.Request, project, loc, jobID, execID string) {
 	execName := executionName(project, loc, jobID, execID)
 	if s.loadExecution(execName) == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Execution %s not found.", execID))
 		return
 	}
 	tasks := s.loadTasksForExecution(execName)
@@ -230,7 +230,7 @@ func (s *Service) jobsTaskGet(w http.ResponseWriter, project, loc, jobID, execID
 	name := taskName(project, loc, jobID, execID, taskID)
 	rec := s.loadTask(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Task %s not found.", taskID))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Task %s not found.", taskID))
 		return
 	}
 	writeJSON(w, http.StatusOK, taskView(rec))

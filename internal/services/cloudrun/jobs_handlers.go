@@ -79,7 +79,7 @@ func (s *Service) loadJobByParts(parts []string) *jobRecord {
 func (s *Service) jobsCreate(w http.ResponseWriter, r *http.Request, project, loc string) {
 	var body jobInput
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeGCPError(w, http.StatusBadRequest, 3, "invalid json")
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid json")
 		return
 	}
 	id := r.URL.Query().Get("jobId")
@@ -90,21 +90,21 @@ func (s *Service) jobsCreate(w http.ResponseWriter, r *http.Request, project, lo
 		}
 	}
 	if id == "" {
-		writeGCPError(w, http.StatusBadRequest, 3, "jobId is required")
+		writeJobsError(w, http.StatusBadRequest, 3, "jobId is required")
 		return
 	}
 	if !validJobID(id) {
-		writeGCPError(w, http.StatusBadRequest, 3, "invalid jobId %q")
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid jobId %q")
 		return
 	}
 	tmpl, errMsg := normalizeTemplate(body.Template)
 	if errMsg != "" {
-		writeGCPError(w, http.StatusBadRequest, 3, errMsg)
+		writeJobsError(w, http.StatusBadRequest, 3, errMsg)
 		return
 	}
 	name := jobName(project, loc, id)
 	if _, err := s.store.Get(nsJobs, name); err == nil {
-		writeGCPError(w, http.StatusConflict, 6, fmt.Sprintf("Job %s already exists.", id))
+		writeJobsError(w, http.StatusConflict, 6, fmt.Sprintf("Job %s already exists.", id))
 		return
 	}
 	now := time.Now().UTC()
@@ -120,7 +120,7 @@ func (s *Service) jobsCreate(w http.ResponseWriter, r *http.Request, project, lo
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	op := jobsOperationFor(project, loc, name, jobVerbCreate, true, true, jobView(rec), &now, jobsJobResponseType)
+	op := jobsOperationFor(project, loc, true, true, jobView(rec), jobView(rec), jobsJobResponseType)
 	_ = s.putJobsOperation(&op)
 	writeJSON(w, http.StatusOK, op)
 }
@@ -171,7 +171,7 @@ func (s *Service) jobsList(w http.ResponseWriter, r *http.Request, project, loc 
 func (s *Service) jobsGet(w http.ResponseWriter, r *http.Request, parts []string) {
 	rec := s.loadJobByParts(parts)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
 		return
 	}
 	writeJSON(w, http.StatusOK, jobView(rec))
@@ -182,17 +182,17 @@ func (s *Service) jobsPatch(w http.ResponseWriter, r *http.Request, parts []stri
 	name := jobName(parts[1], parts[3], parts[5])
 	rec := s.loadJob(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
 		return
 	}
 	var body jobInput
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeGCPError(w, http.StatusBadRequest, 3, "invalid json")
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid json")
 		return
 	}
 	tmpl, errMsg := normalizeTemplate(body.Template)
 	if errMsg != "" {
-		writeGCPError(w, http.StatusBadRequest, 3, errMsg)
+		writeJobsError(w, http.StatusBadRequest, 3, errMsg)
 		return
 	}
 	now := time.Now().UTC()
@@ -203,7 +203,7 @@ func (s *Service) jobsPatch(w http.ResponseWriter, r *http.Request, parts []stri
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	op := jobsOperationFor(parts[1], parts[3], name, jobVerbUpdate, true, true, jobView(rec), &now, jobsJobResponseType)
+	op := jobsOperationFor(parts[1], parts[3], true, true, jobView(rec), jobView(rec), jobsJobResponseType)
 	_ = s.putJobsOperation(&op)
 	writeJSON(w, http.StatusOK, op)
 }
@@ -213,14 +213,13 @@ func (s *Service) jobsDelete(w http.ResponseWriter, r *http.Request, parts []str
 	name := jobName(parts[1], parts[3], parts[5])
 	rec := s.loadJob(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
 		return
 	}
 	jobsJobMu.Lock()
 	_ = s.deleteJobLocked(rec)
 	jobsJobMu.Unlock()
-	now := time.Now().UTC()
-	op := jobsOperationFor(parts[1], parts[3], name, jobVerbDelete, true, true, jobView(rec), &now, jobsJobResponseType)
+	op := jobsOperationFor(parts[1], parts[3], true, true, jobView(rec), jobView(rec), jobsJobResponseType)
 	_ = s.putJobsOperation(&op)
 	writeJSON(w, http.StatusOK, op)
 }
@@ -262,12 +261,12 @@ func (s *Service) jobsRun(w http.ResponseWriter, r *http.Request, project, loc, 
 	name := jobName(project, loc, id)
 	rec := s.loadJob(name)
 	if rec == nil {
-		writeGCPError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", id))
+		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", id))
 		return
 	}
 	var body runJobInput
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeGCPError(w, http.StatusBadRequest, 3, "invalid json")
+		writeJobsError(w, http.StatusBadRequest, 3, "invalid json")
 		return
 	}
 	timeoutOverride := ""
@@ -279,20 +278,19 @@ func (s *Service) jobsRun(w http.ResponseWriter, r *http.Request, project, loc, 
 		if body.Overrides.TaskCount != nil {
 			taskCountOverride = *body.Overrides.TaskCount
 			if taskCountOverride < 1 {
-				writeGCPError(w, http.StatusBadRequest, 3, "taskCount must be at least 1")
+				writeJobsError(w, http.StatusBadRequest, 3, "taskCount must be at least 1")
 				return
 			}
 		}
 	}
 	if timeoutOverride != "" {
 		if _, err := time.ParseDuration(timeoutOverride); err != nil {
-			writeGCPError(w, http.StatusBadRequest, 3, fmt.Sprintf("invalid override timeout %q", timeoutOverride))
+			writeJobsError(w, http.StatusBadRequest, 3, fmt.Sprintf("invalid override timeout %q", timeoutOverride))
 			return
 		}
 	}
 	if body.ValidateOnly {
-		now := time.Now().UTC()
-		op := jobsOperationFor(project, loc, name, jobVerbRun, true, true, jobView(rec), &now, jobsJobResponseType)
+		op := jobsOperationFor(project, loc, true, true, jobView(rec), jobView(rec), jobsJobResponseType)
 		_ = s.putJobsOperation(&op)
 		writeJSON(w, http.StatusOK, op)
 		return
@@ -303,7 +301,7 @@ func (s *Service) jobsRun(w http.ResponseWriter, r *http.Request, project, loc, 
 	}
 	effective, errMsg := resolveEffectiveTemplate(rec.Template.Template, timeoutOverride)
 	if errMsg != "" {
-		writeGCPError(w, http.StatusBadRequest, 3, errMsg)
+		writeJobsError(w, http.StatusBadRequest, 3, errMsg)
 		return
 	}
 	now := time.Now().UTC()
@@ -356,7 +354,7 @@ func (s *Service) jobsRun(w http.ResponseWriter, r *http.Request, project, loc, 
 	_ = s.storeJob(rec)
 	jobsJobMu.Unlock()
 
-	op := jobsOperationFor(project, loc, execName, jobVerbRun, false, false, nil, nil, "")
+	op := jobsOperationFor(project, loc, false, false, executionView(exec), nil, jobsExecutionResponseType)
 	_ = s.putJobsOperation(&op)
 	s.startExecutor(exec)
 	writeJSON(w, http.StatusOK, op)

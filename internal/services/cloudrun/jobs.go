@@ -25,7 +25,6 @@ const (
 )
 
 const (
-	jobsMetadataType          = "type.googleapis.com/google.cloud.run.v2.OperationMetadata"
 	jobsJobResponseType       = "type.googleapis.com/google.cloud.run.v2.Job"
 	jobsExecutionResponseType = "type.googleapis.com/google.cloud.run.v2.Execution"
 )
@@ -41,14 +40,6 @@ const (
 	jobCondSucceeded   = "CONDITION_SUCCEEDED"
 	jobCondFailed      = "CONDITION_FAILED"
 	jobConditionType   = "Ready"
-)
-
-const (
-	jobVerbCreate = "CREATE"
-	jobVerbUpdate = "UPDATE"
-	jobVerbDelete = "DELETE"
-	jobVerbRun    = "RUN"
-	jobVerbCancel = "CANCEL"
 )
 
 // jobRecord is the stored Job. Output-only fields the emulator does not track

@@ -232,21 +232,38 @@ func (s *Service) finishExecution(execName string, cancelled bool) {
 	}
 	jobsJobMu.Unlock()
 
+	s.completeExecutionOps(rec)
+}
+
+// completeExecutionOps fills every pending jobs-operation record targeting the
+// named execution with the execution's terminal view, as both metadata and response.
+func (s *Service) completeExecutionOps(rec *executionRecord) {
 	execView := executionView(rec)
+	meta := map[string]any{}
+	for k, v := range execView {
+		meta[k] = v
+	}
+	meta["@type"] = jobsExecutionResponseType
+	resp := map[string]any{}
+	for k, v := range execView {
+		resp[k] = v
+	}
+	resp["@type"] = jobsExecutionResponseType
 	for _, op := range s.findJobsOperationsByTarget(rec.Name) {
 		if op.Done {
 			continue
 		}
+		metaCopy := map[string]any{}
+		for k, v := range meta {
+			metaCopy[k] = v
+		}
+		op.Metadata = &metaCopy
+		respCopy := map[string]any{}
+		for k, v := range resp {
+			respCopy[k] = v
+		}
+		op.Response = &respCopy
 		op.Done = true
-		if op.Metadata != nil {
-			op.Metadata.EndTime = now.Format(time.RFC3339)
-		}
-		resp := map[string]any{}
-		for k, v := range execView {
-			resp[k] = v
-		}
-		resp["@type"] = jobsExecutionResponseType
-		op.Response = &resp
 		_ = s.storeJobsOperation(&op)
 	}
 }
@@ -428,23 +445,7 @@ func (s *Service) recoverOrphanExecution(rec *executionRecord) {
 	rec.Conditions = []jobCondition{{Type: jobConditionType, State: jobCondFailed, LastTransitionTime: now}}
 	_ = s.storeExecution(rec)
 
-	execView := executionView(rec)
-	for _, op := range s.findJobsOperationsByTarget(rec.Name) {
-		if op.Done {
-			continue
-		}
-		op.Done = true
-		if op.Metadata != nil {
-			op.Metadata.EndTime = now.Format(time.RFC3339)
-		}
-		resp := map[string]any{}
-		for k, v := range execView {
-			resp[k] = v
-		}
-		resp["@type"] = jobsExecutionResponseType
-		op.Response = &resp
-		_ = s.storeJobsOperation(&op)
-	}
+	s.completeExecutionOps(rec)
 
 	jobsJobMu.Lock()
 	job := s.loadJob(rec.Job)
