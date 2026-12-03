@@ -2874,10 +2874,10 @@ func TestConsoleServiceUsageAPI(t *testing.T) {
 		if !strings.Contains(string(body), `<a href="/console/serviceusage"`) {
 			t.Errorf("overview body missing the sidebar entry: %s", body)
 		}
-		if !strings.Contains(string(body), `<a class="row-link" href="/console/serviceusage"`) {
+		if !strings.Contains(string(body), `<a href="/console/serviceusage">Service Usage</a>`) {
 			t.Errorf("overview body missing the overview row link: %s", body)
 		}
-		if !strings.Contains(string(body), `>Service Usage</span>`) {
+		if !strings.Contains(string(body), `>Service Usage</a>`) {
 			t.Errorf("overview body missing the overview row label: %s", body)
 		}
 	})
