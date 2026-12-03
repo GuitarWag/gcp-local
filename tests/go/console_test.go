@@ -4147,3 +4147,93 @@ func TestConsoleWorkflowsExecutionsErrors(t *testing.T) {
 		t.Errorf("POST status = %d, want 405 body=%s", resp.StatusCode, body)
 	}
 }
+
+// TestConsoleConnect verifies the Connect panel on the Overview page:
+// one export line per enabled service (with the emulator's real port),
+// the project and credentials lines, the Copy control, and the note
+// that points at the fake credentials file path.
+func TestConsoleConnect(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	host := em.Host
+	if !strings.Contains(host, ":") {
+		t.Fatalf("emulator host %q missing port", host)
+	}
+	credsPath := ""
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("user home: %v", err)
+	}
+	credsPath = filepath.Join(home, ".gcp-local", "fake-creds.json")
+
+	want := []string{
+		"export STORAGE_EMULATOR_HOST=http://" + host,
+		"export PUBSUB_EMULATOR_HOST=" + host,
+		"export FIRESTORE_EMULATOR_HOST=" + host,
+		"export BIGTABLE_EMULATOR_HOST=" + host,
+		"export SPANNER_EMULATOR_HOST=" + host,
+		"export GOOGLE_CLOUD_PROJECT=local-project",
+		"export GOOGLE_APPLICATION_CREDENTIALS=" + credsPath,
+		`id="copy-env"`,
+		"The fake credentials file is at",
+		credsPath,
+	}
+	for _, s := range want {
+		if !strings.Contains(html, s) {
+			t.Errorf("/console body missing %q", s)
+		}
+	}
+	if strings.Contains(html, ":4443") {
+		t.Errorf("/console body mentions port 4443, want the emulator's real port")
+	}
+}
+
+// TestConsoleConnectDisabledService starts the emulator with pubsub
+// disabled and verifies the Connect panel emits no PUBSUB line while
+// the other enabled lines remain, and the STORAGE line still carries
+// the real host.
+func TestConsoleConnectDisabledService(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	cfg := "services:\n  pubsub:\n    enabled: false\n"
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	em := testutil.StartArgs(t, "--config="+cfgPath)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	if strings.Contains(html, "PUBSUB_EMULATOR_HOST") {
+		t.Errorf("/console body contains PUBSUB_EMULATOR_HOST, want absent")
+	}
+	want := "export STORAGE_EMULATOR_HOST=http://" + em.Host
+	if !strings.Contains(html, want) {
+		t.Errorf("/console body missing %q", want)
+	}
+}
