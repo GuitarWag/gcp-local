@@ -72,7 +72,7 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 		return false
 	}
 	switch parts[2] {
-	case "roles":
+	case segmentRoles:
 		return s.handleProjectsRoles(w, r, parts)
 	case "serviceAccounts":
 		return s.handleServiceAccounts(w, r, parts)
@@ -380,40 +380,19 @@ func (s *Service) serviceAccountDisableEnable(w http.ResponseWriter, r *http.Req
 	s.writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-// findAccount resolves an account by email or uniqueId. With a concrete
-// project it only matches records in that project; with "-" it scans all
-// records. Unknown accounts return state.ErrNotFound.
-func (s *Service) findAccount(project, resource string) (string, error) {
-	looksLikeEmail := strings.Contains(resource, "@")
-	if project != "-" {
-		if looksLikeEmail {
-			name := accountName(project, resource)
-			if _, err := s.store.Get(NamespaceAccounts, name); err == nil {
-				return name, nil
-			} else if !errors.Is(err, state.ErrNotFound) {
-				return "", err
-			}
-		}
-		prefix := fmt.Sprintf("projects/%s/serviceAccounts/", project)
-		all, err := s.store.List(NamespaceAccounts, prefix)
-		if err != nil {
-			return "", err
-		}
-		for k, v := range all {
-			var rec serviceAccount
-			if json.Unmarshal(v, &rec) != nil {
-				continue
-			}
-			if looksLikeEmail && rec.Email == resource {
-				return k, nil
-			}
-			if !looksLikeEmail && rec.UniqueID == resource {
-				return k, nil
-			}
-		}
-		return "", state.ErrNotFound
+// accountMatches reports whether rec is the requested account: an email
+// match by address, or a uniqueId match.
+func accountMatches(rec *serviceAccount, resource string, looksLikeEmail bool) bool {
+	if looksLikeEmail {
+		return rec.Email == resource
 	}
-	all, err := s.store.List(NamespaceAccounts, "")
+	return rec.UniqueID == resource
+}
+
+// scanAccounts returns the full name of the first stored record in the
+// prefix that matches the requested account, or state.ErrNotFound.
+func (s *Service) scanAccounts(prefix, resource string, looksLikeEmail bool) (string, error) {
+	all, err := s.store.List(NamespaceAccounts, prefix)
 	if err != nil {
 		return "", err
 	}
@@ -422,12 +401,29 @@ func (s *Service) findAccount(project, resource string) (string, error) {
 		if json.Unmarshal(v, &rec) != nil {
 			continue
 		}
-		if looksLikeEmail && rec.Email == resource {
-			return k, nil
-		}
-		if !looksLikeEmail && rec.UniqueID == resource {
+		if accountMatches(&rec, resource, looksLikeEmail) {
 			return k, nil
 		}
 	}
 	return "", state.ErrNotFound
+}
+
+// findAccount resolves an account by email or uniqueId. With a concrete
+// project it only matches records in that project; with "-" it scans all
+// records. Unknown accounts return state.ErrNotFound.
+func (s *Service) findAccount(project, resource string) (string, error) {
+	looksLikeEmail := strings.Contains(resource, "@")
+	if project == "-" {
+		return s.scanAccounts("", resource, looksLikeEmail)
+	}
+	if looksLikeEmail {
+		name := accountName(project, resource)
+		if _, err := s.store.Get(NamespaceAccounts, name); err == nil {
+			return name, nil
+		} else if !errors.Is(err, state.ErrNotFound) {
+			return "", err
+		}
+	}
+	prefix := fmt.Sprintf("projects/%s/serviceAccounts/", project)
+	return s.scanAccounts(prefix, resource, looksLikeEmail)
 }

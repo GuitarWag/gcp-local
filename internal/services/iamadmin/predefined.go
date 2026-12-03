@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// --- roles (predefined catalog) -------------------------------------------
+// --- roles (predefined catalog) ────────────────────────────────-----------
 
 type catalogRole struct {
 	Name                string
@@ -20,18 +20,18 @@ type catalogRole struct {
 // predefinedRoles is the static catalog of well-known predefined roles.
 // It is not stored: no storage means no mutations and no drift.
 var predefinedRoles = []catalogRole{
-	{Name: "owner", Title: "Project Owner", Description: "Grants full access to the project.", IncludedPermissions: []string{"resourcemanager.projects.get", "resourcemanager.projects.update", "resourcemanager.projects.setIamPolicy"}, Stage: "GA"},
-	{Name: "editor", Title: "Project Editor", Description: "Grants edit access to all resources in the project.", IncludedPermissions: []string{"resourcemanager.projects.get", "resourcemanager.projects.update"}, Stage: "GA"},
-	{Name: "viewer", Title: "Project Viewer", Description: "Grants read-only access to all resources in the project.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "GA"},
-	{Name: "browser", Title: "Project Browser", Description: "Grants read-only access to a subset of resources.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "ALPHA"},
-	{Name: "commenter", Title: "Project Commenter", Description: "Grants access to add comments.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "ALPHA"},
-	{Name: "configEditor", Title: "Config Editor", Description: "Grants edit access to project configuration.", IncludedPermissions: []string{"resourcemanager.projects.update"}, Stage: "BETA"},
-	{Name: "configViewer", Title: "Config Viewer", Description: "Grants read-only access to project configuration.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "BETA"},
+	{Name: "owner", Title: "Project Owner", Description: "Grants full access to the project.", IncludedPermissions: []string{permProjectsGet, permProjectsUpdate, "resourcemanager.projects.setIamPolicy"}, Stage: "GA"},
+	{Name: "editor", Title: "Project Editor", Description: "Grants edit access to all resources in the project.", IncludedPermissions: []string{permProjectsGet, permProjectsUpdate}, Stage: "GA"},
+	{Name: "viewer", Title: "Project Viewer", Description: "Grants read-only access to all resources in the project.", IncludedPermissions: []string{permProjectsGet}, Stage: "GA"},
+	{Name: "browser", Title: "Project Browser", Description: "Grants read-only access to a subset of resources.", IncludedPermissions: []string{permProjectsGet}, Stage: "ALPHA"},
+	{Name: "commenter", Title: "Project Commenter", Description: "Grants access to add comments.", IncludedPermissions: []string{permProjectsGet}, Stage: "ALPHA"},
+	{Name: "configEditor", Title: "Config Editor", Description: "Grants edit access to project configuration.", IncludedPermissions: []string{permProjectsUpdate}, Stage: "BETA"},
+	{Name: "configViewer", Title: "Config Viewer", Description: "Grants read-only access to project configuration.", IncludedPermissions: []string{permProjectsGet}, Stage: "BETA"},
 	{Name: "iam.serviceAccountUser", Title: "Service Account User", Description: "Grants use of a service account.", IncludedPermissions: []string{"iam.serviceAccounts.get"}, Stage: "GA"},
 	{Name: "iam.serviceAccountAdmin", Title: "Service Account Admin", Description: "Grants full control of service accounts.", IncludedPermissions: []string{"iam.serviceAccounts.get", "iam.serviceAccounts.update", "iam.serviceAccounts.delete"}, Stage: "GA"},
-	{Name: "iam.roleViewer", Title: "Role Viewer", Description: "Grants read-only access to custom roles.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "GA"},
-	{Name: "iam.roleAdmin", Title: "Role Admin", Description: "Grants full control of custom roles.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "GA"},
-	{Name: "resourcemanager.projectIamViewer", Title: "Project IAM Viewer", Description: "Grants read-only access to a project's IAM policy.", IncludedPermissions: []string{"resourcemanager.projects.get"}, Stage: "GA"},
+	{Name: "iam.roleViewer", Title: "Role Viewer", Description: "Grants read-only access to custom roles.", IncludedPermissions: []string{permProjectsGet}, Stage: "GA"},
+	{Name: "iam.roleAdmin", Title: "Role Admin", Description: "Grants full control of custom roles.", IncludedPermissions: []string{permProjectsGet}, Stage: "GA"},
+	{Name: "resourcemanager.projectIamViewer", Title: "Project IAM Viewer", Description: "Grants read-only access to a project's IAM policy.", IncludedPermissions: []string{permProjectsGet}, Stage: "GA"},
 	{Name: "resourcemanager.projectIamAdmin", Title: "Project IAM Admin", Description: "Grants admin access to a project's IAM policy.", IncludedPermissions: []string{"resourcemanager.projects.setIamPolicy"}, Stage: "GA"},
 	{Name: "resourcemanager.projectDeleter", Title: "Project Deleter", Description: "Grants deletion of a project.", IncludedPermissions: []string{"resourcemanager.projects.delete"}, Stage: "GA"},
 }
@@ -47,34 +47,34 @@ func catalogByName(name string) *catalogRole {
 
 func fullCatalogEntry(c *catalogRole) map[string]any {
 	m := map[string]any{
-		"name":                "roles/" + c.Name,
-		"title":               c.Title,
-		"description":         c.Description,
-		"includedPermissions": c.IncludedPermissions,
+		fieldName:          segmentRolesPrefix + c.Name,
+		fieldTitle:         c.Title,
+		fieldDescription:   c.Description,
+		fieldIncludedPerms: c.IncludedPermissions,
 	}
 	if c.Stage != "" && c.Stage != roleStageAlpha {
-		m["stage"] = c.Stage
+		m[fieldStage] = c.Stage
 	}
 	if c.Description == "" {
-		delete(m, "description")
+		delete(m, fieldDescription)
 	}
 	if len(c.IncludedPermissions) == 0 {
-		delete(m, "includedPermissions")
+		delete(m, fieldIncludedPerms)
 	}
 	return m
 }
 
 func basicCatalogEntry(c *catalogRole) map[string]any {
 	m := map[string]any{
-		"name":        "roles/" + c.Name,
-		"title":       c.Title,
-		"description": c.Description,
+		fieldName:        segmentRolesPrefix + c.Name,
+		fieldTitle:       c.Title,
+		fieldDescription: c.Description,
 	}
 	if c.Stage != "" && c.Stage != roleStageAlpha {
-		m["stage"] = c.Stage
+		m[fieldStage] = c.Stage
 	}
 	if c.Description == "" {
-		delete(m, "description")
+		delete(m, fieldDescription)
 	}
 	return m
 }
@@ -91,7 +91,7 @@ func (s *Service) HandleRolesV1(w http.ResponseWriter, r *http.Request, parts []
 		s.queryGrantableRoles(w, r)
 		return true
 	}
-	if parts[0] != "roles" {
+	if parts[0] != segmentRoles {
 		return false
 	}
 	if len(parts) == 1 || (len(parts) == 2 && parts[1] == "") {
@@ -106,9 +106,7 @@ func (s *Service) HandleRolesV1(w http.ResponseWriter, r *http.Request, parts []
 		return false
 	}
 	roleName := parts[1]
-	if strings.HasPrefix(roleName, "roles/") {
-		roleName = roleName[len("roles/"):]
-	}
+	roleName = strings.TrimPrefix(roleName, segmentRolesPrefix)
 	if r.Method != http.MethodGet {
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return true
@@ -141,14 +139,13 @@ func (s *Service) listPredefinedRoles(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(page))
 	for _, c := range page {
-		c := c
-		if view == "FULL" {
+		if view == viewFull {
 			out = append(out, fullCatalogEntry(&c))
 		} else {
 			out = append(out, basicCatalogEntry(&c))
 		}
 	}
-	resp := map[string]any{"roles": out}
+	resp := map[string]any{segmentRoles: out}
 	if len(page) < total && len(page) > 0 {
 		resp["nextPageToken"] = page[len(page)-1].Name
 	}
@@ -212,14 +209,13 @@ func (s *Service) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(page))
 	for _, c := range page {
-		c := c
-		if body.View == "FULL" {
+		if body.View == viewFull {
 			out = append(out, fullCatalogEntry(&c))
 		} else {
 			out = append(out, basicCatalogEntry(&c))
 		}
 	}
-	resp := map[string]any{"roles": out}
+	resp := map[string]any{segmentRoles: out}
 	if len(page) < total && len(page) > 0 {
 		resp["nextPageToken"] = page[len(page)-1].Name
 	}

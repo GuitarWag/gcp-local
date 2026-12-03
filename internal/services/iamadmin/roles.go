@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/GuitarWag/gcp-local/internal/state"
@@ -19,6 +17,21 @@ const NamespaceRoles = "iamadmin/roles"
 
 // roleStageAlpha is omitted from the wire JSON while set.
 const roleStageAlpha = "ALPHA"
+
+// Wire constants kept in one place because REST clients and tests match
+// them literally. struct tags stay literal — Go cannot constant-fold them.
+const (
+	segmentRoles       = "roles"
+	segmentRolesPrefix = "roles/"
+	fieldName          = "name"
+	fieldTitle         = "title"
+	fieldDescription   = "description"
+	fieldIncludedPerms = "includedPermissions"
+	fieldStage         = "stage"
+	viewFull           = "FULL"
+	permProjectsGet    = "resourcemanager.projects.get"
+	permProjectsUpdate = "resourcemanager.projects.update"
+)
 
 // roleRecord is the stored/wire JSON shape of a custom role.
 type roleRecord struct {
@@ -50,15 +63,15 @@ func roleIDFromName(name string) string {
 }
 
 func fullRecordMap(r *roleRecord) map[string]any {
-	m := map[string]any{"name": r.Name, "title": r.Title}
+	m := map[string]any{fieldName: r.Name, fieldTitle: r.Title}
 	if r.Description != "" {
-		m["description"] = r.Description
+		m[fieldDescription] = r.Description
 	}
 	if r.IncludedPermissions != nil {
-		m["includedPermissions"] = r.IncludedPermissions
+		m[fieldIncludedPerms] = r.IncludedPermissions
 	}
 	if r.Stage != "" {
-		m["stage"] = r.Stage
+		m[fieldStage] = r.Stage
 	}
 	if r.Deleted {
 		m["deleted"] = true
@@ -70,12 +83,12 @@ func fullRecordMap(r *roleRecord) map[string]any {
 }
 
 func basicRecordMap(r *roleRecord) map[string]any {
-	m := map[string]any{"name": r.Name, "title": r.Title}
+	m := map[string]any{fieldName: r.Name, fieldTitle: r.Title}
 	if r.Description != "" {
-		m["description"] = r.Description
+		m[fieldDescription] = r.Description
 	}
 	if r.Stage != "" {
-		m["stage"] = r.Stage
+		m[fieldStage] = r.Stage
 	}
 	if r.Deleted {
 		m["deleted"] = true
@@ -245,81 +258,69 @@ func (s *Service) getRole(w http.ResponseWriter, project, roleID string) {
 	s.writeJSON(w, http.StatusOK, fullRecordMap(rec))
 }
 
-func parsePageSize(raw string, defaultSize, max int) (int, error) {
-	if raw == "" {
-		return defaultSize, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 {
-		return 0, fmt.Errorf("pageSize must be a positive integer")
-	}
-	if n > max {
-		n = max
-	}
-	return n, nil
+// rolePatchBody is the wire shape of a PATCH body: the four mutable fields,
+// pointers so the no-mask path can tell absent from empty.
+type rolePatchBody struct {
+	Title               *string   `json:"title"`
+	Description         *string   `json:"description"`
+	Stage               *string   `json:"stage"`
+	IncludedPermissions *[]string `json:"includedPermissions"`
 }
 
-func (s *Service) listRoles(w http.ResponseWriter, r *http.Request, project string) {
-	prefix := fmt.Sprintf("projects/%s/roles/", project)
-	all, err := s.store.List(NamespaceRoles, prefix)
-	if err != nil {
-		s.writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+// applyFullPatch replaces title, description, stage and includedPermissions.
+func applyFullPatch(rec *roleRecord, body *rolePatchBody) {
+	if body.Title != nil {
+		rec.Title = *body.Title
+	} else {
+		rec.Title = ""
 	}
-	recs := make([]*roleRecord, 0, len(all))
-	for _, v := range all {
-		var rec roleRecord
-		if json.Unmarshal(v, &rec) != nil {
+	if body.Description != nil {
+		rec.Description = *body.Description
+	} else {
+		rec.Description = ""
+	}
+	if body.Stage != nil {
+		rec.Stage = normalizeStage(*body.Stage)
+	} else {
+		rec.Stage = ""
+	}
+	if body.IncludedPermissions != nil {
+		rec.IncludedPermissions = *body.IncludedPermissions
+	} else {
+		rec.IncludedPermissions = nil
+	}
+}
+
+// applyMaskedPatch applies a comma-separated update mask to rec. It returns
+// an error message for an unknown mask field; the caller writes it as 400.
+func applyMaskedPatch(rec *roleRecord, body *rolePatchBody, mask string) string {
+	for _, m := range strings.Split(mask, ",") {
+		m = strings.TrimSpace(m)
+		if m == "" {
 			continue
 		}
-		recs = append(recs, &rec)
-	}
-	if r.URL.Query().Get("showDeleted") != "true" {
-		var filtered []*roleRecord
-		for _, rec := range recs {
-			if !rec.Deleted {
-				filtered = append(filtered, rec)
+		switch m {
+		case fieldTitle:
+			if body.Title != nil {
+				rec.Title = *body.Title
 			}
-		}
-		recs = filtered
-	}
-	sort.Slice(recs, func(i, j int) bool {
-		return roleIDFromName(recs[i].Name) < roleIDFromName(recs[j].Name)
-	})
-	pageSize, err := parsePageSize(r.URL.Query().Get("pageSize"), 300, 1000)
-	if err != nil {
-		s.writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	cursor := r.URL.Query().Get("pageToken")
-	if cursor != "" {
-		var kept []*roleRecord
-		for _, rec := range recs {
-			if roleIDFromName(rec.Name) > cursor {
-				kept = append(kept, rec)
+		case fieldDescription:
+			if body.Description != nil {
+				rec.Description = *body.Description
 			}
-		}
-		recs = kept
-	}
-	total := len(recs)
-	page := recs
-	if total > pageSize {
-		page = page[:pageSize]
-	}
-	view := r.URL.Query().Get("view")
-	out := make([]map[string]any, 0, len(page))
-	for _, rec := range page {
-		if view == "FULL" {
-			out = append(out, fullRecordMap(rec))
-		} else {
-			out = append(out, basicRecordMap(rec))
+		case fieldStage:
+			if body.Stage != nil {
+				rec.Stage = normalizeStage(*body.Stage)
+			}
+		case fieldIncludedPerms:
+			if body.IncludedPermissions != nil {
+				rec.IncludedPermissions = *body.IncludedPermissions
+			}
+		default:
+			return "unknown updateMask field: " + m
 		}
 	}
-	resp := map[string]any{"roles": out}
-	if len(page) < total && len(page) > 0 {
-		resp["nextPageToken"] = roleIDFromName(page[len(page)-1].Name)
-	}
-	s.writeJSON(w, http.StatusOK, resp)
+	return ""
 }
 
 func (s *Service) patchRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
@@ -336,68 +337,17 @@ func (s *Service) patchRole(w http.ResponseWriter, r *http.Request, project, rol
 		s.writeErr(w, http.StatusConflict, "stale etag")
 		return
 	}
-	var body struct {
-		Title               *string   `json:"title"`
-		Description         *string   `json:"description"`
-		Stage               *string   `json:"stage"`
-		IncludedPermissions *[]string `json:"includedPermissions"`
-	}
+	var body rolePatchBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
 	mask := r.URL.Query().Get("updateMask")
 	if mask == "" {
-		// No mask: the body replaces title, description, stage and
-		// includedPermissions in every write.
-		if body.Title != nil {
-			rec.Title = *body.Title
-		} else {
-			rec.Title = ""
-		}
-		if body.Description != nil {
-			rec.Description = *body.Description
-		} else {
-			rec.Description = ""
-		}
-		if body.Stage != nil {
-			rec.Stage = normalizeStage(*body.Stage)
-		} else {
-			rec.Stage = ""
-		}
-		if body.IncludedPermissions != nil {
-			rec.IncludedPermissions = *body.IncludedPermissions
-		} else {
-			rec.IncludedPermissions = nil
-		}
-	} else {
-		for _, m := range strings.Split(mask, ",") {
-			m = strings.TrimSpace(m)
-			if m == "" {
-				continue
-			}
-			switch m {
-			case "title":
-				if body.Title != nil {
-					rec.Title = *body.Title
-				}
-			case "description":
-				if body.Description != nil {
-					rec.Description = *body.Description
-				}
-			case "stage":
-				if body.Stage != nil {
-					rec.Stage = normalizeStage(*body.Stage)
-				}
-			case "includedPermissions":
-				if body.IncludedPermissions != nil {
-					rec.IncludedPermissions = *body.IncludedPermissions
-				}
-			default:
-				s.writeErr(w, http.StatusBadRequest, "unknown updateMask field: "+m)
-				return
-			}
-		}
+		applyFullPatch(rec, &body)
+	} else if msg := applyMaskedPatch(rec, &body, mask); msg != "" {
+		s.writeErr(w, http.StatusBadRequest, msg)
+		return
 	}
 	if !s.validateRoleFields(w, rec) {
 		return
