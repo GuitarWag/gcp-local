@@ -32,7 +32,7 @@
     <h3>Signing keys (JWKS)</h3>
     <table class="compact">
       <thead><tr><th>Field</th><th>Value</th></tr></thead>
-      <tbody id="jwks-body"><tr><td colspan="2">-</td></tr></tbody>
+      <tbody id="jwks-body"><tr class="list-state" data-list-state="empty"><td colspan="2"><p class="list-state-sentence">No signing keys yet.</p><p class="list-state-hint">Read them from <code>/computeMetadata/v1/jwks</code>.</p></td></tr></tbody>
     </table>
     <h3>ID token</h3>
     <form id="id-form">
@@ -45,8 +45,5 @@
     <h3>Claims</h3>
     <pre class="payload" id="claims-out">Decoded claims appear here.</pre>
   </div>
-</div>
-<div class="hint-block">
-  The page reads the same metadata surface as workloads: <code>/computeMetadata/v1</code> plus the OIDC JWKS endpoint.
 </div>
 {{end}}

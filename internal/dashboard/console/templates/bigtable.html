@@ -1,22 +1,21 @@
 {{define "content"}}
 <script type="application/json" id="bigtable-bootstrap">{{.BootstrapJSON}}</script>
-<div id="no-tables" class="empty" hidden>No tables yet</div>
 <div class="split">
   <div class="col" id="detail-panes-wrap">
     <h3>Tables</h3>
-    <ul id="tables" class="kv"></ul>
+    <ul id="tables" class="kv"><li class="list-state" data-list-state="empty"><p class="list-state-sentence">No tables yet.</p><p class="list-state-hint">Create one with <code>gcloud bigtable tables create &lt;table&gt; --instance &lt;instance&gt; --column-families &lt;families&gt;</code></p></li></ul>
   </div>
   <div class="col" id="detail-panes">
     <h3 id="tname">Select a table.</h3>
     <h3>Families</h3>
     <table class="compact">
       <thead><tr><th>Family</th><th>Order</th><th>GC rule</th><th>Value type</th></tr></thead>
-      <tbody id="families"></tbody>
+      <tbody id="families"><tr class="list-state" data-list-state="empty"><td colspan="4"><p class="list-state-sentence">Select a table to see its families.</p><p class="list-state-hint">Define one with the <code>Bigtable</code> API.</p></td></tr></tbody>
     </table>
     <h3>Rows</h3>
     <table class="compact">
       <thead><tr><th>Key</th><th>Cells</th><th>Size</th></tr></thead>
-      <tbody id="rows"></tbody>
+      <tbody id="rows"><tr class="list-state" data-list-state="empty"><td colspan="3"><p class="list-state-sentence">Select a table to see its rows.</p><p class="list-state-hint">Insert one with the <code>Bigtable</code> API.</p></td></tr></tbody>
     </table>
     <h3 id="rowdetail-head">Row detail</h3>
     <div id="rowdetail"></div>

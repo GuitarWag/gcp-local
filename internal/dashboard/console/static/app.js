@@ -99,7 +99,110 @@
     return function () { stopped = true; };
   }
 
-  window.gcp = { getJSON: getJSON, postJSON: postJSON, el: el, poll: poll, confirmStep: confirmStep };
+  function childTagFor(el) {
+    var tag = el.tagName;
+    if (tag === 'UL' || tag === 'OL') return 'li';
+    if (tag === 'TBODY' || tag === 'TABLE') return 'tr';
+    return 'div';
+  }
+
+  function tableColspan(el) {
+    var table = el.tagName === 'TABLE' ? el : el.closest('table');
+    if (!table) return 1;
+    var headerRow = table.querySelector('thead tr');
+    if (!headerRow) return 1;
+    var cells = headerRow.querySelectorAll('th, td');
+    return cells.length > 0 ? cells.length : 1;
+  }
+
+  // Build the block element for the container's tag. Tables wrap the block in
+  // a <td> colspan-ed to the header row width. Returns { outer, inner }.
+  function makeListStateBlock(el, state) {
+    var tag = childTagFor(el);
+    if (tag === 'tr') {
+      var tr = document.createElement('tr');
+      tr.className = 'list-state ' + state;
+      tr.setAttribute('data-list-state', state);
+      var td = document.createElement('td');
+      td.setAttribute('colspan', String(tableColspan(el)));
+      tr.appendChild(td);
+      return { outer: tr, inner: td };
+    }
+    var block = document.createElement(tag);
+    block.className = 'list-state ' + state;
+    block.setAttribute('data-list-state', state);
+    return { outer: block, inner: block };
+  }
+
+  function listSentence(text) {
+    var p = document.createElement('p');
+    p.className = 'list-state-sentence';
+    p.appendChild(document.createTextNode(text == null ? '' : String(text)));
+    return p;
+  }
+
+  // listEmpty hint: if hintHTML starts with "<code>" it is a command rendered
+  // after the fixed lead-in "Create one with "; otherwise it is a full phrase
+  // rendered verbatim. Callers escape < and > inside commands as &lt; &gt;.
+  function listHint(hintHTML) {
+    var p = document.createElement('p');
+    p.className = 'list-state-hint';
+    if (typeof hintHTML !== 'string' || hintHTML.length === 0) return p;
+    if (hintHTML.indexOf('<code>') === 0) {
+      p.appendChild(document.createTextNode('Create one with '));
+      p.insertAdjacentHTML('beforeend', hintHTML);
+    } else {
+      p.innerHTML = hintHTML;
+    }
+    return p;
+  }
+
+  function listLoading(el) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'loading');
+    block.inner.appendChild(listSentence('Loading…'));
+    el.appendChild(block.outer);
+  }
+
+  function listEmpty(el, sentence, hintHTML) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'empty');
+    block.inner.appendChild(listSentence(sentence));
+    block.inner.appendChild(listHint(hintHTML));
+    el.appendChild(block.outer);
+  }
+
+  function listError(el, url, message) {
+    if (!el) return;
+    el.innerHTML = '';
+    var block = makeListStateBlock(el, 'error');
+    var sentence = document.createElement('p');
+    sentence.className = 'list-state-sentence';
+    sentence.appendChild(document.createTextNode("Couldn't load "));
+    var code = document.createElement('code');
+    code.appendChild(document.createTextNode(url == null ? '' : String(url)));
+    sentence.appendChild(code);
+    block.inner.appendChild(sentence);
+    var hint = document.createElement('p');
+    hint.className = 'list-state-hint';
+    hint.appendChild(document.createTextNode(message == null ? '' : String(message)));
+    block.inner.appendChild(hint);
+    el.appendChild(block.outer);
+  }
+
+  window.gcp = {
+    getJSON: getJSON,
+    postJSON: postJSON,
+    el: el,
+    poll: poll,
+    confirmStep: confirmStep,
+    listLoading: listLoading,
+    listEmpty: listEmpty,
+    listError: listError,
+  };
+
 
   function bindPanels() {
     var sections = document.querySelectorAll('[data-panel]');

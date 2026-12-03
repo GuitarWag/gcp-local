@@ -3,7 +3,7 @@
 <h3>{{.ResourceLabel}}</h3>
 <table class="compact">
   <thead><tr><th>Name</th><th>Backend URL</th><th>Created</th></tr></thead>
-  <tbody id="resources"></tbody>
+  <tbody id="resources"><tr class="list-state" data-list-state="empty"><td colspan="3"><p class="list-state-sentence">{{.EmptySentence}}</p><p class="list-state-hint">Create one with {{.EmptyHintHTML}}</p></td></tr></tbody>
 </table>
 <div id="panel-empty" class="empty">{{.SelectText}}</div>
 <div id="panel" hidden style="margin-top: 20px;">

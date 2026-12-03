@@ -60,12 +60,29 @@ window.__page = function () {
     return tr;
   }
 
+  function hasItemRows(el) {
+    if (!el) return false;
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function load() {
-    return gcp.getJSON('/console/api/cloudbuild/builds').then(function (data) {
+    var url = '/console/api/cloudbuild/builds';
+    if (!hasItemRows(tEl)) gcp.listLoading(tEl);
+    return gcp.getJSON(url).then(function (data) {
+      var builds = data.builds || [];
+      if (builds.length === 0) {
+        gcp.listEmpty(tEl, 'No builds yet.', '<code>gcloud builds submit --config &lt;config&gt;</code>');
+        return;
+      }
       tEl.innerHTML = '';
-      (data.builds || []).forEach(function (b) {
+      builds.forEach(function (b) {
         tEl.appendChild(renderRow(b));
       });
+    }).catch(function (e) {
+      gcp.listError(tEl, url, e.message);
     });
   }
   gcp.poll(load, 3000);
