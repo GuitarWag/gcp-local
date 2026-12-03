@@ -4,6 +4,7 @@
 
 | Record | Status | Date | Tags |
 |---|---|---|---|
+| [custom roles and disabled service accounts](20261203-095355-custom-roles-and-disabled-service-accounts.md) | accepted | 2026-12-03 |  |
 | [Spanner database IAM reuses the shared policy store](20261202-011933-spanner-database-iam-reuses-the-shared.md) | accepted | 2026-12-02 | service, factory |
 | [Pause the factory with a PAUSE file](20261201-135059-pause-the-factory-with-a-pause.md) | accepted | 2026-12-01 | factory |
 | [spanner: in-memory backup snapshot storage](20261201-114935-spanner-in-memory-backup-snapshot-storage.md) | accepted | 2026-12-01 | spanner |
@@ -36,46 +37,47 @@
 
 ```mermaid
 graph TD
-  n0["Spanner database IAM reuses the shared policy store"]
-  n1["Pause the factory with a PAUSE file"]
-  n2["spanner: in-memory backup snapshot storage"]
-  n3["Start no new jobs when free memory is low"]
-  n4["Refresh the README test counts in the release cut"]
-  n5["Ratchet exceptions file for review-adjudicated guardrail gr…"]
-  n6["Logging gRPC surface reuses the SDK loggingpb package"]
-  n7["Close a resident that works on one pass too long"]
-  n8["Delete test binaries after the run and sweep old ones"]
-  n9["Stop an idle opencode-pty daemon that leaks pipes"]
-  n10["Count repeated time-limit stops as failed attempts"]
-  n11["Max diff cap counts non-test lines (tests excluded like loc…"]
-  n12["bigtable: cluster-less backup storage"]
-  n13["Close a stuck team after repeated nudges"]
-  n14["Blocked issues for second PRs, resident pass check"]
-  n15["Longer time limit for review and accept, build queue limit"]
-  n16["CVE dependency remediation for CI dependency scanning"]
-  n17["Remove the FizzBee verify stage"]
-  n18["Nudge the boss of an idle factory team"]
-  n19["Console UI initiative role"]
-  n20["Visible factory agents: herdr runner with resident janitor …"]
-  n21["Holdout acceptance scenarios between review and merge"]
-  n22["CI guardrails: mechanical checks over written rules"]
-  n23["Autonomous agent factory: label state machine, no human gate"]
-  n24["Gemini emulator: config-driven fixture engine, no inference"]
-  n25["Spanner emulator: SQLite per database, buffered read-write …"]
-  n26["Adopt adrlog CLI for architecture decision records"]
-  n10 --> n15
-  n11 -. supersedes .-> n22
-  n14 --> n23
-  n15 --> n23
-  n17 --> n23
-  n18 --> n20
-  n19 --> n23
-  n2 --> n25
-  n20 --> n23
-  n21 --> n23
-  n22 --> n23
-  n23 --> n26
-  n25 --> n26
-  n5 --> n22
-  style n22 stroke-dasharray: 4
+  n0["custom roles and disabled service accounts"]
+  n1["Spanner database IAM reuses the shared policy store"]
+  n2["Pause the factory with a PAUSE file"]
+  n3["spanner: in-memory backup snapshot storage"]
+  n4["Start no new jobs when free memory is low"]
+  n5["Refresh the README test counts in the release cut"]
+  n6["Ratchet exceptions file for review-adjudicated guardrail gr…"]
+  n7["Logging gRPC surface reuses the SDK loggingpb package"]
+  n8["Close a resident that works on one pass too long"]
+  n9["Delete test binaries after the run and sweep old ones"]
+  n10["Stop an idle opencode-pty daemon that leaks pipes"]
+  n11["Count repeated time-limit stops as failed attempts"]
+  n12["Max diff cap counts non-test lines (tests excluded like loc…"]
+  n13["bigtable: cluster-less backup storage"]
+  n14["Close a stuck team after repeated nudges"]
+  n15["Blocked issues for second PRs, resident pass check"]
+  n16["Longer time limit for review and accept, build queue limit"]
+  n17["CVE dependency remediation for CI dependency scanning"]
+  n18["Remove the FizzBee verify stage"]
+  n19["Nudge the boss of an idle factory team"]
+  n20["Console UI initiative role"]
+  n21["Visible factory agents: herdr runner with resident janitor …"]
+  n22["Holdout acceptance scenarios between review and merge"]
+  n23["CI guardrails: mechanical checks over written rules"]
+  n24["Autonomous agent factory: label state machine, no human gate"]
+  n25["Gemini emulator: config-driven fixture engine, no inference"]
+  n26["Spanner emulator: SQLite per database, buffered read-write …"]
+  n27["Adopt adrlog CLI for architecture decision records"]
+  n11 --> n16
+  n12 -. supersedes .-> n23
+  n15 --> n24
+  n16 --> n24
+  n18 --> n24
+  n19 --> n21
+  n20 --> n24
+  n21 --> n24
+  n22 --> n24
+  n23 --> n24
+  n24 --> n27
+  n26 --> n27
+  n3 --> n26
+  n6 --> n23
+  style n23 stroke-dasharray: 4
 ```

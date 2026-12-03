@@ -38,6 +38,7 @@ func (g *Gateway) handleReset(w http.ResponseWriter, r *http.Request) {
 		iam.Namespace,
 		iamadmin.NamespaceAccounts,
 		iamadmin.NamespaceKeys,
+		iamadmin.NamespaceRoles,
 		"serviceusage/services",
 		"serviceusage/operations",
 	} {

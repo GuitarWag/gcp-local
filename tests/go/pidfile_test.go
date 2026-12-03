@@ -2,8 +2,12 @@ package gcplocaltest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -195,4 +199,103 @@ func TestPidfileStatusNoPidfile(t *testing.T) {
 	if !strings.Contains(out, "not running") {
 		t.Errorf("no-pidfile status output %q, want \"not running\"", out)
 	}
+}
+
+// waitHealthy polls /healthz until it answers 200 or the deadline passes.
+func waitHealthy(t *testing.T, port int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("emulator on :%d not ready in 10s", port)
+}
+
+// waitPortClosed polls until nothing accepts on the port any more.
+func waitPortClosed(t *testing.T, port int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("port %d still accepting after shutdown", port)
+}
+
+// TestStartDaemonRefusesUsedPort locks down the accept-repeat failure: an
+// emulator from an earlier run still holds the port, and a new start must
+// fail loudly instead of reporting success while the stale process —
+// possibly serving old code — keeps answering.
+func TestStartDaemonRefusesUsedPort(t *testing.T) {
+	bin := testutil.BinaryPath(t)
+	home := pidfileTestHome(t)
+	t.Cleanup(func() { killRecordedDaemon(home) })
+
+	t.Run("foreign listener", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		port := ln.Addr().(*net.TCPAddr).Port
+
+		out, code := runPidCmd(t, bin, home, "start", "--port="+strconv.Itoa(port))
+		if code == 0 {
+			t.Fatalf("start on an occupied port: exit 0, output: %s", out)
+		}
+		if !strings.Contains(out, "already in use") {
+			t.Errorf("output %q, want a port-in-use error", out)
+		}
+		if _, err := os.Stat(pidfilePath(home)); !os.IsNotExist(err) {
+			t.Errorf("pidfile written on failed start: %v", err)
+		}
+	})
+
+	t.Run("stale emulator serving", func(t *testing.T) {
+		port := freePort(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(func() {
+			cancel()
+			waitPortClosed(t, port)
+		})
+		stale := exec.CommandContext(ctx, bin, "start", "--no-daemon", "--port="+strconv.Itoa(port))
+		stale.Env = append(os.Environ(), "HOME="+home)
+		var staleOut bytes.Buffer
+		stale.Stdout = &staleOut
+		stale.Stderr = &staleOut
+		if err := stale.Start(); err != nil {
+			t.Fatalf("start stale emulator: %v", err)
+		}
+		waitHealthy(t, port)
+
+		out, code := runPidCmd(t, bin, home, "start", "--port="+strconv.Itoa(port))
+		if code == 0 {
+			t.Fatalf("start reported success while a stale emulator held the port: %s", out)
+		}
+		if !strings.Contains(out, "already in use") {
+			t.Errorf("output %q, want a port-in-use error", out)
+		}
+
+		// The stale emulator must still serve: start neither hijacked
+		// nor killed it.
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+		if err != nil {
+			t.Fatalf("stale emulator stopped serving after failed start: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("stale emulator healthz: status %d, want 200", resp.StatusCode)
+		}
+	})
 }

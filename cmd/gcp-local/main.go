@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -198,6 +202,14 @@ func runStart(args []string) error {
 }
 
 func startDaemon(args []string, port int, useTLS bool) error {
+	// The readiness probe must never answer from a foreign process: a
+	// stale daemon on this port serves old code while start reports
+	// success, and the freshly spawned child dies unseen on a bind
+	// conflict. Fail before spawning when the port is taken.
+	if conn, err := net.DialTimeout("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)), 250*time.Millisecond); err == nil {
+		_ = conn.Close()
+		return fmt.Errorf("port %d already in use; run 'gcp-local stop' or pick another port", port)
+	}
 	// Spawn ourselves with --__daemon-child marker, detached. Wait for /healthz.
 	exe, err := os.Executable()
 	if err != nil {
@@ -205,17 +217,23 @@ func startDaemon(args []string, port int, useTLS bool) error {
 	}
 	childArgs := append([]string{"start", "--__daemon-child"}, args...)
 	cmd := exec.Command(exe, childArgs...)
+	var childStderr bytes.Buffer
 	cmd.Stdout = nil
-	cmd.Stderr = nil
+	cmd.Stderr = &childStderr
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("spawn daemon: %w", err)
 	}
 	pid := cmd.Process.Pid
-	if err := cmd.Process.Release(); err != nil {
-		return fmt.Errorf("release: %w", err)
-	}
+	// Wait() in a goroutine reaps the child and reports an early death,
+	// so the probe below can never mistake another process's 200 for
+	// this child's readiness.
+	childDone := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(childDone)
+	}()
 	deadline := time.Now().Add(5 * time.Second)
 	scheme := schemeHTTP
 	client := http.DefaultClient
@@ -227,6 +245,11 @@ func startDaemon(args []string, port int, useTLS bool) error {
 		}}
 	}
 	for time.Now().Before(deadline) {
+		select {
+		case <-childDone:
+			return fmt.Errorf("daemon exited before becoming ready: %s", strings.TrimSpace(childStderr.String()))
+		default:
+		}
 		resp, err := client.Get(fmt.Sprintf("%s://localhost:%d/healthz", scheme, port))
 		if err == nil {
 			_ = resp.Body.Close()
@@ -237,7 +260,7 @@ func startDaemon(args []string, port int, useTLS bool) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return fmt.Errorf("daemon failed to become ready within 5s")
+	return fmt.Errorf("daemon failed to become ready within 5s: %s", strings.TrimSpace(childStderr.String()))
 }
 
 func runEnv(args []string) {

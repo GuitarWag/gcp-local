@@ -6,6 +6,8 @@ package iamcredentials
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/GuitarWag/gcp-local/internal/config"
 	"github.com/GuitarWag/gcp-local/internal/httpresp"
+	"github.com/GuitarWag/gcp-local/internal/services/iamadmin"
 	"github.com/GuitarWag/gcp-local/internal/services/metadata"
 	"github.com/GuitarWag/gcp-local/internal/state"
 )
@@ -21,14 +24,16 @@ const (
 	statusInvalidArgument  = "INVALID_ARGUMENT"
 	statusMethodNotAllowed = "METHOD_NOT_ALLOWED"
 	statusInternal         = "INTERNAL"
+	statusNotFound         = "NOT_FOUND"
 )
 
 type Service struct {
-	meta *metadata.Service
+	store state.Store
+	meta  *metadata.Service
 }
 
-func New(_ state.Store, _ *config.Config, meta *metadata.Service) (*Service, error) {
-	return &Service{meta: meta}, nil
+func New(store state.Store, _ *config.Config, meta *metadata.Service) (*Service, error) {
+	return &Service{store: store, meta: meta}, nil
 }
 
 func (s *Service) Name() string              { return "iamcredentials" }
@@ -47,19 +52,19 @@ func (s *Service) HandleV1(w http.ResponseWriter, r *http.Request, parts []strin
 	}
 	switch action {
 	case "generateAccessToken":
-		s.generateAccessToken(w, r, email)
+		s.generateAccessToken(w, r, parts[1], email)
 	case "generateIdToken":
-		s.generateIDToken(w, r, email)
+		s.generateIDToken(w, r, parts[1], email)
 	case "signBlob":
 		if !s.requirePost(w, r) {
 			return true
 		}
-		s.signBlob(w, r)
+		s.signBlob(w, r, parts[1], email)
 	case "signJwt":
 		if !s.requirePost(w, r) {
 			return true
 		}
-		s.signJwt(w, r)
+		s.signJwt(w, r, parts[1], email)
 	default:
 		return false
 	}
@@ -77,14 +82,56 @@ func (s *Service) requirePost(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// disabledAccount reports whether the account named by email exists in the
+// store and is marked disabled. Unknown accounts and store errors report
+// not disabled: the impersonation endpoints stay permissive.
+func (s *Service) disabledAccount(project, email string) bool {
+	direct := fmt.Sprintf("projects/%s/serviceAccounts/%s", project, email)
+	data, err := s.store.Get(iamadmin.NamespaceAccounts, direct)
+	if err == nil {
+		return disabledRecord(data)
+	}
+	if !errors.Is(err, state.ErrNotFound) {
+		return false
+	}
+	all, err := s.store.List(iamadmin.NamespaceAccounts, "")
+	if err != nil {
+		return false
+	}
+	for k, v := range all {
+		if strings.HasSuffix(k, "/serviceAccounts/"+email) {
+			return disabledRecord(v)
+		}
+	}
+	return false
+}
+
+func disabledRecord(data []byte) bool {
+	var rec struct {
+		Disabled bool `json:"disabled"`
+	}
+	if json.Unmarshal(data, &rec) != nil {
+		return false
+	}
+	return rec.Disabled
+}
+
+func (s *Service) writeDisabled(w http.ResponseWriter) {
+	writeErrStatus(w, http.StatusNotFound, statusNotFound, "Account disabled")
+}
+
 type accessTokenResp struct {
 	AccessToken string `json:"accessToken"`
 	ExpireTime  string `json:"expireTime"`
 }
 
-func (s *Service) generateAccessToken(w http.ResponseWriter, r *http.Request, _ string) {
+func (s *Service) generateAccessToken(w http.ResponseWriter, r *http.Request, project, email string) {
 	if r.Method != http.MethodPost {
 		writeErrStatus(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.disabledAccount(project, email) {
+		s.writeDisabled(w)
 		return
 	}
 	// Body fields (scope, lifetime, delegates) are accepted and ignored;
@@ -104,7 +151,7 @@ type idTokenResp struct {
 	Token string `json:"token"`
 }
 
-func (s *Service) generateIDToken(w http.ResponseWriter, r *http.Request, email string) {
+func (s *Service) generateIDToken(w http.ResponseWriter, r *http.Request, project, email string) {
 	if r.Method != http.MethodPost {
 		writeErrStatus(w, http.StatusMethodNotAllowed, statusMethodNotAllowed, "method not allowed")
 		return
@@ -116,6 +163,10 @@ func (s *Service) generateIDToken(w http.ResponseWriter, r *http.Request, email 
 	}
 	if body.Audience == "" {
 		writeErr(w, http.StatusBadRequest, "audience required")
+		return
+	}
+	if s.disabledAccount(project, email) {
+		s.writeDisabled(w)
 		return
 	}
 	signEmail := ""
@@ -166,7 +217,7 @@ func expViolation(raw any, now int64) string {
 	return ""
 }
 
-func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
+func (s *Service) signJwt(w http.ResponseWriter, r *http.Request, project, email string) {
 	var body signRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
@@ -199,6 +250,10 @@ func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.disabledAccount(project, email) {
+		s.writeDisabled(w)
+		return
+	}
 	jwt, err := s.meta.SignJWTPayload(body.Payload)
 	if err != nil {
 		writeErrStatus(w, http.StatusInternalServerError, statusInternal, err.Error())
@@ -207,7 +262,7 @@ func (s *Service) signJwt(w http.ResponseWriter, r *http.Request) {
 	httpresp.JSON(w, http.StatusOK, signJwtResp{KeyID: s.meta.KeyID(), SignedJwt: jwt})
 }
 
-func (s *Service) signBlob(w http.ResponseWriter, r *http.Request) {
+func (s *Service) signBlob(w http.ResponseWriter, r *http.Request, project, email string) {
 	var body signRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
@@ -220,6 +275,10 @@ func (s *Service) signBlob(w http.ResponseWriter, r *http.Request) {
 	blob, err := base64.StdEncoding.DecodeString(body.Payload)
 	if err != nil {
 		writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "payload must be valid base64")
+		return
+	}
+	if s.disabledAccount(project, email) {
+		s.writeDisabled(w)
 		return
 	}
 	signed, err := s.meta.SignBlob(blob)
