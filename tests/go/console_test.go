@@ -915,6 +915,124 @@ func TestConsoleAboutPanel(t *testing.T) {
 	}
 }
 
+// TestConsoleStorageAboutPanel verifies the "About" panel on the
+// /console/storage page: the panel markup, the export line carrying the
+// request Host, at least one supported method name from the committed
+// apicoverage data, the localStorage persistence logic, the docs link and
+// the defensive caveat/divergences note. It also verifies the committed
+// generated data file exists and parses (served + unsupported == total).
+func TestConsoleStorageAboutPanel(t *testing.T) {
+	// Data-file invariant, asserted before any page fetch.
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "dashboard", "console", "data", "storage.json"))
+	if err != nil {
+		t.Fatalf("read storage panel data: %v", err)
+	}
+	var doc struct {
+		Service string `json:"service"`
+		Caveat  string `json:"caveat"`
+		Rest    struct {
+			Total       int      `json:"total"`
+			Served      []string `json:"served"`
+			Unsupported []string `json:"unsupported"`
+		} `json:"rest"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse storage panel data: %v", err)
+	}
+	if doc.Service != "storage" {
+		t.Errorf("service = %q, want \"storage\"", doc.Service)
+	}
+	if got := len(doc.Rest.Served) + len(doc.Rest.Unsupported); got != doc.Rest.Total {
+		t.Errorf("served (%d) + unsupported (%d) = %d, want total %d", len(doc.Rest.Served), len(doc.Rest.Unsupported), got, doc.Rest.Total)
+	}
+	if len(doc.Rest.Served) == 0 {
+		t.Fatal("served list is empty — no method names to assert")
+	}
+
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	html := string(pageBody)
+	lower := strings.ToLower(html)
+
+	// Panel markup: a data-panel section with a title row and the toggle icon.
+	if !strings.Contains(html, "data-panel") {
+		t.Errorf("body missing panel section (data-panel):\n%s", html)
+	}
+	if !strings.Contains(html, "panel-title") {
+		t.Errorf("body missing panel title row")
+	}
+	if !strings.Contains(html, "expand_less") && !strings.Contains(html, "expand_more") {
+		t.Errorf("body missing expand_less/expand_more icon")
+	}
+
+	// Export line carries the request Host, never a hardcoded port.
+	if !strings.Contains(html, "STORAGE_EMULATOR_HOST=") {
+		t.Errorf("body missing STORAGE_EMULATOR_HOST= export line")
+	}
+	if !strings.Contains(html, "STORAGE_EMULATOR_HOST="+em.Host) {
+		t.Errorf("body missing export line with request Host %q", em.Host)
+	}
+
+	// At least one supported method name from the committed generated data.
+	found := false
+	for _, m := range doc.Rest.Served {
+		if strings.Contains(html, m) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("body missing supported method names from data; first served = %q", doc.Rest.Served[0])
+	}
+
+	// localStorage persistence: the storage key in the markup and the toggle
+	// logic in the shared app.js (or inline in the page).
+	if !strings.Contains(html, "gcp-local:panel:storage") {
+		t.Errorf("body missing storage key gcp-local:panel:storage")
+	}
+	if !strings.Contains(html, "localStorage") {
+		jsResp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("app.js: %v", err)
+		}
+		jsBody, _ := io.ReadAll(jsResp.Body)
+		jsResp.Body.Close()
+		if !strings.Contains(string(jsBody), "localStorage") {
+			t.Errorf("page or app.js missing localStorage toggle logic")
+		}
+	}
+
+	// Docs link with the open_in_new icon.
+	if !strings.Contains(html, "https://cloud.google.com/storage/docs") {
+		t.Errorf("body missing Cloud Storage docs link")
+	}
+	if !strings.Contains(html, "open_in_new") {
+		t.Errorf("body missing open_in_new icon")
+	}
+
+	// Defensive path: caveat + divergences note (README service table).
+	// The caveat comes from the committed generated data.
+	if !strings.Contains(html, "served does not mean correct") {
+		t.Errorf("body missing apicoverage caveat")
+	}
+	if doc.Caveat != "" && !strings.Contains(html, doc.Caveat) {
+		t.Errorf("body missing committed caveat %q", doc.Caveat)
+	}
+	for _, want := range []string{"json + xml apis", "get/put/delete", "multipart and chunked resumable uploads", "308 resume incomplete"} {
+		if !strings.Contains(lower, want) {
+			t.Errorf("body missing divergences item %q", want)
+		}
+	}
+}
+
 // TestConsoleKMSEncryptDecrypt creates a keyring/key via REST, then
 // round-trips a plaintext through the console encrypt/decrypt API.
 func TestConsoleKMSEncryptDecrypt(t *testing.T) {
