@@ -34,7 +34,7 @@ window.__page = function () {
       }
       listEl.innerHTML = '';
       keys.forEach(function (k) {
-        listEl.appendChild(gcp.el('li', { text: k }));
+        listEl.appendChild(gcp.listRow(k));
       });
     }).catch(function (e) {
       gcp.listError(listEl, url, e.message);

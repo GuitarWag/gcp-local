@@ -23,12 +23,15 @@ const bootstrapJSONKey = "BootstrapJSON"
 const cloudrunPageJS = `
 window.__page = function () {
   var basePath = window.__consoleBasePath;
+  var resourceParent = window.__resourceParent || 'Resources';
+  var resourceNoun = window.__resourceNoun || 'resources';
   var resources = [];
   var selectedName = '';
   var emptySentence = '';
   var emptyHint = '';
 
   var tEl = document.getElementById('resources');
+  var countEl = document.getElementById('result-count');
 
   function bootstrapData() {
     var el = document.getElementById(basePath + '-bootstrap');
@@ -47,14 +50,31 @@ window.__page = function () {
     return null;
   }
 
-  function kvRow(key, value) {
+  function pluralize(n, noun) {
+    return n === 1 ? noun.replace(/s$/, '') : noun;
+  }
+
+  function renderCount() {
+    countEl.textContent = resources.length + ' ' + pluralize(resources.length, resourceNoun);
+  }
+
+  function kvRow(key, value, opts) {
+    opts = opts || {};
+    var valueTd;
+    if (opts.time) {
+      valueTd = gcp.el('td', { class: 'mono' }, [gcp.time(value)]);
+    } else if (opts.code) {
+      valueTd = gcp.el('td', { class: 'mono', html: gcp.code(value) });
+    } else {
+      valueTd = gcp.el('td', { text: value, class: 'mono' });
+    }
     return gcp.el('tr', null, [
       gcp.el('td', { text: key, class: 'muted' }),
-      gcp.el('td', { text: value, class: 'mono' }),
+      valueTd,
     ]);
   }
 
-  function kvTable(id, obj) {
+  function kvTable(id, obj, coded) {
     var tbody = document.getElementById(id);
     tbody.innerHTML = '';
     var keys = obj ? Object.keys(obj).sort() : [];
@@ -64,26 +84,48 @@ window.__page = function () {
       ]));
       return;
     }
-    keys.forEach(function (k) { tbody.appendChild(kvRow(k, obj[k])); });
+    keys.forEach(function (k) {
+      tbody.appendChild(kvRow(k, obj[k], coded ? { code: true } : {}));
+    });
+  }
+
+  function headFromResource(r) {
+    var head = document.getElementById('panel-head');
+    head.innerHTML = '';
+    var crumb = gcp.breadcrumb(resourceParent, r.name || '');
+    var leaf = crumb.querySelector('.breadcrumb-part.current');
+    if (leaf) {
+      leaf.style.minWidth = '0';
+      leaf.style.overflow = 'hidden';
+      leaf.style.textOverflow = 'ellipsis';
+      leaf.style.whiteSpace = 'nowrap';
+      leaf.title = r.name || '';
+    }
+    head.appendChild(crumb);
+    head.appendChild(gcp.copyButton(r.name || ''));
   }
 
   function renderPanel() {
     var empty = document.getElementById('panel-empty');
     var panel = document.getElementById('panel');
+    var head = document.getElementById('panel-head');
     var r = selected();
     if (!r) {
       empty.hidden = false;
       panel.hidden = true;
+      head.innerHTML = '';
       return;
     }
     empty.hidden = true;
     panel.hidden = false;
 
+    headFromResource(r);
+
     var kv = document.getElementById('panel-kv');
     kv.innerHTML = '';
-    kv.appendChild(kvRow('Name', r.name || ''));
-    kv.appendChild(kvRow('Backend URL', r.backendUrl || '(no backend configured)'));
-    kv.appendChild(kvRow('Created', r.createTime || ''));
+    kv.appendChild(kvRow('Name', r.name || '', { code: true }));
+    kv.appendChild(kvRow('Backend URL', r.backendUrl || '(no backend configured)', { code: true }));
+    kv.appendChild(kvRow('Created', r.createTime || '', { time: true }));
 
     var cmd = document.getElementById('panel-command');
     if (Array.isArray(r.command) && r.command.length > 0) {
@@ -94,11 +136,12 @@ window.__page = function () {
       cmd.style.color = 'var(--text-tertiary)';
     }
 
-    kvTable('panel-env', r.env);
-    kvTable('panel-labels', r.labels);
+    kvTable('panel-env', r.env, true);
+    kvTable('panel-labels', r.labels, true);
   }
 
   function render() {
+    renderCount();
     tEl.innerHTML = '';
     if (resources.length === 0) {
       gcp.listEmpty(tEl, emptySentence, emptyHint);
@@ -107,9 +150,9 @@ window.__page = function () {
     }
     resources.forEach(function (r) {
       var tr = gcp.el('tr', null, [
-        gcp.el('td', { text: r.name || '' }),
-        gcp.el('td', { text: r.backendUrl || '(no backend configured)' }),
-        gcp.el('td', { text: r.createTime || '' }),
+        gcp.el('td', { class: 'mono', html: gcp.code(r.name || '') }),
+        gcp.el('td', { class: 'mono', html: gcp.code(r.backendUrl || '(no backend configured)') }),
+        gcp.el('td', null, [gcp.time(r.createTime || '')]),
       ]);
       tr.style.cursor = 'pointer';
       if (r.name === selectedName) {
@@ -153,7 +196,9 @@ window.__page = function () {
 
 func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Run", cloudrunPageID, map[string]any{
-		pageScriptKey:    template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" + cloudrunPageJS),
+		pageScriptKey: template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" +
+			"window.__resourceParent = 'Cloud Run';" +
+			"window.__resourceNoun = 'services';" + cloudrunPageJS),
 		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.CloudRun, "No services yet.", "<code>gcloud run deploy &lt;service&gt;</code>")),
 		"BootstrapID":    cloudrunBootstrapTagID,
 		"ResourceLabel":  "Services",
@@ -166,7 +211,9 @@ func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Service) pageFunctions(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Functions", functionsPageID, map[string]any{
-		pageScriptKey:    template.JS("window.__consoleBasePath = '" + functionsPageID + "';" + cloudrunPageJS),
+		pageScriptKey: template.JS("window.__consoleBasePath = '" + functionsPageID + "';" +
+			"window.__resourceParent = 'Cloud Functions';" +
+			"window.__resourceNoun = 'functions';" + cloudrunPageJS),
 		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.Functions, "No functions yet.", "<code>gcloud functions deploy &lt;function&gt;</code>")),
 		"BootstrapID":    functionsBootstrapTagID,
 		"ResourceLabel":  "Functions",

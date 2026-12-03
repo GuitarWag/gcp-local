@@ -17,5 +17,8 @@
   </div>
 </div>
 <h3>Keys (first 50)</h3>
-<ul id="keys" class="kv"><li class="list-state" data-list-state="empty"><p class="list-state-sentence">No keys yet.</p><p class="list-state-hint">Create one with <code>redis-cli -h 127.0.0.1 -p &lt;port&gt; SET &lt;key&gt; &lt;value&gt;</code></p></li></ul>
+<ul id="keys"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No keys yet.</p><p class="list-state-hint">Create one with <code>redis-cli -h 127.0.0.1 -p &lt;port&gt; SET &lt;key&gt; &lt;value&gt;</code></p></li></ul>
+<div class="hint-block" style="margin-top: 16px;">
+  Connect with <code>redis-cli -h 127.0.0.1 -p &lt;port&gt;</code> or any standard Redis client. The backend is <code>miniredis</code>, which implements the real wire protocol.
+</div>
 {{end}}

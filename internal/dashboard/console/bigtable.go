@@ -19,7 +19,10 @@ window.__page = function () {
   var famTbl = document.getElementById('families');
   var rowsTbl = document.getElementById('rows');
   var detailEl = document.getElementById('rowdetail');
-  var detailHead = document.getElementById('rowdetail-head');
+  var detailPanes = document.getElementById('detail-panes');
+  var tablesCount = document.getElementById('tables-count');
+  var familiesCount = document.getElementById('families-count');
+  var rowsCount = document.getElementById('rows-count');
   var state = { table: '', row: '' };
 
   function hasItemRows(el) {
@@ -35,10 +38,12 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.name === name);
     });
   }
+  function shortTable() {
+    return state.table.split('/').pop() || state.table;
+  }
 
   function resetRowDetail() {
     detailEl.innerHTML = '';
-    detailHead.textContent = 'Row detail';
   }
 
   function resetGatedContainers() {
@@ -50,19 +55,20 @@ window.__page = function () {
 
   function renderFamilies(tables) {
     var t = tables.filter(function (x) { return x.name === state.table; })[0];
-    var fams = (t && t.families) || [];
+    var families = (t && t.families) || [];
+    familiesCount.textContent = families.length + (families.length === 1 ? ' family' : ' families');
     if (!t) {
       gcp.listEmpty(famTbl, 'Select a table to see its families.', 'Define one with the <code>Bigtable</code> API.');
       return;
     }
-    if (fams.length === 0) {
+    if (families.length === 0) {
       gcp.listEmpty(famTbl, 'No families yet.', 'Define one with the <code>Bigtable</code> API.');
       return;
     }
     famTbl.innerHTML = '';
-    fams.forEach(function (f) {
+    families.forEach(function (f) {
       famTbl.appendChild(gcp.el('tr', null, [
-        gcp.el('td', { text: f.name }),
+        gcp.el('td', { html: gcp.code(f.name || '') }),
         gcp.el('td', { text: String(f.order), class: 'num' }),
         gcp.el('td', { text: f.gcRule || '', class: 'muted' }),
         gcp.el('td', { text: f.valueType || '', class: 'muted' }),
@@ -75,11 +81,15 @@ window.__page = function () {
     if (!hasItemRows(tblUl)) gcp.listLoading(tblUl);
     return gcp.getJSON(url).then(function (data) {
       var tables = data.tables || [];
+      detailPanes.hidden = tables.length === 0;
+      tablesCount.textContent = tables.length + (tables.length === 1 ? ' table' : ' tables');
       if (tables.length === 0) {
         gcp.listEmpty(tblUl, 'No tables yet.', '<code>gcloud bigtable tables create &lt;table&gt; --instance &lt;instance&gt; --column-families &lt;families&gt;</code>');
         state.table = '';
         state.row = '';
         resetGatedContainers();
+        familiesCount.textContent = '0 families';
+        rowsCount.textContent = '0 rows';
         return;
       }
       if (!state.table || !tables.some(function (t) { return t.name === state.table; })) {
@@ -88,18 +98,17 @@ window.__page = function () {
       }
       tblUl.innerHTML = '';
       tables.forEach(function (t) {
-        var li = gcp.el('li', { 'data-name': t.name }, [
-          gcp.el('span', { text: t.name }),
-          gcp.el('small', { text: (t.families || []).length + ' fam · ' + String(t.rows || 0) + ' rows' }),
-        ]);
-        li.addEventListener('click', function () {
+        var meta = (t.families || []).length + ' fam · ' + String(t.rows || 0) + ' rows';
+        var row = gcp.listRow(t.id || t.name, meta, { full: t.name, chevron: true, active: t.name === state.table });
+        row.setAttribute('data-name', t.name);
+        row.addEventListener('click', function () {
           state.table = t.name;
           state.row = '';
           setActive(tblUl, t.name);
           renderFamilies(tables);
           loadRows();
         });
-        tblUl.appendChild(li);
+        tblUl.appendChild(row);
       });
       setActive(tblUl, state.table);
       renderFamilies(tables);
@@ -125,22 +134,25 @@ window.__page = function () {
       var rows = data.rows || [];
       if (rows.length === 0) {
         gcp.listEmpty(rowsTbl, 'No rows yet.', 'Insert one with the <code>Bigtable</code> API.');
+        rowsCount.textContent = '0 rows';
         if (state.row) { state.row = ''; resetRowDetail(); }
         return;
       }
       rowsTbl.innerHTML = '';
       rows.forEach(function (r) {
         var tr = gcp.el('tr', { 'data-key': r.key }, [
-          gcp.el('td', { text: r.key, class: 'muted' }),
+          gcp.el('td', { class: 'muted', html: gcp.code(r.key || '') }),
           gcp.el('td', { text: String(r.cellCount || 0), class: 'num' }),
           gcp.el('td', { text: fmtSize(r.size), class: 'num' }),
         ]);
+        tr.dataset.name = r.key;
         tr.addEventListener('click', function () {
           state.row = r.key;
           showRowDetail(r);
         });
         rowsTbl.appendChild(tr);
       });
+      rowsCount.textContent = rows.length + (rows.length === 1 ? ' row' : ' rows');
       if (state.row) {
         var sel = rows.filter(function (r) { return r.key === state.row; })[0];
         if (sel) showRowDetail(sel);
@@ -155,10 +167,13 @@ window.__page = function () {
 
   function showRowDetail(r) {
     setActive(rowsTbl, r.key);
-    detailHead.textContent = 'Row detail — ' + r.key;
     detailEl.innerHTML = '';
+    var head = gcp.el('div', { class: 'row between' });
+    head.appendChild(gcp.breadcrumb(shortTable(), r.key));
+    head.appendChild(gcp.copyButton(r.key));
+    detailEl.appendChild(head);
     (r.families || []).forEach(function (f) {
-      detailEl.appendChild(gcp.el('h4', { text: f.name }));
+      detailEl.appendChild(gcp.el('h4', { text: f.name || '' }));
       var tbl = gcp.el('table', { class: 'compact' });
       tbl.appendChild(gcp.el('thead', null, [gcp.el('tr', null, [
         gcp.el('th', { text: 'Qualifier' }),
@@ -168,10 +183,10 @@ window.__page = function () {
       ])]));
       var body = gcp.el('tbody');
       (f.cells || []).forEach(function (c) {
-        var valTd = c.value != null ? gcp.el('td', { text: String(c.value), class: 'muted' })
+        var valTd = c.value != null ? gcp.el('td', { class: 'muted', html: gcp.code(String(c.value)) })
                                     : gcp.el('td', { text: fmtSize(c.size), class: 'num' });
         body.appendChild(gcp.el('tr', null, [
-          gcp.el('td', { text: c.qualifier || '', class: 'muted' }),
+          gcp.el('td', { class: 'muted', html: gcp.code(c.qualifier || '') }),
           gcp.el('td', { text: String(c.ts || 0), class: 'num' }),
           gcp.el('td', { text: fmtSize(c.size), class: 'num' }),
           valTd,

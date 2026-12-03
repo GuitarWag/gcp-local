@@ -9,6 +9,7 @@ import (
 const monitoringPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('series');
+  var countEl = document.getElementById('series-count');
 
   function hasItems() {
     for (var i = 0; i < tEl.children.length; i++) {
@@ -25,29 +26,40 @@ window.__page = function () {
     if (lv.boolValue !== undefined) return String(lv.boolValue);
     return JSON.stringify(lv);
   }
-
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
+  function timeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    return gcp.el('td', null, [gcp.time(value)]);
+  }
   function load() {
     var url = '/console/api/monitoring/series?limit=200';
     if (!hasItems()) gcp.listLoading(tEl);
     return gcp.getJSON(url).then(function (data) {
       var series = data.series || [];
       if (!series.length) {
+        countEl.textContent = '0 series';
         gcp.listEmpty(tEl, 'No time series yet.', 'Write one with the <code>Cloud Monitoring</code> API.');
         return;
       }
       tEl.innerHTML = '';
       series.forEach(function (s) {
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: s.metricType || '' }),
-          gcp.el('td', { text: s.resourceType || '' }),
+          codeCell(s.metricType),
+          codeCell(s.resourceType),
           gcp.el('td', { text: s.metricKind || '-' }),
           gcp.el('td', { text: s.valueType || '-' }),
           gcp.el('td', { text: String(s.points || 0), class: 'num' }),
-          gcp.el('td', { text: s.lastEndTime || '' }),
+          timeCell(s.lastEndTime),
           gcp.el('td', { text: renderLastValue(s.lastValue) }),
         ]);
         tEl.appendChild(tr);
       });
+      countEl.textContent = series.length + ' series';
     }).catch(function (e) {
       gcp.listError(tEl, url, e.message);
     });

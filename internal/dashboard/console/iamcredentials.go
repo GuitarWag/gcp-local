@@ -11,8 +11,12 @@ const iamcredentialsPageJS = `
 window.__page = function () {
   var accessForm = document.getElementById('access-form');
   var accessOut = document.getElementById('access-out');
+  var accessCopy = document.getElementById('access-copy');
+  var accessExpireRow = document.getElementById('access-expire-row');
+  var accessExpire = document.getElementById('access-expire');
   var idForm = document.getElementById('id-form');
   var tokenOut = document.getElementById('token-out');
+  var tokenCopy = document.getElementById('token-copy');
   var claimsOut = document.getElementById('claims-out');
 
   function show(el, text) {
@@ -28,14 +32,30 @@ window.__page = function () {
     return text || 'request failed';
   }
 
+  function renderToken(pre, copyWrap, value) {
+    pre.hidden = false;
+    pre.innerHTML = '';
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    pre.appendChild(span);
+    copyWrap.hidden = false;
+    copyWrap.innerHTML = '';
+    copyWrap.appendChild(gcp.copyButton(value));
+  }
+
   accessForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var fd = new FormData(accessForm);
     gcp.postJSON('/console/api/iamcredentials/access-token', {
       email: fd.get('email') || '',
     }).then(function (r) {
-      show(accessOut, 'accessToken: ' + (r.accessToken || '') + '\nexpireTime:  ' + (r.expireTime || ''));
+      renderToken(accessOut, accessCopy, r.accessToken || '');
+      accessExpireRow.hidden = false;
+      accessExpire.innerHTML = 'expires ';
+      accessExpire.appendChild(gcp.time(r.expireTime || ''));
     }).catch(function (e) {
+      accessCopy.hidden = true;
+      accessExpireRow.hidden = true;
       show(accessOut, 'error: ' + errorMessage(e.message));
     });
   });
@@ -48,9 +68,10 @@ window.__page = function () {
       audience: fd.get('audience') || '',
       includeEmail: fd.get('includeEmail') === 'on',
     }).then(function (r) {
-      show(tokenOut, r.token || '');
+      renderToken(tokenOut, tokenCopy, r.token || '');
       show(claimsOut, JSON.stringify(r.claims || {}, null, 2));
     }).catch(function (e) {
+      tokenCopy.hidden = true;
       show(tokenOut, 'error: ' + errorMessage(e.message));
       claimsOut.hidden = true;
     });

@@ -9,6 +9,7 @@ import (
 const schedulerPageJS = `
 window.__page = function () {
   var jEl = document.getElementById('jobs');
+  var countEl = document.getElementById('jobs-count');
   var jobsURL = '/console/api/scheduler/jobs';
   function showingItems(el) {
     for (var i = 0; i < el.children.length; i++) {
@@ -34,12 +35,23 @@ window.__page = function () {
         cell.textContent = e.message || 'error';
       });
   }
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
+  function timeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    return gcp.el('td', null, [gcp.time(value)]);
+  }
   function load() {
     if (!showingItems(jEl)) gcp.listLoading(jEl);
     return gcp.getJSON(jobsURL).then(function (data) {
       var jobs = data.jobs || [];
       if (jobs.length === 0) {
         gcp.listEmpty(jEl, 'No jobs yet.', "<code>gcloud scheduler jobs create http &lt;job&gt; --schedule '&lt;cron&gt;' --uri &lt;url&gt;</code>");
+        countEl.textContent = '0 jobs';
         return;
       }
       jEl.innerHTML = '';
@@ -49,15 +61,16 @@ window.__page = function () {
         if (!j.uri) btnProps.disabled = 'disabled';
         cell.appendChild(gcp.el('button', btnProps));
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: j.name || '' }),
+          codeCell(j.name),
           gcp.el('td', { text: j.schedule || '' }),
-          gcp.el('td', { text: j.nextFire || '' }),
+          timeCell(j.nextFire),
           gcp.el('td', { text: j.method || '' }),
-          gcp.el('td', { text: j.uri || '' }),
+          codeCell(j.uri),
           cell,
         ]);
         jEl.appendChild(tr);
       });
+      countEl.textContent = jobs.length + (jobs.length === 1 ? ' job' : ' jobs');
     }).catch(function (e) {
       gcp.listError(jEl, jobsURL, e.message);
     });

@@ -19,32 +19,22 @@
 <div class="split" style="margin-top: 16px;">
   <div class="col">
     <h3>Databases</h3>
-    <ul id="databases" class="kv">
-      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No databases yet.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases create &lt;database&gt; --instance &lt;instance&gt;</code></p></li>
-    </ul>
+    <p class="result-count" id="dbs-count"></p>
+    <ul id="databases"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No databases yet.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases create &lt;database&gt; --instance &lt;instance&gt;</code></p></li></ul>
   </div>
   <div class="col">
-    <h3 id="detail-title">Database</h3>
+    <div id="detail-head" style="display:flex; align-items:center; justify-content:space-between; gap:12px;"></div>
     <h3>Tables</h3>
-    <table class="compact">
-      <thead><tr><th>Table</th><th>Rows</th></tr></thead>
-      <tbody id="tables">
-        <tr class="list-state" data-list-state="empty"><td colspan="2"><p class="list-state-sentence">Select a database to see its tables.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></td></tr>
-      </tbody>
-    </table>
+    <p class="result-count" id="tables-count"></p>
+    <ul id="tables"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a database to see its tables.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></li></ul>
     <h3>Recorded DDL</h3>
-    <ul id="ddl" class="kv">
-      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a database to see recorded DDL.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></li>
-    </ul>
+    <p class="result-count" id="ddl-count"></p>
+    <ul id="ddl"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a database to see recorded DDL.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></li></ul>
   </div>
 </div>
 <div style="margin-top: 16px;">
   <h3>Sessions</h3>
-  <table class="compact">
-    <thead><tr><th>Name</th><th>Database</th><th>Multiplexed</th><th>Created</th><th>Last used</th></tr></thead>
-    <tbody id="sessions">
-      <tr class="list-state" data-list-state="empty"><td colspan="5"><p class="list-state-sentence">No sessions yet.</p><p class="list-state-hint">Open one with the <code>Cloud Spanner</code> SDK.</p></td></tr>
-    </tbody>
-  </table>
+  <p class="result-count" id="sessions-count"></p>
+  <ul id="sessions"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No sessions yet.</p><p class="list-state-hint">Open one with the <code>Cloud Spanner</code> SDK.</p></li></ul>
 </div>
 {{end}}

@@ -15,10 +15,15 @@ window.__page = function () {
   var keysEl = document.getElementById('keys');
   var cipherTitle = document.getElementById('cipher-title');
   var ctOut = document.getElementById('ciphertext-out');
+  var ctBar = document.getElementById('cipher-bar');
+  var ctCopy = document.getElementById('cipher-copy');
   var ptOut = document.getElementById('plaintext-out');
+  var ptBar = document.getElementById('plain-bar');
+  var ptCopy = document.getElementById('plain-copy');
   var encForm = document.getElementById('enc-form');
   var decForm = document.getElementById('dec-form');
   var versionsTable = document.getElementById('versions-table');
+  var versionsCount = document.getElementById('versions-count');
   var versionsStaticHTML = versionsTable && versionsTable.tBodies && versionsTable.tBodies[0] ? versionsTable.tBodies[0].innerHTML : '';
   var state = { ring: '', key: '' };
 
@@ -29,6 +34,7 @@ window.__page = function () {
   function clearVersions() {
     var tbody = versionsTbody();
     if (tbody) tbody.innerHTML = versionsStaticHTML;
+    if (versionsCount) versionsCount.textContent = '';
   }
   function hasItemRows(el) {
     if (!el) return false;
@@ -43,6 +49,21 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
+
+  function showOut(pre, bar, copyWrap, value) {
+    pre.innerHTML = '';
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    pre.appendChild(span);
+    bar.hidden = false;
+    copyWrap.innerHTML = '';
+    copyWrap.appendChild(gcp.copyButton(value));
+  }
+  function showError(pre, bar, text) {
+    bar.hidden = true;
+    pre.textContent = text;
+  }
+
   function loadRings() {
     var url = '/console/api/kms/keyrings';
     if (!hasItemRows(ringsEl)) gcp.listLoading(ringsEl);
@@ -54,10 +75,11 @@ window.__page = function () {
       }
       ringsEl.innerHTML = '';
       rows.forEach(function (k) {
-        var li = gcp.el('li', { 'data-key': k.name, text: k.id });
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); clearVersions(); gcp.listLoading(keysEl); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; });
-        ringsEl.appendChild(li);
+        var meta = k.createTime ? gcp.time(k.createTime, { relative: true }).textContent : '';
+        var row = gcp.listRow(k.id, meta, { full: k.name, active: state.ring === k.name, chevron: true });
+        row.dataset.key = k.name;
+        row.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); clearVersions(); gcp.listLoading(keysEl); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; hideOuts(); });
+        ringsEl.appendChild(row);
       });
     }).catch(function (e) { gcp.listError(ringsEl, url, e.message); });
   }
@@ -73,10 +95,11 @@ window.__page = function () {
       }
       keysEl.innerHTML = '';
       rows.forEach(function (k) {
-        var li = gcp.el('li', { 'data-key': k.name, text: k.id });
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; gcp.listLoading(versionsTbody()); loadVersions(); });
-        keysEl.appendChild(li);
+        var meta = k.createTime ? gcp.time(k.createTime, { relative: true }).textContent : '';
+        var row = gcp.listRow(k.id, meta, { full: k.name, active: state.key === k.name, chevron: true });
+        row.dataset.key = k.name;
+        row.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; gcp.listLoading(versionsTbody()); loadVersions(); });
+        keysEl.appendChild(row);
       });
     }).catch(function (e) { gcp.listError(keysEl, url, e.message); });
   }
@@ -87,6 +110,7 @@ window.__page = function () {
     return gcp.getJSON(url).then(function (data) {
       var rows = (data && data.versions) || [];
       if (!tbody) return;
+      if (versionsCount) versionsCount.textContent = rows.length + (rows.length === 1 ? ' version' : ' versions');
       if (rows.length === 0) {
         gcp.listEmpty(tbody, 'No versions yet.', '<code>gcloud kms keys versions create --key &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt;</code>');
         return;
@@ -94,34 +118,48 @@ window.__page = function () {
       tbody.innerHTML = '';
       rows.forEach(function (v) {
         var tr = gcp.el('tr');
-        tr.appendChild(gcp.el('td', { text: String(v.number), class: 'num' }));
+        var numTd = gcp.el('td', { class: 'num', text: String(v.number) });
+        tr.appendChild(numTd);
         tr.appendChild(gcp.el('td', { text: v.state || '' }));
         tr.appendChild(gcp.el('td', { text: v.algorithm || '' }));
         tr.appendChild(gcp.el('td', { text: v.protectionLevel || '' }));
-        tr.appendChild(gcp.el('td', { text: v.createTime || '' }));
-        tr.appendChild(gcp.el('td', { text: v.generateTime || '' }));
-        tr.appendChild(gcp.el('td', { text: v.destroyTime || '' }));
+        var createTd = gcp.el('td');
+        createTd.appendChild(gcp.time(v.createTime || ''));
+        tr.appendChild(createTd);
+        var generateTd = gcp.el('td');
+        generateTd.appendChild(gcp.time(v.generateTime || ''));
+        tr.appendChild(generateTd);
+        var destroyTd = gcp.el('td');
+        if (v.destroyTime) destroyTd.appendChild(gcp.time(v.destroyTime));
+        tr.appendChild(destroyTd);
         tbody.appendChild(tr);
       });
     }).catch(function (e) { if (tbody) gcp.listError(tbody, url, e.message); });
+  }
+  function hideOuts() {
+    ctBar.hidden = true;
+    ptBar.hidden = true;
+    ctOut.textContent = 'ciphertext appears here';
+    ptOut.textContent = 'plaintext appears here';
   }
   encForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
     if (!state.key) { ctOut.textContent = 'select a key first'; return; }
     var fd = new FormData(encForm);
     gcp.postJSON('/console/api/kms/encrypt?key=' + encodeURIComponent(state.key), { plaintext: fd.get('plaintext') || '' }).then(function (r) {
-      ctOut.textContent = r.ciphertext || '';
-    }).catch(function (e) { ctOut.textContent = 'error: ' + e.message; });
+      showOut(ctOut, ctBar, ctCopy, r.ciphertext || '');
+    }).catch(function (e) { showError(ctOut, ctBar, 'error: ' + e.message); });
   });
   decForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
     if (!state.key) { ptOut.textContent = 'select a key first'; return; }
     var fd = new FormData(decForm);
     gcp.postJSON('/console/api/kms/decrypt?key=' + encodeURIComponent(state.key), { ciphertext: fd.get('ciphertext') || '' }).then(function (r) {
-      ptOut.textContent = r.plaintext || '';
-    }).catch(function (e) { ptOut.textContent = 'error: ' + e.message; });
+      showOut(ptOut, ptBar, ptCopy, r.plaintext || '');
+    }).catch(function (e) { showError(ptOut, ptBar, 'error: ' + e.message); });
   });
   loadRings();
+  clearVersions();
 };
 `
 

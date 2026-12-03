@@ -19,22 +19,21 @@
 <div class="split">
   <div class="col">
     <h3>Identity</h3>
-    <ul class="kv">
-      <li><b>Aliases</b><span id="aliases">-</span></li>
-      <li><b>Scopes</b><ul id="scopes"></ul></li>
-      <li><b>kid</b><span id="kid" class="mono">-</span></li>
-    </ul>
+    <ul id="identity"></ul>
     <h3>Access token</h3>
     <button id="token-btn" type="button">Fetch access token</button>
     <pre class="payload" id="token-out">Token appears here.</pre>
+    <div id="token-copy"></div>
   </div>
   <div class="col">
     <h3>Signing keys (JWKS)</h3>
     <table class="compact">
+      <caption class="result-count" id="jwks-count"></caption>
       <thead><tr><th>Field</th><th>Value</th></tr></thead>
       <tbody id="jwks-body"><tr class="list-state" data-list-state="empty"><td colspan="2"><p class="list-state-sentence">No signing keys yet.</p><p class="list-state-hint">Read them from <code>/computeMetadata/v1/jwks</code>.</p></td></tr></tbody>
     </table>
     <h3>ID token</h3>
+    <div id="id-crumb"></div>
     <form id="id-form">
       <label>audience<input name="audience" required placeholder="https://example.com"></label>
       <label>sub (optional)<input name="sub" placeholder="000000000000000000000"></label>
@@ -42,8 +41,10 @@
       <button type="submit">Sign ID token</button>
     </form>
     <pre class="payload" id="idtoken-out">JWT appears here.</pre>
+    <div id="id-copy"></div>
     <h3>Claims</h3>
     <pre class="payload" id="claims-out">Decoded claims appear here.</pre>
+    <div id="claims-copy"></div>
   </div>
 </div>
 {{end}}

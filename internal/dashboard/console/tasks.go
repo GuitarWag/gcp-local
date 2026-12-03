@@ -12,6 +12,7 @@ window.__page = function () {
   var qEl = document.getElementById('queues');
   var tEl = document.getElementById('tasks');
   var tTitle = document.getElementById('tasks-title');
+  var countEl = document.getElementById('tasks-count');
   var queuesURL = '/console/api/tasks/queues';
   function tasksURL(queue) {
     return '/console/api/tasks/tasks?queue=' + encodeURIComponent(queue);
@@ -50,6 +51,16 @@ window.__page = function () {
     outcomeEl.hidden = true;
     outcomeEl.textContent = '';
   }
+  function codeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    var span = gcp.el('span', { class: 'code' });
+    span.innerHTML = gcp.code(value);
+    return gcp.el('td', null, [span]);
+  }
+  function timeCell(value) {
+    if (value == null || value === '') return gcp.el('td', { text: '-' });
+    return gcp.el('td', null, [gcp.time(value)]);
+  }
   function loadQueues() {
     if (!showingItems(qEl)) gcp.listLoading(qEl);
     return gcp.getJSON(queuesURL).then(function (data) {
@@ -60,8 +71,8 @@ window.__page = function () {
       }
       qEl.innerHTML = '';
       queues.forEach(function (q) {
-        var li = gcp.el('li', { 'data-key': q.name, text: q.id });
-        li.style.cursor = 'pointer';
+        var li = gcp.listRow(q.id, '', { full: q.name });
+        li.dataset.key = q.name;
         li.addEventListener('click', function () {
           state.queue = q.name;
           setActive(qEl, q.name);
@@ -81,25 +92,30 @@ window.__page = function () {
     if (!showingItems(tEl)) gcp.listLoading(tEl);
     return gcp.getJSON(tasksURL(state.queue)).then(function (data) {
       var tasks = data.tasks || [];
+      countEl.textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
       if (tasks.length === 0) {
         gcp.listEmpty(tEl, 'No tasks yet.', '<code>gcloud tasks create-http-task --queue &lt;queue&gt; --url &lt;url&gt;</code>');
         return;
       }
       tEl.innerHTML = '';
-      (data.tasks || []).forEach(function (t) {
+      tasks.forEach(function (t) {
         var deleteButton = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        var frozenTask = null;
         gcp.confirmStep(deleteButton, {
-          question: 'Delete task ' + (t.id || t.name) + '?',
-          onConfirm: function () { return deleteTask(t.name); },
+          question: function () {
+            frozenTask = { name: t.name };
+            return 'Delete task ' + (t.id || t.name) + '?';
+          },
+          onConfirm: function () { return deleteTask(frozenTask.name); },
           onSuccess: function () { showOutcome('deleted ' + (t.id || t.name), 'ok'); return loadTasks(); },
           onError: function (e) { showOutcome(e.message, 'error'); }
         });
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: t.id || '' }),
+          codeCell(t.id),
           gcp.el('td', { text: t.method || '' }),
-          gcp.el('td', { text: t.url || '' }),
-          gcp.el('td', { text: t.scheduleTime || '' }),
-          gcp.el('td', { text: t.createTime || '' }),
+          codeCell(t.url),
+          timeCell(t.scheduleTime),
+          timeCell(t.createTime),
           gcp.el('td', null, [deleteButton]),
         ]);
         tEl.appendChild(tr);

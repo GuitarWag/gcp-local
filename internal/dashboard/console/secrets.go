@@ -12,7 +12,12 @@ window.__page = function () {
   var verEl = document.getElementById('versions');
   var verTitle = document.getElementById('versions-title');
   var payloadTitle = document.getElementById('payload-title');
+  var payloadBar = document.getElementById('payload-bar');
+  var payloadMeta = document.getElementById('payload-meta');
+  var payloadCopy = document.getElementById('payload-copy');
   var payloadEl = document.getElementById('payload');
+  var versionsCount = document.getElementById('versions-count');
+  var versionsBreadcrumb = document.getElementById('versions-breadcrumb');
   var secretsURL = '/console/api/secrets/secrets';
   function versionsURL(secret) {
     return '/console/api/secrets/versions?secret=' + encodeURIComponent(secret);
@@ -30,6 +35,13 @@ window.__page = function () {
       li.classList.toggle('active', li.dataset.key === key);
     });
   }
+
+  function hidePayload() {
+    payloadBar.hidden = true;
+    payloadMeta.textContent = '';
+    payloadCopy.innerHTML = '';
+  }
+
   function loadSecrets() {
     if (!showingItems(secEl)) gcp.listLoading(secEl);
     return gcp.getJSON(secretsURL).then(function (data) {
@@ -40,17 +52,22 @@ window.__page = function () {
       }
       secEl.innerHTML = '';
       secrets.forEach(function (s) {
-        var li = gcp.el('li', { 'data-key': s.name, text: s.id });
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () {
+        var meta = s.createTime ? gcp.time(s.createTime, { relative: true }).textContent : '';
+        var row = gcp.listRow(s.id, meta, { full: s.name, active: state.secret === s.name, chevron: true });
+        row.dataset.key = s.name;
+        row.addEventListener('click', function () {
           state.secret = s.name;
           setActive(secEl, s.name);
-          verTitle.textContent = 'Versions · ' + s.id;
-          verEl.innerHTML = '';
-          loadVersions();
+          verTitle.textContent = 'Versions';
+          hidePayload();
           payloadEl.textContent = 'Reveal a version to see its payload.';
+          versionsBreadcrumb.innerHTML = '';
+          versionsBreadcrumb.appendChild(gcp.breadcrumb('Secrets', s.id));
+          versionsBreadcrumb.hidden = false;
+          gcp.listLoading(verEl);
+          loadVersions();
         });
-        secEl.appendChild(li);
+        secEl.appendChild(row);
       });
     }).catch(function (e) {
       gcp.listError(secEl, secretsURL, e.message);
@@ -63,20 +80,24 @@ window.__page = function () {
       var versions = data.versions || [];
       if (versions.length === 0) {
         gcp.listEmpty(verEl, 'No versions yet.', '<code>gcloud secrets versions add &lt;secret&gt;</code>');
+        if (versionsCount) versionsCount.textContent = '0 versions';
         return;
       }
       verEl.innerHTML = '';
       versions.forEach(function (v) {
         var btn = gcp.el('button', { class: 'secondary', text: 'reveal' });
         btn.addEventListener('click', function () { revealPayload(v.version); });
+        var createTd = gcp.el('td');
+        createTd.appendChild(gcp.time(v.createTime || ''));
         var tr = gcp.el('tr', null, [
-          gcp.el('td', { text: String(v.version) }),
+          gcp.el('td', { class: 'num', text: String(v.version) }),
           gcp.el('td', { text: v.state || '' }),
-          gcp.el('td', { text: v.createTime || '' }),
+          createTd,
           gcp.el('td', null, [btn]),
         ]);
         verEl.appendChild(tr);
       });
+      if (versionsCount) versionsCount.textContent = versions.length + (versions.length === 1 ? ' version' : ' versions');
     }).catch(function (e) {
       gcp.listError(verEl, versionsURL(state.secret), e.message);
     });
@@ -85,6 +106,10 @@ window.__page = function () {
     payloadTitle.textContent = 'Payload · version ' + v;
     return gcp.getJSON('/console/api/secrets/payload?secret=' + encodeURIComponent(state.secret) + '&version=' + encodeURIComponent(String(v))).then(function (data) {
       payloadEl.textContent = data.payload || '';
+      payloadMeta.textContent = 'version ' + v;
+      payloadCopy.innerHTML = '';
+      payloadCopy.appendChild(gcp.copyButton(data.payload || ''));
+      payloadBar.hidden = false;
     }).catch(function (e) { payloadEl.textContent = 'error: ' + e.message; });
   }
   loadSecrets();

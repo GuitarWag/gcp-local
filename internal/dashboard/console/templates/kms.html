@@ -2,13 +2,9 @@
 <div class="split">
   <div class="col">
     <h3>Key Rings</h3>
-    <ul id="rings" class="kv">
-      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No key rings yet.</p><p class="list-state-hint">Create one with <code>gcloud kms keyrings create &lt;ring&gt; --location &lt;location&gt;</code></p></li>
-    </ul>
+    <ul id="rings" style="list-style: none; padding: 0; margin: 0;"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No key rings yet.</p><p class="list-state-hint">Create one with <code>gcloud kms keyrings create &lt;ring&gt; --location &lt;location&gt;</code></p></li></ul>
     <h3>Crypto Keys</h3>
-    <ul id="keys" class="kv">
-      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a key ring to see its keys.</p><p class="list-state-hint">Create one with <code>gcloud kms keys create &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt; --purpose encryption</code></p></li>
-    </ul>
+    <ul id="keys" style="list-style: none; padding: 0; margin: 0;"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a key ring to see its keys.</p><p class="list-state-hint">Create one with <code>gcloud kms keys create &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt; --purpose encryption</code></p></li></ul>
   </div>
   <div class="col">
     <h3 id="cipher-title">Encrypt / Decrypt</h3>
@@ -16,13 +12,22 @@
       <label>plaintext<textarea name="plaintext" rows="3" placeholder="text to encrypt"></textarea></label>
       <button type="submit">Encrypt</button>
     </form>
+    <div id="cipher-bar" class="row between" hidden>
+      <span class="dim">ciphertext</span>
+      <span id="cipher-copy"></span>
+    </div>
     <pre class="payload" id="ciphertext-out">ciphertext appears here</pre>
     <form id="dec-form">
       <label>ciphertext (base64)<textarea name="ciphertext" rows="3" placeholder="base64 ciphertext"></textarea></label>
       <button type="submit">Decrypt</button>
     </form>
+    <div id="plain-bar" class="row between" hidden>
+      <span class="dim">plaintext</span>
+      <span id="plain-copy"></span>
+    </div>
     <pre class="payload" id="plaintext-out">plaintext appears here</pre>
     <h3>Versions</h3>
+    <p class="result-count" id="versions-count"></p>
     <table class="compact" id="versions-table">
       <thead><tr><th>Number</th><th>state</th><th>algorithm</th><th>protectionLevel</th><th>createTime</th><th>generateTime</th><th>destroyTime</th></tr></thead>
       <tbody>

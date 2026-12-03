@@ -1,16 +1,19 @@
 {{define "content"}}
 <style>#instances tr.active td { background: var(--surface-tinted); }</style>
 <h3>Instances</h3>
+<p class="result-count" id="instances-count"></p>
 <table class="compact">
   <thead><tr><th>Name</th><th>Engine</th><th>Port</th><th>Database</th><th>State</th></tr></thead>
   <tbody id="instances"><tr class="list-state" data-list-state="empty"><td colspan="5"><p class="list-state-sentence">No instances yet.</p><p class="list-state-hint">Create one with <code>gcloud sql instances create &lt;instance&gt;</code></p></td></tr></tbody>
 </table>
 <h3>Databases</h3>
+<p class="result-count" id="databases-count"></p>
 <table class="compact">
   <thead><tr><th>Name</th><th>Charset</th><th>Collation</th></tr></thead>
   <tbody id="databases-body"><tr class="list-state" data-list-state="empty"><td colspan="3"><p class="list-state-sentence">Select an instance to see its databases.</p><p class="list-state-hint">Create one with <code>gcloud sql databases create &lt;database&gt; --instance &lt;instance&gt;</code></p></td></tr></tbody>
 </table>
 <h3>Backup Runs</h3>
+<p class="result-count" id="backup-runs-count"></p>
 <table class="compact">
   <thead><tr><th>Id</th><th>Type</th><th>Status</th><th>Description</th><th>databaseVersion</th><th>Enqueued Time</th><th>Start Time</th><th>End Time</th></tr></thead>
   <tbody id="backup-runs-body"><tr class="list-state" data-list-state="empty"><td colspan="8"><p class="list-state-sentence">Select an instance to see its backup runs.</p><p class="list-state-hint">Create one with <code>gcloud sql backups create --instance &lt;instance&gt;</code></p></td></tr></tbody>

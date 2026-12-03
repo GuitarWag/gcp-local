@@ -2,8 +2,8 @@
 <div class="split">
   <div class="col">
     <h3>Service Accounts</h3>
-    <ul id="accounts" class="kv">
-      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No service accounts yet.</p><p class="list-state-hint">Create one with <code>gcloud iam service-accounts create &lt;account&gt;</code></p></li>
+    <ul id="accounts">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No service accounts yet.</p><p class="list-state-hint">Create one with <code>gcloud iam service-accounts create &lt;account&gt;</code></p></li>
     </ul>
     <h3>Create Service Account</h3>
     <form id="create-form">
@@ -15,7 +15,12 @@
     <pre class="payload" id="create-out" hidden></pre>
   </div>
   <div class="col">
+    <div id="keys-bar" class="row between" hidden>
+      <nav id="keys-breadcrumb" class="breadcrumb"></nav>
+      <span id="keys-copy"></span>
+    </div>
     <h3 id="keys-title">Keys</h3>
+    <p class="result-count" id="keys-count"></p>
     <table class="compact">
       <thead><tr><th>Key ID</th><th>Algorithm</th><th>Type</th><th>Valid After</th><th>Valid Before</th><th></th></tr></thead>
       <tbody id="keys">

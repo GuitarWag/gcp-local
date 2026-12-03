@@ -12,6 +12,7 @@ const serviceusagePageJS = `
 window.__page = function () {
   var tEl = document.getElementById('services');
   var errorEl = document.getElementById('error-note');
+  var countEl = document.getElementById('result-count');
   var servicesURL = '/console/api/serviceusage/services';
 
   function showingItems(el) {
@@ -39,9 +40,12 @@ window.__page = function () {
     errorEl.hidden = true;
     errorEl.textContent = '';
   }
+  function renderCount(n) {
+    countEl.textContent = n + ' ' + (n === 1 ? 'service' : 'services');
+  }
   function rowEl(row) {
     var tr = gcp.el('tr');
-    tr.appendChild(gcp.el('td', { text: row.name || '' }));
+    tr.appendChild(gcp.el('td', { class: 'mono', html: gcp.code(row.name || '') }));
     tr.appendChild(gcp.el('td', { text: row.title || '-' }));
     tr.appendChild(gcp.el('td', null, [gcp.el('span', { class: 'pill ' + pillClass(row.state), text: row.state || 'unknown' })]));
     var actionTd = gcp.el('td');
@@ -70,8 +74,10 @@ window.__page = function () {
       var services = data.services || [];
       if (services.length === 0) {
         gcp.listEmpty(tEl, 'No services yet.', '<code>gcloud services enable &lt;service&gt;</code>');
+        renderCount(0);
         return;
       }
+      renderCount(services.length);
       tEl.innerHTML = '';
       services.forEach(function (s) {
         tEl.appendChild(rowEl(s));

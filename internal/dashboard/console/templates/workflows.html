@@ -13,10 +13,11 @@
 </div>
 <div class="split" style="margin-top: 16px;">
   <div class="col">
-    <h3>Workflows</h3>
-    <ul id="workflows" class="kv"><li class="list-state" data-list-state="empty"><p class="list-state-sentence">No workflows yet.</p><p class="list-state-hint">Create one with <code>gcloud workflows deploy &lt;workflow&gt; --source &lt;file&gt;</code></p></li></ul>
+    <h3>Workflows <span class="result-count" id="result-count"></span></h3>
+    <ul id="workflows"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No workflows yet.</p><p class="list-state-hint">Create one with <code>gcloud workflows deploy &lt;workflow&gt; --source &lt;file&gt;</code></p></li></ul>
   </div>
   <div class="col">
+    <div id="panel-head" class="row between"></div>
     <h3>Workflow</h3>
     <ul id="meta" class="kv">
       <li><b>state</b><span id="detail-state">-</span></li>
@@ -29,7 +30,7 @@
     <h3>Source</h3>
     <pre id="source" class="payload">Select a workflow to see the full sourceContents.</pre>
     <h3>Labels</h3>
-    <ul id="labels" class="kv"><li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a workflow to see its labels.</p><p class="list-state-hint">Set one with the <code>Workflows</code> API.</p></li></ul>
+    <ul id="labels"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a workflow to see its labels.</p><p class="list-state-hint">Set one with the <code>Workflows</code> API.</p></li></ul>
     <h3>Executions</h3>
     <ul id="executions" class="kv"><li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a workflow to see its executions.</p><p class="list-state-hint">Create one with <code>gcloud workflows run &lt;workflow&gt;</code></p></li></ul>
     <div id="execution-detail" class="payload" hidden></div>

@@ -1,5 +1,6 @@
 {{define "content"}}
 <table class="compact">
+  <caption class="result-count" id="jobs-count"></caption>
   <thead><tr><th>Name</th><th>Schedule</th><th>Next fire</th><th>Method</th><th>URI</th><th>Action</th></tr></thead>
   <tbody id="jobs"><tr class="list-state" data-list-state="empty"><td colspan="6"><p class="list-state-sentence">No jobs yet.</p><p class="list-state-hint">Create one with <code>gcloud scheduler jobs create http &lt;job&gt; --schedule '&lt;cron&gt;' --uri &lt;url&gt;</code></p></td></tr></tbody>
 </table>

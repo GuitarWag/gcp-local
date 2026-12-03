@@ -13,6 +13,9 @@ window.__page = function () {
   var tEl = document.getElementById('instances');
   var databasesTbody = document.getElementById('databases-body');
   var backupTbody = document.getElementById('backup-runs-body');
+  var instancesCount = document.getElementById('instances-count');
+  var databasesCount = document.getElementById('databases-count');
+  var backupRunsCount = document.getElementById('backup-runs-count');
   var state = { instance: '' };
   var detailsStop = null;
 
@@ -40,40 +43,50 @@ window.__page = function () {
       tr.classList.toggle('active', tr.dataset.name === name);
     });
   }
+  function tsCell(v) {
+    var td = gcp.el('td');
+    if (v) td.appendChild(gcp.time(v));
+    else td.textContent = '-';
+    return td;
+  }
 
   function renderDatabases(rows) {
     if (rows.length === 0) {
       gcp.listEmpty(databasesTbody, DATABASES_EMPTY_SENTENCE, DATABASES_STATIC_HINT);
+      databasesCount.textContent = '0 databases';
       return;
     }
     databasesTbody.innerHTML = '';
     rows.forEach(function (d) {
       var tr = gcp.el('tr');
-      tr.appendChild(gcp.el('td', { text: d.name || '' }));
+      tr.appendChild(gcp.el('td', { html: gcp.code(d.name || '') }));
       tr.appendChild(gcp.el('td', { text: d.charset || '' }));
       tr.appendChild(gcp.el('td', { text: d.collation || '' }));
       databasesTbody.appendChild(tr);
     });
+    databasesCount.textContent = rows.length + (rows.length === 1 ? ' database' : ' databases');
   }
 
   function renderBackupRuns(rows) {
     if (rows.length === 0) {
       gcp.listEmpty(backupTbody, BACKUP_EMPTY_SENTENCE, BACKUP_STATIC_HINT);
+      backupRunsCount.textContent = '0 backup runs';
       return;
     }
     backupTbody.innerHTML = '';
     rows.forEach(function (r) {
       var tr = gcp.el('tr');
-      tr.appendChild(gcp.el('td', { text: String(r.id || ''), class: 'num' }));
+      tr.appendChild(gcp.el('td', { class: 'num', html: gcp.code(String(r.id || '')) }));
       tr.appendChild(gcp.el('td', { text: r.type || '' }));
       tr.appendChild(gcp.el('td', { text: r.status || '' }));
       tr.appendChild(gcp.el('td', { text: r.description || '' }));
       tr.appendChild(gcp.el('td', { text: r.databaseVersion || '' }));
-      tr.appendChild(gcp.el('td', { text: r.enqueuedTime || '' }));
-      tr.appendChild(gcp.el('td', { text: r.startTime || '' }));
-      tr.appendChild(gcp.el('td', { text: r.endTime || '' }));
+      tr.appendChild(tsCell(r.enqueuedTime));
+      tr.appendChild(tsCell(r.startTime));
+      tr.appendChild(tsCell(r.endTime));
       backupTbody.appendChild(tr);
     });
+    backupRunsCount.textContent = rows.length + (rows.length === 1 ? ' backup run' : ' backup runs');
   }
 
   function loadDetails(name) {
@@ -107,6 +120,7 @@ window.__page = function () {
     if (!hasRows(tEl)) gcp.listLoading(tEl);
     return gcp.getJSON(INSTANCES_URL).then(function (data) {
       var instances = (data && Array.isArray(data.instances)) ? data.instances : [];
+      instancesCount.textContent = instances.length + (instances.length === 1 ? ' instance' : ' instances');
       if (instances.length === 0) {
         gcp.listEmpty(tEl, INSTANCES_SENTENCE, INSTANCES_HINT);
       } else {
@@ -117,10 +131,10 @@ window.__page = function () {
           tr.style.cursor = 'pointer';
           if (i.name === state.instance) tr.classList.add('active');
           tr.addEventListener('click', function () { selectInstance(i.name); });
-          tr.appendChild(gcp.el('td', { text: i.name || '' }));
+          tr.appendChild(gcp.el('td', { html: gcp.code(i.name || '') }));
           tr.appendChild(gcp.el('td', { text: i.engine || '-' }));
           tr.appendChild(gcp.el('td', { text: String(i.port || ''), class: 'num' }));
-          tr.appendChild(gcp.el('td', { text: i.database || '-' }));
+          tr.appendChild(gcp.el('td', { html: gcp.code(i.database || '') }));
           tr.appendChild(gcp.el('td', null, [gcp.el('span', { class: 'pill ' + (i.state === 'RUNNABLE' ? 'ok' : 'muted'), text: i.state || 'unknown' })]));
           tEl.appendChild(tr);
         });

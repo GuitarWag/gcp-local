@@ -1,12 +1,12 @@
 {{define "content"}}
-<script type="application/json" id="{{.BootstrapID}}">{{.BootstrapJSON}}</script>
-<h3>{{.ResourceLabel}}</h3>
+<h3>{{.ResourceLabel}} <span class="result-count" id="result-count"></span></h3>
 <table class="compact">
   <thead><tr><th>Name</th><th>Backend URL</th><th>Created</th></tr></thead>
   <tbody id="resources"><tr class="list-state" data-list-state="empty"><td colspan="3"><p class="list-state-sentence">{{.EmptySentence}}</p><p class="list-state-hint">Create one with {{.EmptyHintHTML}}</p></td></tr></tbody>
 </table>
 <div id="panel-empty" class="empty">{{.SelectText}}</div>
 <div id="panel" hidden style="margin-top: 20px;">
+  <div id="panel-head" class="row between"></div>
   <h3>Details</h3>
   <table class="compact"><tbody id="panel-kv"></tbody></table>
   <h3>Command</h3>
@@ -17,4 +17,5 @@
   <table class="compact"><tbody id="panel-labels"></tbody></table>
 </div>
 <div class="hint-block" style="margin-top: 16px;">{{.ResourceNote}}</div>
+<script type="application/json" id="{{.BootstrapID}}">{{.BootstrapJSON}}</script>
 {{end}}
