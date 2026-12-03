@@ -2,6 +2,8 @@ package gcplocaltest
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -722,4 +724,659 @@ func TestSqladminCascadeRecreate(t *testing.T) {
 	if list.Items == nil {
 		t.Errorf("list after recreate is nil, want empty slice")
 	}
+}
+
+func TestSqladminUsersInsertGet(t *testing.T) {
+	em, svc := sqladminWithInstance(t, "utest")
+
+	op, err := svc.Users.Insert(project, "utest", &sqladmin.User{
+		Name:     "app-user",
+		Host:     "%",
+		Password: "s3cr3t-password",
+	}).Do()
+	if err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	assertOperation(t, op, "CREATE_USER", "app-user", "/users/app-user")
+
+	user, err := svc.Users.Get(project, "utest", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get user: %v", err)
+	}
+	if user.Kind != "sql#user" {
+		t.Errorf("user.Kind = %q, want sql#user", user.Kind)
+	}
+	if user.Name != "app-user" || user.Host != "%" || user.Project != project || user.Instance != "utest" {
+		t.Errorf("user = %+v", user)
+	}
+	if user.Password != "" {
+		t.Errorf("password leaked in response: %q", user.Password)
+	}
+	if user.DatabaseRoles == nil || user.ServerRoles == nil {
+		t.Errorf("roles = %v/%v, want non-nil slices", user.DatabaseRoles, user.ServerRoles)
+	}
+
+	// The password never appears anywhere in the response body.
+	resp, body := doJSON(t, http.MethodGet,
+		em.URL("/sql/v1beta4/projects/"+project+"/instances/utest/users/app-user"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("raw get user: %d %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "s3cr3t-password") {
+		t.Errorf("password leaked in get response: %s", body)
+	}
+	if !strings.Contains(string(body), `"selfLink":"http`) {
+		t.Errorf("get response has no selfLink: %s", body)
+	}
+
+	// Duplicate insert conflicts.
+	_, err = svc.Users.Insert(project, "utest", &sqladmin.User{Name: "app-user"}).Do()
+	wantAPIError(t, err, http.StatusConflict, "duplicate insert")
+
+	// Insert without a name is a bad request.
+	_, err = svc.Users.Insert(project, "utest", &sqladmin.User{}).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "insert without name")
+
+	// Insert on an unknown instance is 404.
+	_, err = svc.Users.Insert(project, "no-such-instance", &sqladmin.User{Name: "x"}).Do()
+	wantAPIError(t, err, http.StatusNotFound, "insert on unknown instance")
+
+	// Unknown user on get is 404.
+	_, err = svc.Users.Get(project, "utest", "no-such-user").Do()
+	wantAPIError(t, err, http.StatusNotFound, "get unknown user")
+}
+
+func TestSqladminUsersList(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "ulist")
+
+	list, err := svc.Users.List(project, "ulist").Do()
+	if err != nil {
+		t.Fatalf("list users: %v", err)
+	}
+	if list.Kind != "sql#usersList" {
+		t.Errorf("list.Kind = %q, want sql#usersList", list.Kind)
+	}
+	if list.Items == nil {
+		t.Errorf("list.Items is nil, want empty slice")
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("list.Items = %+v, want empty", list.Items)
+	}
+
+	// Insert out of order; the list comes back sorted by name ascending.
+	for _, name := range []string{"zeta", "alpha", "mid"} {
+		if _, err := svc.Users.Insert(project, "ulist", &sqladmin.User{Name: name}).Do(); err != nil {
+			t.Fatalf("insert %s: %v", name, err)
+		}
+	}
+	list, err = svc.Users.List(project, "ulist").Do()
+	if err != nil {
+		t.Fatalf("list users: %v", err)
+	}
+	got := make([]string, 0, len(list.Items))
+	for _, u := range list.Items {
+		if u.Kind != "sql#user" {
+			t.Errorf("item.Kind = %q, want sql#user", u.Kind)
+		}
+		got = append(got, u.Name)
+	}
+	want := []string{"alpha", "mid", "zeta"}
+	if len(got) != len(want) {
+		t.Fatalf("list = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("list = %v, want sorted %v", got, want)
+		}
+	}
+
+	// List on an unknown instance is 404.
+	_, err = svc.Users.List(project, "no-such-instance").Do()
+	wantAPIError(t, err, http.StatusNotFound, "list on unknown instance")
+}
+
+func TestSqladminUsersUpdate(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "uupdate")
+
+	if _, err := svc.Users.Insert(project, "uupdate", &sqladmin.User{
+		Name: "app-user",
+		Host: "%",
+	}).Do(); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	// Body-name fallback: the user name travels only in the body, the roles
+	// come from query params.
+	op, err := svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		DatabaseRoles("db_read").
+		ServerRoles("srv_admin").
+		Do()
+	if err != nil {
+		t.Fatalf("update user: %v", err)
+	}
+	assertOperation(t, op, "UPDATE_USER", "app-user", "")
+
+	user, err := svc.Users.Get(project, "uupdate", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get after update: %v", err)
+	}
+	if len(user.DatabaseRoles) != 1 || user.DatabaseRoles[0] != "db_read" {
+		t.Errorf("databaseRoles = %v, want [db_read]", user.DatabaseRoles)
+	}
+	if len(user.ServerRoles) != 1 || user.ServerRoles[0] != "srv_admin" {
+		t.Errorf("serverRoles = %v, want [srv_admin]", user.ServerRoles)
+	}
+
+	// A second update appends roles.
+	_, err = svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		DatabaseRoles("db_write").
+		Do()
+	if err != nil {
+		t.Fatalf("update with appended role: %v", err)
+	}
+	user, err = svc.Users.Get(project, "uupdate", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get after append: %v", err)
+	}
+	if len(user.DatabaseRoles) != 2 || user.DatabaseRoles[0] != "db_read" || user.DatabaseRoles[1] != "db_write" {
+		t.Errorf("databaseRoles = %v, want [db_read db_write]", user.DatabaseRoles)
+	}
+
+	// revokeExistingRoles replaces the set outright.
+	_, err = svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		RevokeExistingRoles(true).
+		DatabaseRoles("db_only").
+		Do()
+	if err != nil {
+		t.Fatalf("update with revoke: %v", err)
+	}
+	user, err = svc.Users.Get(project, "uupdate", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get after revoke: %v", err)
+	}
+	if len(user.DatabaseRoles) != 1 || user.DatabaseRoles[0] != "db_only" {
+		t.Errorf("databaseRoles = %v, want [db_only]", user.DatabaseRoles)
+	}
+
+	// Revoke with no roles revokes every existing database role.
+	_, err = svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		RevokeExistingRoles(true).
+		Do()
+	if err != nil {
+		t.Fatalf("update with empty revoke: %v", err)
+	}
+	user, err = svc.Users.Get(project, "uupdate", "app-user").Do()
+	if err != nil {
+		t.Fatalf("get after empty revoke: %v", err)
+	}
+	if len(user.DatabaseRoles) != 0 {
+		t.Errorf("databaseRoles = %v, want empty", user.DatabaseRoles)
+	}
+	if len(user.ServerRoles) != 1 || user.ServerRoles[0] != "srv_admin" {
+		t.Errorf("serverRoles = %v, want [srv_admin]", user.ServerRoles)
+	}
+
+	// Update on a name that does not exist creates the user.
+	op, err = svc.Users.Update(project, "uupdate", &sqladmin.User{}).
+		Name("brand-new").
+		DatabaseRoles("db_read").
+		Do()
+	if err != nil {
+		t.Fatalf("update creating user: %v", err)
+	}
+	assertOperation(t, op, "UPDATE_USER", "brand-new", "")
+	user, err = svc.Users.Get(project, "uupdate", "brand-new").Do()
+	if err != nil {
+		t.Fatalf("get created user: %v", err)
+	}
+	if len(user.DatabaseRoles) != 1 || user.DatabaseRoles[0] != "db_read" {
+		t.Errorf("brand-new databaseRoles = %v, want [db_read]", user.DatabaseRoles)
+	}
+
+	// The host is immutable: a query param host that differs from the stored
+	// host answers 400.
+	_, err = svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		Host("localhost").
+		Do()
+	wantAPIError(t, err, http.StatusBadRequest, "host mismatch")
+
+	// The same host passes.
+	if _, err := svc.Users.Update(project, "uupdate", &sqladmin.User{Name: "app-user"}).
+		Host("%").
+		Do(); err != nil {
+		t.Fatalf("update with same host: %v", err)
+	}
+}
+
+func TestSqladminUsersDelete(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "udelete")
+
+	if _, err := svc.Users.Insert(project, "udelete", &sqladmin.User{Name: "to-delete"}).Do(); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	op, err := svc.Users.Delete(project, "udelete").Name("to-delete").Do()
+	if err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+	assertOperation(t, op, "DELETE_USER", "to-delete", "/users/to-delete")
+
+	// After delete, get is 404 and the list no longer has the user.
+	_, err = svc.Users.Get(project, "udelete", "to-delete").Do()
+	wantAPIError(t, err, http.StatusNotFound, "get deleted user")
+	list, err := svc.Users.List(project, "udelete").Do()
+	if err != nil {
+		t.Fatalf("list after delete: %v", err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("list after delete has %d items, want 0", len(list.Items))
+	}
+
+	// Delete without a name is a bad request.
+	_, err = svc.Users.Delete(project, "udelete").Do()
+	wantAPIError(t, err, http.StatusBadRequest, "delete without name")
+
+	// Delete of an unknown user is 404.
+	_, err = svc.Users.Delete(project, "udelete").Name("no-such-user").Do()
+	wantAPIError(t, err, http.StatusNotFound, "delete unknown user")
+}
+
+func TestSqladminSslCertsInsertGet(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "ssltest")
+
+	res, err := svc.SslCerts.Insert(project, "ssltest", &sqladmin.SslCertsInsertRequest{
+		CommonName: "my-cert",
+	}).Do()
+	if err != nil {
+		t.Fatalf("insert sslCert: %v", err)
+	}
+	if res.Kind != "sql#sslCertsInsert" {
+		t.Errorf("res.Kind = %q, want sql#sslCertsInsert", res.Kind)
+	}
+	if res.ClientCert == nil || res.ClientCert.CertInfo == nil {
+		t.Fatalf("res.ClientCert is nil: %+v", res)
+	}
+	info := res.ClientCert.CertInfo
+	if info.Kind != "sql#sslCert" {
+		t.Errorf("certInfo.Kind = %q, want sql#sslCert", info.Kind)
+	}
+	if info.Cert == "" {
+		t.Errorf("certInfo.Cert is empty")
+	}
+	if info.CommonName != "my-cert" {
+		t.Errorf("certInfo.CommonName = %q, want my-cert", info.CommonName)
+	}
+	if info.Instance != "ssltest" {
+		t.Errorf("certInfo.Instance = %q, want ssltest", info.Instance)
+	}
+	if info.Sha1Fingerprint == "" {
+		t.Errorf("certInfo.Sha1Fingerprint is empty")
+	}
+	// The fingerprint is the sha1 hex of the cert PEM.
+	h := sha1.Sum([]byte(info.Cert))
+	if info.Sha1Fingerprint != hex.EncodeToString(h[:]) {
+		t.Errorf("certInfo.Sha1Fingerprint = %q, want %q", info.Sha1Fingerprint, hex.EncodeToString(h[:]))
+	}
+	if res.ClientCert.CertPrivateKey == "" {
+		t.Errorf("certPrivateKey is empty")
+	}
+	if res.ServerCaCert == nil || res.ServerCaCert.Cert == "" {
+		t.Errorf("serverCaCert is missing: %+v", res.ServerCaCert)
+	}
+	if res.Operation == nil || res.Operation.Status != "DONE" {
+		t.Errorf("op.Status = %+v, want DONE", res.Operation)
+	} else if res.Operation.OperationType != "SQL_OPERATION_TYPE_UNSPECIFIED" {
+		t.Errorf("op.OperationType = %q, want SQL_OPERATION_TYPE_UNSPECIFIED", res.Operation.OperationType)
+	}
+
+	// Insert without commonName is a bad request.
+	_, err = svc.SslCerts.Insert(project, "ssltest", &sqladmin.SslCertsInsertRequest{}).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "insert without commonName")
+
+	// Get the stored cert by fingerprint.
+	got, err := svc.SslCerts.Get(project, "ssltest", info.Sha1Fingerprint).Do()
+	if err != nil {
+		t.Fatalf("get sslCert: %v", err)
+	}
+	if got.Sha1Fingerprint != info.Sha1Fingerprint || got.CommonName != "my-cert" {
+		t.Errorf("get = %+v", got)
+	}
+
+	// Unknown fingerprint on get is 404.
+	_, err = svc.SslCerts.Get(project, "ssltest", "0000000000000000000000000000000000000000").Do()
+	wantAPIError(t, err, http.StatusNotFound, "get unknown sslCert")
+
+	// List on an unknown instance is 404.
+	_, err = svc.SslCerts.Get(project, "no-such-instance", "whatever").Do()
+	wantAPIError(t, err, http.StatusNotFound, "get on unknown instance")
+}
+
+func TestSqladminSslCertsList(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "ssltest")
+
+	list, err := svc.SslCerts.List(project, "ssltest").Do()
+	if err != nil {
+		t.Fatalf("list sslCerts: %v", err)
+	}
+	if list.Kind != "sql#sslCertsList" {
+		t.Errorf("list.Kind = %q, want sql#sslCertsList", list.Kind)
+	}
+	if list.Items == nil {
+		t.Errorf("list.Items is nil, want empty slice")
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("list.Items = %+v, want empty", list.Items)
+	}
+
+	for _, name := range []string{"beta", "alpha", "gamma"} {
+		if _, err := svc.SslCerts.Insert(project, "ssltest", &sqladmin.SslCertsInsertRequest{CommonName: name}).Do(); err != nil {
+			t.Fatalf("insert %s: %v", name, err)
+		}
+	}
+	list, err = svc.SslCerts.List(project, "ssltest").Do()
+	if err != nil {
+		t.Fatalf("list sslCerts: %v", err)
+	}
+	if len(list.Items) != 3 {
+		t.Fatalf("list.Items has %d items, want 3", len(list.Items))
+	}
+	for i, c := range list.Items {
+		if c.Kind != "sql#sslCert" {
+			t.Errorf("item %d Kind = %q, want sql#sslCert", i, c.Kind)
+		}
+		if c.Instance != "ssltest" {
+			t.Errorf("item %d Instance = %q, want ssltest", i, c.Instance)
+		}
+		if i > 0 && list.Items[i-1].Sha1Fingerprint >= c.Sha1Fingerprint {
+			t.Errorf("list is not sorted by sha1Fingerprint: %s >= %s",
+				list.Items[i-1].Sha1Fingerprint, c.Sha1Fingerprint)
+		}
+	}
+
+	// List on an unknown instance is 404.
+	_, err = svc.SslCerts.List(project, "no-such-instance").Do()
+	wantAPIError(t, err, http.StatusNotFound, "list on unknown instance")
+}
+
+func TestSqladminSslCertsDelete(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "ssltest")
+
+	res, err := svc.SslCerts.Insert(project, "ssltest", &sqladmin.SslCertsInsertRequest{
+		CommonName: "to-delete",
+	}).Do()
+	if err != nil {
+		t.Fatalf("insert sslCert: %v", err)
+	}
+	fp := res.ClientCert.CertInfo.Sha1Fingerprint
+
+	op, err := svc.SslCerts.Delete(project, "ssltest", fp).Do()
+	if err != nil {
+		t.Fatalf("delete sslCert: %v", err)
+	}
+	assertOperation(t, op, "SQL_OPERATION_TYPE_UNSPECIFIED", fp, "/sslCerts/"+fp)
+
+	// After delete, get is 404 and the list no longer has the cert.
+	_, err = svc.SslCerts.Get(project, "ssltest", fp).Do()
+	wantAPIError(t, err, http.StatusNotFound, "get deleted sslCert")
+	list, err := svc.SslCerts.List(project, "ssltest").Do()
+	if err != nil {
+		t.Fatalf("list after delete: %v", err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("list after delete has %d items, want 0", len(list.Items))
+	}
+
+	// Delete of an unknown fingerprint is 404.
+	_, err = svc.SslCerts.Delete(project, "ssltest", "0000000000000000000000000000000000000000").Do()
+	wantAPIError(t, err, http.StatusNotFound, "delete unknown sslCert")
+}
+
+func TestSqladminSslCertsCreateEphemeral(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "ssltest")
+
+	cert, err := svc.SslCerts.CreateEphemeral(project, "ssltest", &sqladmin.SslCertsCreateEphemeralRequest{}).Do()
+	if err != nil {
+		t.Fatalf("createEphemeral: %v", err)
+	}
+	if cert.Kind != "sql#sslCert" {
+		t.Errorf("cert.Kind = %q, want sql#sslCert", cert.Kind)
+	}
+	if cert.Cert == "" {
+		t.Errorf("cert.Cert is empty")
+	}
+	if !strings.HasPrefix(cert.CommonName, "ephemeral-") {
+		t.Errorf("cert.CommonName = %q, want ephemeral-*", cert.CommonName)
+	}
+	if cert.Instance != "ssltest" {
+		t.Errorf("cert.Instance = %q, want ssltest", cert.Instance)
+	}
+	if cert.Sha1Fingerprint == "" {
+		t.Errorf("cert.Sha1Fingerprint is empty")
+	}
+
+	// The cert is not persisted: get and list do not see it.
+	_, err = svc.SslCerts.Get(project, "ssltest", cert.Sha1Fingerprint).Do()
+	wantAPIError(t, err, http.StatusNotFound, "get ephemeral cert")
+	list, err := svc.SslCerts.List(project, "ssltest").Do()
+	if err != nil {
+		t.Fatalf("list after ephemeral: %v", err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("ephemeral cert appears in list: %+v", list.Items)
+	}
+
+	// Unknown instance is 404.
+	_, err = svc.SslCerts.CreateEphemeral(project, "no-such-instance", &sqladmin.SslCertsCreateEphemeralRequest{}).Do()
+	wantAPIError(t, err, http.StatusNotFound, "ephemeral on unknown instance")
+}
+
+func TestSqladminTiersList(t *testing.T) {
+	em, svc := sqladminWithInstance(t, "tiertest")
+
+	list, err := svc.Tiers.List(project).Do()
+	if err != nil {
+		t.Fatalf("tiers list: %v", err)
+	}
+	if list.Kind != "sql#tiersList" {
+		t.Errorf("list.Kind = %q, want sql#tiersList", list.Kind)
+	}
+	if len(list.Items) < 5 {
+		t.Fatalf("list.Items has %d items, want at least 5", len(list.Items))
+	}
+	for _, tier := range list.Items {
+		if tier.Kind != "sql#tier" {
+			t.Errorf("tier.Kind = %q, want sql#tier", tier.Kind)
+		}
+		if tier.Tier == "" {
+			t.Errorf("tier.Tier is empty")
+		}
+		if tier.RAM <= 0 {
+			t.Errorf("tier %s RAM = %d, want positive", tier.Tier, tier.RAM)
+		}
+		if tier.DiskQuota <= 0 {
+			t.Errorf("tier %s DiskQuota = %d, want positive", tier.Tier, tier.DiskQuota)
+		}
+		if len(tier.Region) == 0 {
+			t.Errorf("tier %s has no regions", tier.Tier)
+		}
+	}
+
+	// RAM and DiskQuota travel as strings in the wire shape.
+	resp, body := doJSON(t, http.MethodGet, em.URL("/sql/v1beta4/projects/"+project+"/tiers"), nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("raw tiers list: %d %s", resp.StatusCode, body)
+	}
+	var raw struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatalf("raw tiers list: %v", err)
+	}
+	if len(raw.Items) == 0 {
+		t.Fatalf("raw tiers list has no items")
+	}
+	for _, item := range raw.Items {
+		if _, ok := item["RAM"].(string); !ok {
+			t.Errorf("RAM = %v (%T), want string", item["RAM"], item["RAM"])
+		}
+		if _, ok := item["DiskQuota"].(string); !ok {
+			t.Errorf("DiskQuota = %v (%T), want string", item["DiskQuota"], item["DiskQuota"])
+		}
+	}
+}
+
+func TestSqladminInstanceLifecycle(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "lifecycle")
+
+	lifecycle := []struct {
+		name   string
+		call   func() (*sqladmin.Operation, error)
+		opType string
+		target string
+	}{
+		{"restart", func() (*sqladmin.Operation, error) {
+			return svc.Instances.Restart(project, "lifecycle").Do()
+		}, "RESTART", "lifecycle"},
+		{"failover", func() (*sqladmin.Operation, error) {
+			return svc.Instances.Failover(project, "lifecycle", &sqladmin.InstancesFailoverRequest{
+				FailoverContext: &sqladmin.FailoverContext{Kind: "sql#failoverContext", SettingsVersion: 7},
+			}).Do()
+		}, "FAILOVER", "lifecycle"},
+		{"promoteReplica", func() (*sqladmin.Operation, error) {
+			return svc.Instances.PromoteReplica(project, "lifecycle").Failover(true).Do()
+		}, "PROMOTE_REPLICA", "lifecycle"},
+		{"startReplica", func() (*sqladmin.Operation, error) {
+			return svc.Instances.StartReplica(project, "lifecycle").Do()
+		}, "START_REPLICA", "lifecycle"},
+		{"stopReplica", func() (*sqladmin.Operation, error) {
+			return svc.Instances.StopReplica(project, "lifecycle").Do()
+		}, "STOP_REPLICA", "lifecycle"},
+		{"clone", func() (*sqladmin.Operation, error) {
+			return svc.Instances.Clone(project, "lifecycle", &sqladmin.InstancesCloneRequest{}).Do()
+		}, "CLONE", "lifecycle"},
+	}
+	for _, tc := range lifecycle {
+		t.Run(tc.name, func(t *testing.T) {
+			op, err := tc.call()
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			assertOperation(t, op, tc.opType, tc.target, "")
+
+			// operations.get polls the operation DONE on first read.
+			full, err := svc.Operations.Get(project, op.Name).Do()
+			if err != nil {
+				t.Fatalf("poll %s: %v", tc.name, err)
+			}
+			if full.Status != "DONE" {
+				t.Errorf("poll %s: Status = %q, want DONE", tc.name, full.Status)
+			}
+			if full.Name != op.Name {
+				t.Errorf("poll %s: Name = %q, want %q", tc.name, full.Name, op.Name)
+			}
+		})
+	}
+
+	// Clone with a destination name records the destination as the target.
+	op, err := svc.Instances.Clone(project, "lifecycle", &sqladmin.InstancesCloneRequest{
+		CloneContext: &sqladmin.CloneContext{DestinationInstanceName: "clone-dst"},
+	}).Do()
+	if err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	assertOperation(t, op, "CLONE", "clone-dst", "/instances/clone-dst")
+
+	// Clone on an unknown instance is 404.
+	_, err = svc.Instances.Clone(project, "no-such-instance", &sqladmin.InstancesCloneRequest{}).Do()
+	wantAPIError(t, err, http.StatusNotFound, "clone on unknown instance")
+}
+
+func TestSqladminResetSslConfig(t *testing.T) {
+	_, svc := sqladminWithInstance(t, "resetssl")
+
+	for _, name := range []string{"one", "two"} {
+		if _, err := svc.SslCerts.Insert(project, "resetssl", &sqladmin.SslCertsInsertRequest{CommonName: name}).Do(); err != nil {
+			t.Fatalf("insert %s: %v", name, err)
+		}
+	}
+	list, err := svc.SslCerts.List(project, "resetssl").Do()
+	if err != nil {
+		t.Fatalf("list before reset: %v", err)
+	}
+	if len(list.Items) != 2 {
+		t.Fatalf("list before reset has %d items, want 2", len(list.Items))
+	}
+
+	op, err := svc.Instances.ResetSslConfig(project, "resetssl").Mode("ALL").Do()
+	if err != nil {
+		t.Fatalf("resetSslConfig: %v", err)
+	}
+	assertOperation(t, op, "SQL_OPERATION_TYPE_UNSPECIFIED", "resetssl", "")
+
+	// The operation is readable DONE on first poll.
+	full, err := svc.Operations.Get(project, op.Name).Do()
+	if err != nil {
+		t.Fatalf("poll resetSslConfig: %v", err)
+	}
+	if full.Status != "DONE" {
+		t.Errorf("poll resetSslConfig: Status = %q, want DONE", full.Status)
+	}
+
+	// resetSslConfig deletes the stored certs.
+	list, err = svc.SslCerts.List(project, "resetssl").Do()
+	if err != nil {
+		t.Fatalf("list after reset: %v", err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("list after reset has %d items, want 0", len(list.Items))
+	}
+
+	// Unknown instance is 404.
+	_, err = svc.Instances.ResetSslConfig(project, "no-such-instance").Do()
+	wantAPIError(t, err, http.StatusNotFound, "resetSslConfig on unknown instance")
+}
+
+func TestSqladminCascadeDeleteUsersSslCerts(t *testing.T) {
+	em, svc := sqladminWithInstance(t, "cascade-users")
+
+	_, err := svc.Users.Insert(project, "cascade-users", &sqladmin.User{Name: "cascade-user"}).Do()
+	if err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	res, err := svc.SslCerts.Insert(project, "cascade-users", &sqladmin.SslCertsInsertRequest{CommonName: "cascade-cert"}).Do()
+	if err != nil {
+		t.Fatalf("insert sslCert: %v", err)
+	}
+	fp := res.ClientCert.CertInfo.Sha1Fingerprint
+
+	deleteInstanceRaw(t, em, "cascade-users")
+
+	// Recreate the same instance in the same emulator; the cascaded records
+	// must not reappear.
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name:            "cascade-users",
+		DatabaseVersion: "POSTGRES_15",
+	}).Do(); err != nil {
+		t.Fatalf("recreate instance: %v", err)
+	}
+
+	list, err := svc.Users.List(project, "cascade-users").Do()
+	if err != nil {
+		t.Fatalf("list users after recreate: %v", err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("users after recreate = %+v, want empty", list.Items)
+	}
+	_, err = svc.Users.Get(project, "cascade-users", "cascade-user").Do()
+	wantAPIError(t, err, http.StatusNotFound, "get cascaded user")
+
+	certs, err := svc.SslCerts.List(project, "cascade-users").Do()
+	if err != nil {
+		t.Fatalf("list sslCerts after recreate: %v", err)
+	}
+	if len(certs.Items) != 0 {
+		t.Errorf("sslCerts after recreate = %+v, want empty", certs.Items)
+	}
+	_, err = svc.SslCerts.Get(project, "cascade-users", fp).Do()
+	wantAPIError(t, err, http.StatusNotFound, "get cascaded sslCert")
 }

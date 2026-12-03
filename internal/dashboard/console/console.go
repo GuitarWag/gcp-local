@@ -23,6 +23,18 @@ var tmplFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
+//go:embed data/pubsub.json
+var pubsubPanelJSON []byte
+
+// pubSubPanelData returns the generated Pub/Sub panel data. The embed file
+// is committed, so an empty slice means the build was produced without it.
+func pubSubPanelData() ([]byte, error) {
+	if len(pubsubPanelJSON) == 0 {
+		return nil, fmt.Errorf("embed data/pubsub.json is empty")
+	}
+	return pubsubPanelJSON, nil
+}
+
 const iamcredentialsPageID = "iamcredentials"
 
 // iconToken is the material-symbols ligature for the IAM Credentials

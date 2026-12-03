@@ -114,9 +114,76 @@ window.__page = function () {
 };
 `
 
-func (s *Service) pagePubSub(w http.ResponseWriter, _ *http.Request) {
+const pubsubDescription = "Cloud Pub/Sub is a fully managed service that lets services publish and subscribe to streams of messages."
+const pubsubDocsURL = "https://cloud.google.com/pubsub/docs/overview"
+
+type pubsubPanelSurface struct {
+	Name        string
+	Served      []string
+	Unsupported []string
+}
+
+type pubsubPanelView struct {
+	Title       string
+	Description string
+	EnvVar      string
+	Caveat      string
+	Divergences string
+	DocsURL     string
+	StorageKey  string
+	Surfaces    []pubsubPanelSurface
+	Note        string
+}
+
+type panelJSON struct {
+	Caveat string `json:"caveat"`
+	Rest   struct {
+		Served      []string `json:"served"`
+		Unsupported []string `json:"unsupported"`
+	} `json:"rest"`
+	Grpc struct {
+		Publisher  grpcSurfaceJSON `json:"publisher"`
+		Subscriber grpcSurfaceJSON `json:"subscriber"`
+	} `json:"grpc"`
+}
+
+type grpcSurfaceJSON struct {
+	Served      []string `json:"served"`
+	Unsupported []string `json:"unsupported"`
+}
+
+func buildPubsubPanel(host string) pubsubPanelView {
+	p := pubsubPanelView{
+		Title:       "About this service",
+		Description: pubsubDescription,
+		EnvVar:      "export PUBSUB_EMULATOR_HOST=" + host,
+		Divergences: "None beyond the unsupported methods listed above",
+		DocsURL:     pubsubDocsURL,
+		StorageKey:  "gcp-local:panel:pubsub",
+	}
+	data, err := pubSubPanelData()
+	if err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be read."
+		return p
+	}
+	var doc panelJSON
+	if err := json.Unmarshal(data, &doc); err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be parsed."
+		return p
+	}
+	p.Caveat = doc.Caveat
+	p.Surfaces = []pubsubPanelSurface{
+		{Name: "REST v1", Served: doc.Rest.Served, Unsupported: doc.Rest.Unsupported},
+		{Name: "gRPC Publisher", Served: doc.Grpc.Publisher.Served, Unsupported: doc.Grpc.Publisher.Unsupported},
+		{Name: "gRPC Subscriber", Served: doc.Grpc.Subscriber.Served, Unsupported: doc.Grpc.Subscriber.Unsupported},
+	}
+	return p
+}
+
+func (s *Service) pagePubSub(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "pubsub.html", "Pub/Sub", "pubsub", map[string]any{
 		"PageScript": template.JS(pubsubPageJS),
+		"Panel":      buildPubsubPanel(r.Host),
 	})
 }
 

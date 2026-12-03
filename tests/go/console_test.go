@@ -107,6 +107,112 @@ func TestConsoleStaticAssets(t *testing.T) {
 	}
 }
 
+// TestConsoleSafeDeletePattern verifies the shared destructive-button
+// pattern across the console pages: the page-level delete buttons carry
+// the btn-destructive class and start disabled, the pages whose buttons
+// are created by JS (tasks, iamadmin) carry btn-destructive in the
+// inline page script, and the shared stylesheet carries the red-outline
+// and muted-disabled rules.
+func TestConsoleSafeDeletePattern(t *testing.T) {
+	em := testutil.Start(t)
+
+	pageButtons := map[string]string{
+		"/console/storage":   "delete",
+		"/console/firestore": "delete-btn",
+		"/console/workflows": "delete-btn",
+	}
+	for path, id := range pageButtons {
+		path, id := path, id
+		t.Run("page-level/"+path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(path))
+			if err != nil {
+				t.Fatalf("get %s: %v", path, err)
+			}
+			pageBody, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Errorf("content-type = %q", ct)
+			}
+			html := string(pageBody)
+			tag := regexp.MustCompile(`<button[^>]*id="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindString(html)
+			if tag == "" {
+				t.Fatalf("no <button id=%q> in page body: %s", id, html)
+			}
+			if !strings.Contains(tag, "btn-destructive") {
+				t.Errorf("delete button missing btn-destructive class: %s", tag)
+			}
+			if !strings.Contains(tag, "disabled") {
+				t.Errorf("delete button not disabled at no selection: %s", tag)
+			}
+		})
+	}
+
+	// Pages whose delete buttons are created by the inline page script.
+	for _, path := range []string{"/console/tasks", "/console/iamadmin"} {
+		path := path
+		t.Run("script/"+path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(path))
+			if err != nil {
+				t.Fatalf("get %s: %v", path, err)
+			}
+			pageBody, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Errorf("content-type = %q", ct)
+			}
+			if !strings.Contains(string(pageBody), "btn-destructive") {
+				t.Errorf("page body missing btn-destructive in inline page script: %s", pageBody)
+			}
+		})
+	}
+
+	// Poll guard: document-level check for an open confirm step.
+	t.Run("poll-guard", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("get app.js: %v", err)
+		}
+		js, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		if !strings.Contains(string(js), "document.querySelector('.confirm-step')") {
+			t.Errorf("app.js missing confirm-step poll guard: %s", js)
+		}
+	})
+
+	// Shared stylesheet: red-outline destructive class and muted disabled state.
+	t.Run("stylesheet", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/static/app.css"))
+		if err != nil {
+			t.Fatalf("get app.css: %v", err)
+		}
+		css, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		for _, s := range []string{
+			".btn-destructive",
+			"var(--error)",
+			".btn-destructive:disabled",
+			"var(--text-tertiary)",
+			"not-allowed",
+		} {
+			if !strings.Contains(string(css), s) {
+				t.Errorf("app.css missing %q", s)
+			}
+		}
+	})
+}
+
 // TestConsoleLoggingAPI seeds entries via the real Cloud Logging REST
 // surface and verifies the console API returns them.
 func TestConsoleLoggingAPI(t *testing.T) {
@@ -734,6 +840,78 @@ func TestConsolePubSubAttributesAckDeadline(t *testing.T) {
 	}
 	if second.Attributes != nil && len(second.Attributes) != 0 {
 		t.Errorf("second message attributes = %v, want empty", second.Attributes)
+	}
+}
+
+// TestConsoleAboutPanel verifies the "About" panel on the /console/pubsub
+// page: the panel markup, the export line carrying the request Host, at least
+// one supported method name, the localStorage persistence logic, the docs
+// link and the defensive caveat/divergences note.
+func TestConsoleAboutPanel(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/pubsub"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	html := string(pageBody)
+
+	// Panel markup: a data-panel section with the title row and the toggle icon.
+	if !strings.Contains(html, "data-panel") {
+		t.Errorf("body missing panel section (data-panel):\n%s", html)
+	}
+	if !strings.Contains(html, "expand_less") && !strings.Contains(html, "expand_more") {
+		t.Errorf("body missing expand_less/expand_more icon")
+	}
+
+	// Export line carries the request Host, never a hardcoded port.
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST=") {
+		t.Errorf("body missing PUBSUB_EMULATOR_HOST= export line")
+	}
+	if !strings.Contains(html, "PUBSUB_EMULATOR_HOST="+em.Host) {
+		t.Errorf("body missing export line with request Host %q", em.Host)
+	}
+
+	// At least one supported method name from the apicoverage data.
+	if !strings.Contains(html, "CreateTopic") {
+		t.Errorf("body missing supported method name CreateTopic")
+	}
+
+	// localStorage persistence: the storage key in the markup and the toggle
+	// logic in the shared app.js (or inline in the page).
+	if !strings.Contains(html, "gcp-local:panel:pubsub") {
+		t.Errorf("body missing storage key gcp-local:panel:pubsub")
+	}
+	if !strings.Contains(html, "localStorage") {
+		jsResp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("app.js: %v", err)
+		}
+		jsBody, _ := io.ReadAll(jsResp.Body)
+		jsResp.Body.Close()
+		if !strings.Contains(string(jsBody), "localStorage") {
+			t.Errorf("page or app.js missing localStorage toggle logic")
+		}
+	}
+
+	// Docs link with the open_in_new icon.
+	if !strings.Contains(html, "https://cloud.google.com/pubsub/docs/overview") {
+		t.Errorf("body missing Pub/Sub docs link")
+	}
+	if !strings.Contains(html, "open_in_new") {
+		t.Errorf("body missing open_in_new icon")
+	}
+
+	// Defensive path: caveat + divergences note.
+	if !strings.Contains(html, "served does not mean correct") {
+		t.Errorf("body missing apicoverage caveat")
+	}
+	if !strings.Contains(html, "None beyond the unsupported methods listed above") {
+		t.Errorf("body missing divergences note")
 	}
 }
 
