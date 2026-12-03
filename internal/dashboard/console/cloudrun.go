@@ -196,7 +196,7 @@ window.__page = function () {
 
 func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Run", cloudrunPageID, map[string]any{
-		pageScriptKey:    template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" +
+		pageScriptKey: template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" +
 			"window.__resourceParent = 'Cloud Run';" +
 			"window.__resourceNoun = 'services';" + cloudrunPageJS),
 		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.CloudRun, "No services yet.", "<code>gcloud run deploy &lt;service&gt;</code>")),
@@ -211,7 +211,7 @@ func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Service) pageFunctions(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Functions", functionsPageID, map[string]any{
-		pageScriptKey:    template.JS("window.__consoleBasePath = '" + functionsPageID + "';" +
+		pageScriptKey: template.JS("window.__consoleBasePath = '" + functionsPageID + "';" +
 			"window.__resourceParent = 'Cloud Functions';" +
 			"window.__resourceNoun = 'functions';" + cloudrunPageJS),
 		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.Functions, "No functions yet.", "<code>gcloud functions deploy &lt;function&gt;</code>")),
