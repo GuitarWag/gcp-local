@@ -8,6 +8,12 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-03
+
+### Added
+
+- **Connect panel SDK example tabs.** The Overview Connect panel now renders Go, Python and TypeScript SDK example tabs. Each tab shows the smallest working storage client example for that language, with the real request host inlined. The Copy control still copies the export lines. Tracked in #742.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added
@@ -1505,7 +1511,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.58.0
 [0.57.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.57.0
 [0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
 [0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
