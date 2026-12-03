@@ -26,6 +26,9 @@ var staticFS embed.FS
 //go:embed data/pubsub.json
 var pubsubPanelJSON []byte
 
+//go:embed data/logging.json
+var loggingPanelJSON []byte
+
 // pubSubPanelData returns the generated Pub/Sub panel data. The embed file
 // is committed, so an empty slice means the build was produced without it.
 func pubSubPanelData() ([]byte, error) {
@@ -33,6 +36,15 @@ func pubSubPanelData() ([]byte, error) {
 		return nil, fmt.Errorf("embed data/pubsub.json is empty")
 	}
 	return pubsubPanelJSON, nil
+}
+
+// loggingPanelData returns the generated Logging panel data. The embed file
+// is committed, so an empty slice means the build was produced without it.
+func loggingPanelData() ([]byte, error) {
+	if len(loggingPanelJSON) == 0 {
+		return nil, fmt.Errorf("embed data/logging.json is empty")
+	}
+	return loggingPanelJSON, nil
 }
 
 const iamcredentialsPageID = "iamcredentials"

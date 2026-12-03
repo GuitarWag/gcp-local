@@ -1,6 +1,7 @@
 package console
 
 import (
+	"encoding/json"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -68,9 +69,38 @@ window.__page = function () {
 };
 `
 
+const loggingDescription = "Cloud Logging is a fully managed service that lets you store, search, analyze and alert on log data and events from Google Cloud and AWS."
+const loggingDocsURL = "https://cloud.google.com/logging"
+
+func buildLoggingPanel() pubsubPanelView {
+	p := pubsubPanelView{
+		Title:       "About this service",
+		Description: loggingDescription,
+		Divergences: "WriteLogEntries + ListLogEntries only, with a filter subset (severity, logName, resource.type, resource.labels.*, timestamp, AND).",
+		DocsURL:     loggingDocsURL,
+		StorageKey:  "gcp-local:panel:logging",
+	}
+	data, err := loggingPanelData()
+	if err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be read."
+		return p
+	}
+	var doc panelJSON
+	if err := json.Unmarshal(data, &doc); err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be parsed."
+		return p
+	}
+	p.Caveat = doc.Caveat
+	p.Surfaces = []pubsubPanelSurface{
+		{Name: "REST v2", Served: doc.Rest.Served, Unsupported: doc.Rest.Unsupported},
+	}
+	return p
+}
+
 func (s *Service) pageLogging(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "logging.html", "Cloud Logging", "logging", map[string]any{
 		"PageScript": template.JS(loggingPageJS),
+		"Panel":      buildLoggingPanel(),
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"math/big"
 	"net/http"
@@ -912,6 +913,116 @@ func TestConsoleAboutPanel(t *testing.T) {
 	}
 	if !strings.Contains(html, "None beyond the unsupported methods listed above") {
 		t.Errorf("body missing divergences note")
+	}
+}
+
+// TestConsoleLoggingAboutPanel verifies the "About" panel on the
+// /console/logging page: the panel markup, the description, at least one
+// served method id, the caveat and divergences notes, the docs link and
+// the localStorage toggle logic. Mirrors TestConsoleAboutPanel.
+func TestConsoleLoggingAboutPanel(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/logging"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	pageBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	raw := string(pageBody)
+	// html/template escapes text nodes (e.g. "+" becomes "&#43;"), so
+	// assert text content against the unescaped body.
+	htmlText := html.UnescapeString(raw)
+
+	// Panel markup: a data-panel section with the toggle icon and aria state.
+	if !strings.Contains(raw, "data-panel") {
+		t.Errorf("body missing panel section (data-panel):\n%s", raw)
+	}
+	if !strings.Contains(raw, "expand_less") && !strings.Contains(raw, "expand_more") {
+		t.Errorf("body missing expand_less/expand_more icon")
+	}
+	if !strings.Contains(raw, `aria-expanded="false"`) {
+		t.Errorf("body missing aria-expanded=\"false\"")
+	}
+	if !strings.Contains(raw, "gcp-local:panel:logging") {
+		t.Errorf("body missing storage key gcp-local:panel:logging")
+	}
+
+	// Description.
+	const loggingDescription = "Cloud Logging is a fully managed service that lets you store, search, analyze and alert on log data and events from Google Cloud and AWS."
+	if !strings.Contains(htmlText, loggingDescription) {
+		t.Errorf("body missing description %q", loggingDescription)
+	}
+
+	// At least one served method id from the generated data.
+	if !strings.Contains(htmlText, "logging.entries.write") {
+		t.Errorf("body missing served method id logging.entries.write")
+	}
+
+	// Caveat + divergences note.
+	if !strings.Contains(htmlText, "served does not mean correct") {
+		t.Errorf("body missing apicoverage caveat")
+	}
+	if !strings.Contains(htmlText, "WriteLogEntries + ListLogEntries") {
+		t.Errorf("body missing divergences note (WriteLogEntries + ListLogEntries)")
+	}
+	if !strings.Contains(htmlText, "resource.labels.*") {
+		t.Errorf("body missing divergences note (resource.labels.*)")
+	}
+
+	// Docs link with the open_in_new icon.
+	if !strings.Contains(raw, "https://cloud.google.com/logging") {
+		t.Errorf("body missing Logging docs link")
+	}
+	if !strings.Contains(raw, `target="_blank"`) {
+		t.Errorf("body missing target=\"_blank\"")
+	}
+	if !strings.Contains(raw, `rel="noopener"`) {
+		t.Errorf("body missing rel=\"noopener\"")
+	}
+	if !strings.Contains(raw, "open_in_new") {
+		t.Errorf("body missing open_in_new icon")
+	}
+
+	// localStorage toggle logic: inline in the page or in the shared app.js.
+	if !strings.Contains(htmlText, "localStorage") {
+		jsResp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("app.js: %v", err)
+		}
+		jsBody, _ := io.ReadAll(jsResp.Body)
+		jsResp.Body.Close()
+		if !strings.Contains(string(jsBody), "bindPanels") || !strings.Contains(string(jsBody), "localStorage") {
+			t.Errorf("page or app.js missing bindPanels/localStorage toggle logic")
+		}
+	}
+}
+
+// TestConsoleLoggingDataInvariant guards the committed panel data: the file
+// must parse, report service "logging", and account for every method.
+func TestConsoleLoggingDataInvariant(t *testing.T) {
+	data, err := os.ReadFile("../../internal/dashboard/console/data/logging.json")
+	if err != nil {
+		t.Fatalf("read logging.json: %v", err)
+	}
+	var doc struct {
+		Service string `json:"service"`
+		Rest    struct {
+			Total       int      `json:"total"`
+			Served      []string `json:"served"`
+			Unsupported []string `json:"unsupported"`
+		} `json:"rest"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("parse logging.json: %v", err)
+	}
+	if doc.Service != "logging" {
+		t.Errorf("service = %q want %q", doc.Service, "logging")
+	}
+	if len(doc.Rest.Served)+len(doc.Rest.Unsupported) != doc.Rest.Total {
+		t.Errorf("served+unsupported (%d) != total (%d)", len(doc.Rest.Served)+len(doc.Rest.Unsupported), doc.Rest.Total)
 	}
 }
 

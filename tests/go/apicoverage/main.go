@@ -13,6 +13,7 @@
 //	cd tests/go && go run ./apicoverage > coverage.md
 //
 //go:generate go run . -service pubsub -out ../../../internal/dashboard/console/data/pubsub.json
+//go:generate go run . -service logging -out ../../../internal/dashboard/console/data/logging.json
 package main
 
 import (
@@ -74,7 +75,7 @@ type result struct {
 
 func main() {
 	host := flag.String("host", "", "probe a running emulator instead of starting one")
-	service := flag.String("service", "", "probe only this service and emit JSON (e.g. pubsub)")
+	service := flag.String("service", "", "probe only this service and emit JSON (e.g. pubsub, logging)")
 	out := flag.String("out", "", "write the JSON report to this file instead of stdout")
 	flag.Parse()
 	if *service != "" {
@@ -289,6 +290,12 @@ type grpcServicePanel struct {
 	Unsupported []string `json:"unsupported"`
 }
 
+type restOnlyPanel struct {
+	Service string    `json:"service"`
+	Caveat  string    `json:"caveat"`
+	Rest    restPanel `json:"rest"`
+}
+
 const (
 	publisherName  = "google.pubsub.v1.Publisher"
 	subscriberName = "google.pubsub.v1.Subscriber"
@@ -303,14 +310,21 @@ func runService(host, service, out string) error {
 		defer stop()
 		host = h
 	}
-	if service != "pubsub" {
-		return fmt.Errorf("unknown service %q (supported: pubsub)", service)
+	switch service {
+	case "pubsub":
+		p, err := probePubSub(host)
+		if err != nil {
+			return err
+		}
+		return emitPanel(out, p)
+	case "logging":
+		p, err := probeLogging(host)
+		if err != nil {
+			return err
+		}
+		return emitPanel(out, p)
 	}
-	p, err := probePubSub(host)
-	if err != nil {
-		return err
-	}
-	return emitPanel(out, p)
+	return fmt.Errorf("unknown service %q (supported: pubsub, logging)", service)
 }
 
 func probePubSub(host string) (panel, error) {
@@ -354,6 +368,27 @@ func probePubSub(host string) (panel, error) {
 	return p, nil
 }
 
+func probeLogging(host string) (restOnlyPanel, error) {
+	rest, err := probeREST(host, "logging", "v2")
+	if err != nil {
+		return restOnlyPanel{}, err
+	}
+	p := restOnlyPanel{
+		Service: "logging",
+		Caveat:  panelCaveat,
+		Rest: restPanel{
+			API:         rest.api,
+			Total:       rest.total,
+			Served:      sorted(rest.served),
+			Unsupported: sorted(rest.missingIDs),
+		},
+	}
+	if len(p.Rest.Served)+len(p.Rest.Unsupported) != p.Rest.Total {
+		return restOnlyPanel{}, fmt.Errorf("logging REST: served + unsupported (%d) != total (%d)", len(p.Rest.Served)+len(p.Rest.Unsupported), p.Rest.Total)
+	}
+	return p, nil
+}
+
 func grpcServiceFromResult(service string, r result) grpcServicePanel {
 	return grpcServicePanel{
 		Service:     service,
@@ -370,7 +405,7 @@ func sorted(ids []string) []string {
 	return out
 }
 
-func emitPanel(out string, p panel) error {
+func emitPanel(out string, p any) error {
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
