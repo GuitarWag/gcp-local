@@ -13,6 +13,7 @@
 //	cd tests/go && go run ./apicoverage > coverage.md
 //
 //go:generate go run . -service pubsub -out ../../../internal/dashboard/console/data/pubsub.json
+//go:generate go run . -service storage -out ../../../internal/dashboard/console/data/storage.json
 package main
 
 import (
@@ -264,10 +265,10 @@ func callGRPC(conn *grpc.ClientConn, full string) error {
 const panelCaveat = "served does not mean correct; a shared dispatcher can answer an unknown path with a JSON 404, so counts can be too high."
 
 type panel struct {
-	Service string    `json:"service"`
-	Caveat  string    `json:"caveat"`
-	Rest    restPanel `json:"rest"`
-	Grpc    grpcPanel `json:"grpc"`
+	Service string     `json:"service"`
+	Caveat  string     `json:"caveat"`
+	Rest    restPanel  `json:"rest"`
+	Grpc    *grpcPanel `json:"grpc,omitempty"`
 }
 
 type restPanel struct {
@@ -303,10 +304,16 @@ func runService(host, service, out string) error {
 		defer stop()
 		host = h
 	}
-	if service != "pubsub" {
-		return fmt.Errorf("unknown service %q (supported: pubsub)", service)
+	var p panel
+	var err error
+	switch service {
+	case "pubsub":
+		p, err = probePubSub(host)
+	case "storage":
+		p, err = probeStorage(host)
+	default:
+		return fmt.Errorf("unknown service %q (supported: pubsub, storage)", service)
 	}
-	p, err := probePubSub(host)
 	if err != nil {
 		return err
 	}
@@ -343,13 +350,34 @@ func probePubSub(host string) (panel, error) {
 			Served:      sorted(rest.served),
 			Unsupported: sorted(rest.missingIDs),
 		},
-		Grpc: grpcPanel{
+		Grpc: &grpcPanel{
 			Publisher:  grpcServiceFromResult(publisherName, publisher),
 			Subscriber: grpcServiceFromResult(subscriberName, subscriber),
 		},
 	}
 	if len(p.Rest.Served)+len(p.Rest.Unsupported) != p.Rest.Total {
 		return panel{}, fmt.Errorf("pubsub REST: served + unsupported (%d) != total (%d)", len(p.Rest.Served)+len(p.Rest.Unsupported), p.Rest.Total)
+	}
+	return p, nil
+}
+
+func probeStorage(host string) (panel, error) {
+	rest, err := probeREST(host, "storage", "v1")
+	if err != nil {
+		return panel{}, err
+	}
+	p := panel{
+		Service: "storage",
+		Caveat:  panelCaveat,
+		Rest: restPanel{
+			API:         rest.api,
+			Total:       rest.total,
+			Served:      sorted(rest.served),
+			Unsupported: sorted(rest.missingIDs),
+		},
+	}
+	if len(p.Rest.Served)+len(p.Rest.Unsupported) != p.Rest.Total {
+		return panel{}, fmt.Errorf("storage REST: served + unsupported (%d) != total (%d)", len(p.Rest.Served)+len(p.Rest.Unsupported), p.Rest.Total)
 	}
 	return p, nil
 }
