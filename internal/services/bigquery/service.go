@@ -1,7 +1,7 @@
 package bigquery
 
 import (
-	"crypto/sha1" //nolint:gosec // etag, not a security primitive
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -112,8 +112,8 @@ func recordEtag(rec any) string {
 	if err != nil {
 		return ""
 	}
-	sum := sha1.Sum(data)
-	return base64.StdEncoding.EncodeToString(sum[:8])
+	sum := sha256.Sum256(data)
+	return base64.StdEncoding.EncodeToString(sum[:16])
 }
 
 func (s *Service) writeJSON(w http.ResponseWriter, code int, v any) {

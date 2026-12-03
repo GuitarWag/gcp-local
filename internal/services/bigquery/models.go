@@ -116,18 +116,21 @@ func (s *Service) modelItem(w http.ResponseWriter, r *http.Request, dsID, modelI
 
 // seedModelRequest is the admin-only seed body. Models have no real
 // insert route (they arrive from training jobs, which are out of scope).
+type seedModelRequest struct {
+	DatasetID    string            `json:"datasetId"`
+	ModelID      string            `json:"modelId"`
+	FriendlyName string            `json:"friendlyName"`
+	Description  string            `json:"description"`
+	Labels       map[string]string `json:"labels"`
+}
+
+// SeedModel handles POST /admin/bigquery/models, the test-only model seed route.
 func (s *Service) SeedModel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	var body struct {
-		DatasetID    string            `json:"datasetId"`
-		ModelID      string            `json:"modelId"`
-		FriendlyName string            `json:"friendlyName"`
-		Description  string            `json:"description"`
-		Labels       map[string]string `json:"labels"`
-	}
+	var body seedModelRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid json")
 		return
