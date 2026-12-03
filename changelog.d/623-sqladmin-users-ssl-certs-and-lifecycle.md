@@ -1,3 +1,0 @@
-Added minor
-- **Cloud SQL sqladmin users, ssl certs and instance lifecycle.**
-  `/sql/v1beta4` now serves the sqladmin v1beta4 users, ssl certs, tiers and instance lifecycle surface: users (insert/get/list/update/delete — host immutable, passwords stored but never returned, duplicate insert 409), client ssl certs (insert/get/list/delete plus createEphemeral, whose synthetic ~1h cert is never persisted), a static tiers list, and the instance lifecycle methods (restart/failover/promoteReplica/startReplica/stopReplica/clone/resetSslConfig), all returning DONE operations readable through operations.get. Instance delete cascades the new records. Closes #623.

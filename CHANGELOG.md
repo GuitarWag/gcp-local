@@ -8,6 +8,15 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-03
+
+### Added
+
+- **Cloud SQL sqladmin users, ssl certs and instance lifecycle.**
+  `/sql/v1beta4` now serves the sqladmin v1beta4 users, ssl certs, tiers and instance lifecycle surface: users (insert/get/list/update/delete — host immutable, passwords stored but never returned, duplicate insert 409), client ssl certs (insert/get/list/delete plus createEphemeral, whose synthetic ~1h cert is never persisted), a static tiers list, and the instance lifecycle methods (restart/failover/promoteReplica/startReplica/stopReplica/clone/resetSslConfig), all returning DONE operations readable through operations.get. Instance delete cascades the new records. Closes #623.
+
+- **Console safe delete pattern.** Every destructive button on the console pages uses one shared red-outline style, stays disabled until an item is selected, and confirms by naming the item — storage object, firestore document, workflow, task, IAM account and key — before the delete runs; success shows a short message and refreshes the list. Closes #667.
+
 ## [0.53.0] - 2026-12-02
 
 ### Added
@@ -1478,7 +1487,8 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
 [0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
 [0.52.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.52.0
 [0.51.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.51.0
