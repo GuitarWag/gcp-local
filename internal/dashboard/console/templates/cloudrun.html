@@ -1,5 +1,4 @@
 {{define "content"}}
-<script type="application/json" id="{{.BootstrapID}}">{{.BootstrapJSON}}</script>
 <h3>{{.ResourceLabel}} <span class="result-count" id="result-count"></span></h3>
 <table class="compact">
   <thead><tr><th>Name</th><th>Backend URL</th><th>Created</th></tr></thead>
@@ -18,4 +17,5 @@
   <table class="compact"><tbody id="panel-labels"></tbody></table>
 </div>
 <div class="hint-block" style="margin-top: 16px;">{{.ResourceNote}}</div>
+<script type="application/json" id="{{.BootstrapID}}">{{.BootstrapJSON}}</script>
 {{end}}
