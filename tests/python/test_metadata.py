@@ -47,12 +47,15 @@ def test_metadata_missing_flavor_header_rejected(emulator_url):
 
 def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     # The google-auth Python SDK reads GCE_METADATA_HOST to redirect the
-    # metadata client at a non-default endpoint. This proves the same
-    # primitive google.auth.default() falls through to on a real VM works
-    # against the emulator without bringing gcloud or ADC files into play.
+    # metadata client at a non-default endpoint. It also caches the env var
+    # in a module-level global at import time, so patch both.
     monkeypatch.setenv("GCE_METADATA_HOST", emulator_url.replace("http://", ""))
 
     from google.auth.compute_engine import _metadata
+
+    monkeypatch.setattr(
+        _metadata, "_GCE_METADATA_HOST", emulator_url.replace("http://", "")
+    )
 
     import google.auth.transport.requests as g_requests
 
