@@ -99,7 +99,7 @@ func basicRecordMap(r *roleRecord) map[string]any {
 	return m
 }
 
-var roleIDPattern = regexp.MustCompile(`^[a-z0-9_.]{3,64}$`)
+var roleIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.]{3,64}$`)
 
 func (s *Service) validateRoleFields(w http.ResponseWriter, role *roleRecord) bool {
 	if len([]byte(role.Title)) > 100 {
@@ -213,7 +213,7 @@ func (s *Service) createRole(w http.ResponseWriter, r *http.Request, project str
 		return
 	}
 	if !roleIDPattern.MatchString(body.RoleID) {
-		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "roleId must match ^[a-z0-9_.]{3,64}$")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "roleId must match ^[a-zA-Z0-9_.]{3,64}$")
 		return
 	}
 	rec := body.Role

@@ -21,7 +21,6 @@ PERMS = ["resourcemanager.projects.get", "resourcemanager.projects.setIamPolicy"
 
 
 def _sfx() -> str:
-    # lowercase hex — matches the roleId charset ^[a-z0-9_.]{3,64}$
     return secrets.token_hex(4)
 
 
@@ -211,10 +210,31 @@ def test_create_duplicate_role_id_rejected(iam):
 
 
 def test_create_invalid_role_id_rejected(iam):
-    for bad_id in ("ab", "bad:id", "UPPERCASE"):
+    for bad_id in ("ab", "bad:id", "bad-id"):
         with pytest.raises(HttpError) as exc:
             _create(iam, bad_id)
         assert exc.value.resp.status == 400
+
+
+def test_mixed_case_role_id_accepted(iam):
+    role_id = f"myCustomRole_{secrets.token_hex(3)}"
+    created = _create(iam, role_id)
+    assert created["name"] == _role_name(role_id)
+
+    fetched = iam.projects().roles().get(name=_role_name(role_id)).execute()
+    assert fetched["title"] == "Test Role"
+
+
+def test_invalid_role_id_raw_response_status(emulator):
+    base = f"{_base_url(emulator)}/v1/projects/{PROJECT}/roles"
+    for bad_id in ("bad-id", "ab"):
+        r = requests.post(
+            base,
+            json={"roleId": bad_id, "role": {"title": "x"}},
+            timeout=10,
+        )
+        assert r.status_code == 400
+        assert r.json()["error"]["status"] == "INVALID_ARGUMENT"
 
 
 def test_create_validation_errors_rejected(iam):

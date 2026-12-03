@@ -127,19 +127,36 @@ describe("projects.roles REST client", () => {
     expect(got.code).toBe(409);
   });
 
+  it("creates a mixed-case roleId and reads it back", async () => {
+    const roleId = `myCustomRole_${Date.now().toString(36)}`;
+    const name = `projects/${PROJECT}/roles/${roleId}`;
+
+    const created = await iam.projects.roles.create({
+      parent: `projects/${PROJECT}`,
+      requestBody: { roleId, role: { title: "Mixed Case" } },
+    });
+    expect(created.status).toBe(200);
+    expect(created.data?.name).toBe(name);
+
+    const fetched = await iam.projects.roles.get({ name });
+    expect(fetched.data?.title).toBe("Mixed Case");
+  });
+
   it("rejects an invalid roleId with 400 INVALID_ARGUMENT", async () => {
-    const err = await iam.projects.roles
-      .create({
-        parent: `projects/${PROJECT}`,
-        requestBody: { roleId: "Bad Id!", role: { title: "nope" } },
-      })
-      .then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-    expect(err).toBeDefined();
-    const got = err as { code?: number };
-    expect(got.code).toBe(400);
+    for (const roleId of ["Bad Id!", "bad-id", "ab"]) {
+      const err = await iam.projects.roles
+        .create({
+          parent: `projects/${PROJECT}`,
+          requestBody: { roleId, role: { title: "nope" } },
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(err).toBeDefined();
+      const got = err as { code?: number };
+      expect(got.code).toBe(400);
+    }
   });
 
   it("returns 404 for an unknown custom role", async () => {

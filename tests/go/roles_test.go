@@ -335,6 +335,21 @@ func TestRoles(t *testing.T) {
 		}
 	})
 
+	t.Run("mixed-case roleId", func(t *testing.T) {
+		created := createRoleSDK(t, svc, "myCustomRole", "Mixed Case", []string{"roles.test.mixed"})
+		if created.Name != roleName("myCustomRole") {
+			t.Errorf("create returned name %q, want %q", created.Name, roleName("myCustomRole"))
+		}
+
+		got, err := svc.Projects.Roles.Get(roleName("myCustomRole")).Do()
+		if err != nil {
+			t.Fatalf("get mixed-case role: %v", err)
+		}
+		if got.Title != "Mixed Case" {
+			t.Errorf("get title = %q, want %q", got.Title, "Mixed Case")
+		}
+	})
+
 	t.Run("list pagination and soft-delete visibility", func(t *testing.T) {
 		for _, id := range []string{"testroles_list_a", "testroles_list_b", "testroles_list_c", "testroles_list_d"} {
 			createRoleSDK(t, svc, id, "List "+id, []string{"roles.test.list"})
@@ -447,13 +462,29 @@ func TestRolesRawHTTPErrors(t *testing.T) {
 	}
 
 	t.Run("validation", func(t *testing.T) {
-		// Bad roleId: only lowercase alnum/underscore/dot, 3-64 chars.
+		// Bad roleId: letters, digits, underscore and dot only, 3-64 chars.
 		code, body := createRoleRaw(`{"roleId":"BAD!","role":{"title":"x"}}`)
 		if code != 400 {
 			t.Fatalf("bad roleId: status %d body %s", code, body)
 		}
 		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
 			t.Errorf("bad roleId: status %q, want INVALID_ARGUMENT", status)
+		}
+		// Hyphen is not allowed.
+		code, body = createRoleRaw(`{"roleId":"bad-id","role":{"title":"x"}}`)
+		if code != 400 {
+			t.Fatalf("hyphen roleId: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("hyphen roleId: status %q, want INVALID_ARGUMENT", status)
+		}
+		// Too short (2 chars).
+		code, body = createRoleRaw(`{"roleId":"ab","role":{"title":"x"}}`)
+		if code != 400 {
+			t.Fatalf("short roleId: status %d body %s", code, body)
+		}
+		if status, _, _ := gcpErrStatus(t, 400, body); status != "INVALID_ARGUMENT" {
+			t.Errorf("short roleId: status %q, want INVALID_ARGUMENT", status)
 		}
 		// Oversize title (>100 bytes).
 		code, body = createRoleRaw(`{"roleId":"toolong_title","role":{"title":"` + strings.Repeat("t", 101) + `"}}`)
