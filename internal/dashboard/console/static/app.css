@@ -745,6 +745,14 @@ pre.payload {
   .overview-strip { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* overview: count cell */
+table.compact td.count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
 /* about-this-service panel — shared across pages via [data-panel] */
 .panel { margin-bottom: 24px; }
 .panel-title {
