@@ -4767,7 +4767,8 @@ func TestConsoleOverviewDisabledRowsAcceptance(t *testing.T) {
 }
 
 // TestConsoleConnectPanelSDKTabs verifies the Connect panel renders the Go,
-// Python and TypeScript SDK examples with the real emulator host.
+// Python and TypeScript SDK examples with the real emulator host INSIDE each
+// example block, not just on the page.
 func TestConsoleConnectPanelSDKTabs(t *testing.T) {
 	em := testutil.Start(t)
 	resp, err := http.Get(em.URL("/console"))
@@ -4789,11 +4790,56 @@ func TestConsoleConnectPanelSDKTabs(t *testing.T) {
 			t.Errorf("tab %s missing", tab)
 		}
 	}
+
+	exampleBlock := func(lang string) string {
+		marker := `data-example="` + lang + `"`
+		start := strings.Index(page, marker)
+		if start < 0 {
+			t.Fatalf("example block %s missing", marker)
+		}
+		rest := page[start:]
+		end := strings.Index(rest, "</pre>")
+		if end < 0 {
+			t.Fatalf("closing </pre> for %s missing", marker)
+		}
+		return rest[:end]
+	}
+
+	goBlock := exampleBlock("go")
+	if !strings.Contains(goBlock, "http://"+em.Host+"/storage/v1/") {
+		t.Errorf("Go example missing storage endpoint for host %s", em.Host)
+	}
+	if !strings.Contains(goBlock, "storage.NewClient") {
+		t.Errorf("Go example missing storage.NewClient")
+	}
+
+	pythonBlock := exampleBlock("python")
+	if !strings.Contains(pythonBlock, "api_endpoint") {
+		t.Errorf("Python example missing api_endpoint")
+	}
+	if !strings.Contains(pythonBlock, "http://"+em.Host) {
+		t.Errorf("Python example missing host %s", em.Host)
+	}
+	if !strings.Contains(pythonBlock, "storage.Client") {
+		t.Errorf("Python example missing storage.Client")
+	}
+
+	tsBlock := exampleBlock("typescript")
+	if !strings.Contains(tsBlock, "apiEndpoint") {
+		t.Errorf("TypeScript example missing apiEndpoint")
+	}
+	if !strings.Contains(tsBlock, "http://"+em.Host) {
+		t.Errorf("TypeScript example missing host %s", em.Host)
+	}
+	if !strings.Contains(tsBlock, "new Storage") {
+		t.Errorf("TypeScript example missing new Storage")
+	}
+
 	if !strings.Contains(page, "http://"+em.Host+"/storage/v1/") {
 		t.Errorf("Go example missing storage endpoint for host %s", em.Host)
 	}
-	if !strings.Contains(page, "api_endpoint") || !strings.Contains(page, "http://"+em.Host) {
-		t.Errorf("Python example missing api_endpoint and host %s", em.Host)
+	if !strings.Contains(page, "api_endpoint") {
+		t.Errorf("Python example missing api_endpoint")
 	}
 	if !strings.Contains(page, "apiEndpoint") {
 		t.Errorf("TypeScript example missing apiEndpoint")
