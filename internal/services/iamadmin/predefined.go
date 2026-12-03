@@ -179,7 +179,12 @@ func (s *Service) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, http.StatusBadRequest, "fullResourceName is required")
 		return
 	}
-	resource := strings.TrimPrefix(body.FullResourceName, "//iam.googleapis.com/")
+	resource := body.FullResourceName
+	if i := strings.Index(resource, "//"); i >= 0 {
+		if j := strings.Index(resource[i+2:], "/"); j >= 0 {
+			resource = resource[i+2+j+1:]
+		}
+	}
 	segs := strings.Split(resource, "/")
 	var avail []catalogRole
 	if len(segs) >= 2 && segs[0] == "projects" {
