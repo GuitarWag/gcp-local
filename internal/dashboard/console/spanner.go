@@ -131,8 +131,10 @@ const spannerPageJS = `window.__page = function () {
         return;
       }
       ddlEl.innerHTML = '';
-      stmts.forEach(function (stmt) {
-        ddlEl.appendChild(gcp.listRow(stmt, '', { full: stmt }));
+      stmts.forEach(function (stmt, i) {
+        var row = gcp.listRow('Statement ' + (i + 1), '', { full: stmt });
+        row.querySelector('.list-row-body').appendChild(gcp.el('div', { class: 'code', html: gcp.code(stmt) }));
+        ddlEl.appendChild(row);
       });
     }).catch(function (e) { gcp.listError(ddlEl, ddlURL, e.message); });
     return Promise.all([tablesReq, ddlReq]);
@@ -152,11 +154,8 @@ const spannerPageJS = `window.__page = function () {
         var meta = [];
         if (s.database) meta.push(leaf(s.database));
         if (s.multiplexed) meta.push('multiplexed');
-        var row = gcp.listRow(leaf(s.name), meta.join(' · '), { full: s.name });
-        var timeSpan = gcp.time(s.lastUsed, { relative: true });
-        timeSpan.className = 'list-row-meta';
-        row.querySelector('.list-row-body').appendChild(timeSpan);
-        sessEl.appendChild(row);
+        if (s.lastUsed) meta.push(gcp.time(s.lastUsed, { relative: true }).textContent);
+        sessEl.appendChild(gcp.listRow(leaf(s.name), meta.join(' · '), { full: s.name }));
       });
     }).catch(function (e) {
       gcp.listError(sessEl, url, e.message);
