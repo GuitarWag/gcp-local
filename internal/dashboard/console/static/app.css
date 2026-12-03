@@ -939,6 +939,16 @@ table.compact td.count {
   word-break: break-all;
 }
 .panel-list li:last-child { border-bottom: none; }
+/* as <li> inside .panel-list ul */
+.panel-list li.list-state {
+  padding: 14px 16px;
+  border: 1px dashed var(--border-soft);
+  background: var(--surface);
+  color: var(--text-tertiary);
+  font-family: inherit;
+  word-break: normal;
+  font-size: 13px;
+}
 .panel-caveat {
   font-size: 12px;
   color: var(--text-tertiary);

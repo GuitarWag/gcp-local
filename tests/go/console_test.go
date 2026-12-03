@@ -918,9 +918,10 @@ func TestConsoleAboutPanel(t *testing.T) {
 // TestConsoleStorageAboutPanel verifies the "About" panel on the
 // /console/storage page: the panel markup, the export line carrying the
 // request Host, at least one supported method name from the committed
-// apicoverage data, the localStorage persistence logic, the docs link and
-// the defensive caveat/divergences note. It also verifies the committed
-// generated data file exists and parses (served + unsupported == total).
+// apicoverage data, the Not supported empty state, the localStorage
+// persistence logic, the docs link and the defensive caveat/divergences
+// note. It also verifies the committed generated data file exists and
+// parses (served + unsupported == total).
 func TestConsoleStorageAboutPanel(t *testing.T) {
 	// Data-file invariant, asserted before any page fetch.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "dashboard", "console", "data", "storage.json"))
@@ -993,6 +994,26 @@ func TestConsoleStorageAboutPanel(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("body missing supported method names from data; first served = %q", doc.Rest.Served[0])
+	}
+
+	// Not supported list: the committed data has zero unsupported methods,
+	// so the panel must render the shared empty-state sentence, not a bare
+	// empty list.
+	if len(doc.Rest.Unsupported) == 0 {
+		if !strings.Contains(html, "the probe counted every REST v1 method in the discovery document as served") {
+			t.Errorf("body missing Not supported empty state")
+		}
+	} else {
+		found = false
+		for _, m := range doc.Rest.Unsupported {
+			if strings.Contains(html, m) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("body missing unsupported method names from data; first unsupported = %q", doc.Rest.Unsupported[0])
+		}
 	}
 
 	// localStorage persistence: the storage key in the markup and the toggle

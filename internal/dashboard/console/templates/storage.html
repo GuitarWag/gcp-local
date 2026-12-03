@@ -24,7 +24,7 @@
           <div class="panel-list">
             <h5>Not supported <span class="muted">({{len .Unsupported}})</span></h5>
             <ul>
-              {{range .Unsupported}}<li>{{.}}</li>{{end}}
+              {{if .Unsupported}}{{range .Unsupported}}<li>{{.}}</li>{{end}}{{else}}<li class="list-state" data-list-state="empty"><p class="list-state-sentence">None — the probe counted every REST v1 method in the discovery document as served.</p></li>{{end}}
             </ul>
           </div>
         </div>
