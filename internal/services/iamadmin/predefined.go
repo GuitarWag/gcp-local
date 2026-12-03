@@ -36,6 +36,12 @@ var predefinedRoles = []catalogRole{
 	{Name: "resourcemanager.projectDeleter", Title: "Project Deleter", Description: "Grants deletion of a project.", IncludedPermissions: []string{"resourcemanager.projects.delete"}, Stage: "GA"},
 }
 
+func init() {
+	sort.Slice(predefinedRoles, func(i, j int) bool {
+		return predefinedRoles[i].Name < predefinedRoles[j].Name
+	})
+}
+
 func catalogByName(name string) *catalogRole {
 	for i := range predefinedRoles {
 		if predefinedRoles[i].Name == name {
@@ -117,12 +123,9 @@ func (s *Service) HandleRolesV1(w http.ResponseWriter, r *http.Request, parts []
 
 func (s *Service) listPredefinedRoles(w http.ResponseWriter, r *http.Request) {
 	view := r.URL.Query().Get("view")
-	sort.Slice(predefinedRoles, func(i, j int) bool {
-		return predefinedRoles[i].Name < predefinedRoles[j].Name
-	})
 	pageSize, err := parsePageSize(r.URL.Query().Get("pageSize"), 300, 1000)
 	if err != nil {
-		s.writeErr(w, http.StatusBadRequest, err.Error())
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, err.Error())
 		return
 	}
 	cursor := r.URL.Query().Get("pageToken")
@@ -155,7 +158,7 @@ func (s *Service) listPredefinedRoles(w http.ResponseWriter, r *http.Request) {
 func (s *Service) getPredefinedRole(w http.ResponseWriter, roleName string) {
 	c := catalogByName(roleName)
 	if c == nil {
-		s.writeErr(w, http.StatusNotFound, "role not found")
+		s.writeErrStatus(w, http.StatusNotFound, statusNotFound, "role not found")
 		return
 	}
 	s.writeJSON(w, http.StatusOK, fullCatalogEntry(c))
@@ -169,11 +172,11 @@ func (s *Service) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		View             string `json:"view"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		s.writeErr(w, http.StatusBadRequest, "invalid json")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "invalid json")
 		return
 	}
 	if strings.TrimSpace(body.FullResourceName) == "" {
-		s.writeErr(w, http.StatusBadRequest, "fullResourceName is required")
+		s.writeErrStatus(w, http.StatusBadRequest, statusInvalidArgument, "fullResourceName is required")
 		return
 	}
 	resource := body.FullResourceName
@@ -185,9 +188,6 @@ func (s *Service) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	segs := strings.Split(resource, "/")
 	var avail []catalogRole
 	if len(segs) >= 2 && segs[0] == "projects" {
-		sort.Slice(predefinedRoles, func(i, j int) bool {
-			return predefinedRoles[i].Name < predefinedRoles[j].Name
-		})
 		avail = make([]catalogRole, 0, len(predefinedRoles))
 		for _, c := range predefinedRoles {
 			if body.PageToken == "" || c.Name > body.PageToken {
@@ -199,8 +199,8 @@ func (s *Service) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	if pageSize <= 0 {
 		pageSize = 300
 	}
-	if pageSize > 1000 {
-		pageSize = 1000
+	if pageSize > 3000 {
+		pageSize = 3000
 	}
 	total := len(avail)
 	page := avail
