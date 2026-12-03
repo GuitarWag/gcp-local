@@ -50,11 +50,15 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     # metadata client at a non-default endpoint. This proves the same
     # primitive google.auth.default() falls through to on a real VM works
     # against the emulator without bringing gcloud or ADC files into play.
-    monkeypatch.setenv("GCE_METADATA_HOST", emulator_url.replace("http://", ""))
-
     from google.auth.compute_engine import _metadata
 
     import google.auth.transport.requests as g_requests
+
+    host = emulator_url.replace("http://", "")
+    monkeypatch.setenv("GCE_METADATA_HOST", host)
+    # google-auth >= 2.63 resolves the host once at module import; a
+    # previous test's import freezes it, so patch the constant directly too.
+    monkeypatch.setattr(_metadata, "_GCE_METADATA_HOST", host)
 
     request = g_requests.Request()
     # Skip _metadata.ping() — it probes 169.254.169.254 by default rather
