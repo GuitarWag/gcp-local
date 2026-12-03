@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -104,6 +105,112 @@ func TestConsoleStaticAssets(t *testing.T) {
 			t.Errorf("%s content-length = %d want >= %d", c.path, resp.ContentLength, c.minBytes)
 		}
 	}
+}
+
+// TestConsoleSafeDeletePattern verifies the shared destructive-button
+// pattern across the console pages: the page-level delete buttons carry
+// the btn-destructive class and start disabled, the pages whose buttons
+// are created by JS (tasks, iamadmin) carry btn-destructive in the
+// inline page script, and the shared stylesheet carries the red-outline
+// and muted-disabled rules.
+func TestConsoleSafeDeletePattern(t *testing.T) {
+	em := testutil.Start(t)
+
+	pageButtons := map[string]string{
+		"/console/storage":   "delete",
+		"/console/firestore": "delete-btn",
+		"/console/workflows": "delete-btn",
+	}
+	for path, id := range pageButtons {
+		path, id := path, id
+		t.Run("page-level/"+path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(path))
+			if err != nil {
+				t.Fatalf("get %s: %v", path, err)
+			}
+			pageBody, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Errorf("content-type = %q", ct)
+			}
+			html := string(pageBody)
+			tag := regexp.MustCompile(`<button[^>]*id="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindString(html)
+			if tag == "" {
+				t.Fatalf("no <button id=%q> in page body: %s", id, html)
+			}
+			if !strings.Contains(tag, "btn-destructive") {
+				t.Errorf("delete button missing btn-destructive class: %s", tag)
+			}
+			if !strings.Contains(tag, "disabled") {
+				t.Errorf("delete button not disabled at no selection: %s", tag)
+			}
+		})
+	}
+
+	// Pages whose delete buttons are created by the inline page script.
+	for _, path := range []string{"/console/tasks", "/console/iamadmin"} {
+		path := path
+		t.Run("script/"+path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(path))
+			if err != nil {
+				t.Fatalf("get %s: %v", path, err)
+			}
+			pageBody, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Errorf("content-type = %q", ct)
+			}
+			if !strings.Contains(string(pageBody), "btn-destructive") {
+				t.Errorf("page body missing btn-destructive in inline page script: %s", pageBody)
+			}
+		})
+	}
+
+	// Poll guard: document-level check for an open confirm step.
+	t.Run("poll-guard", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/static/app.js"))
+		if err != nil {
+			t.Fatalf("get app.js: %v", err)
+		}
+		js, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		if !strings.Contains(string(js), "document.querySelector('.confirm-step')") {
+			t.Errorf("app.js missing confirm-step poll guard: %s", js)
+		}
+	})
+
+	// Shared stylesheet: red-outline destructive class and muted disabled state.
+	t.Run("stylesheet", func(t *testing.T) {
+		resp, err := http.Get(em.URL("/console/static/app.css"))
+		if err != nil {
+			t.Fatalf("get app.css: %v", err)
+		}
+		css, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d", resp.StatusCode)
+		}
+		for _, s := range []string{
+			".btn-destructive",
+			"var(--error)",
+			".btn-destructive:disabled",
+			"var(--text-tertiary)",
+			"not-allowed",
+		} {
+			if !strings.Contains(string(css), s) {
+				t.Errorf("app.css missing %q", s)
+			}
+		}
+	})
 }
 
 // TestConsoleLoggingAPI seeds entries via the real Cloud Logging REST

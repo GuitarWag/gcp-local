@@ -37,11 +37,61 @@
     return e;
   }
 
+
+  function confirmStep(button, opts) {
+    opts = opts || {};
+    var question = opts.question != null ? opts.question : 'Are you sure?';
+    var confirmLabel = opts.confirmLabel || 'Confirm';
+    var cancelLabel = opts.cancelLabel || 'Cancel';
+    var onConfirm = typeof opts.onConfirm === 'function' ? opts.onConfirm : function () { return Promise.resolve(); };
+    var onSuccess = typeof opts.onSuccess === 'function' ? opts.onSuccess : null;
+    var onError = typeof opts.onError === 'function' ? opts.onError : null;
+
+    button.addEventListener('click', function () {
+      if (!button.parentNode) return;
+      var qText = typeof question === 'function' ? question() : question;
+      var confirmText = typeof confirmLabel === 'function' ? confirmLabel() : confirmLabel;
+      var cancelText = typeof cancelLabel === 'function' ? cancelLabel() : cancelLabel;
+      var step = el('span', { class: 'confirm-step' });
+      var q = el('span', { class: 'confirm-question', text: qText });
+      var confirmBtn = el('button', { class: 'btn-destructive', text: confirmText });
+      var cancelBtn = el('button', { class: 'secondary', text: cancelText });
+
+      function close() {
+        if (step.parentNode) step.parentNode.removeChild(step);
+        button.style.display = '';
+      }
+
+      cancelBtn.addEventListener('click', function () { close(); });
+
+      confirmBtn.addEventListener('click', function () {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        Promise.resolve().then(onConfirm).then(function () {
+          close();
+          if (onSuccess) onSuccess();
+        }).catch(function (err) {
+          close();
+          if (onError) onError(err);
+        });
+      });
+
+      step.appendChild(q);
+      step.appendChild(confirmBtn);
+      step.appendChild(cancelBtn);
+      button.style.display = 'none';
+      button.parentNode.insertBefore(step, button.nextSibling);
+    });
+  }
+
   function poll(fn, ms) {
     var stopped = false;
     function tick() {
       if (stopped) return;
-      Promise.resolve(fn()).catch(function () { /* swallow */ }).then(function () {
+      // re-render would wipe an open confirm step
+      var busy = document.querySelector('.confirm-step');
+      var run = busy ? Promise.resolve() : Promise.resolve(fn()).catch(function () { /* swallow */ });
+      run.then(function () {
         if (!stopped) setTimeout(tick, ms);
       });
     }
@@ -147,10 +197,12 @@
     postJSON: postJSON,
     el: el,
     poll: poll,
+    confirmStep: confirmStep,
     listLoading: listLoading,
     listEmpty: listEmpty,
     listError: listError,
   };
+
 
   function bindPanels() {
     var sections = document.querySelectorAll('[data-panel]');

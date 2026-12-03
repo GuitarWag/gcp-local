@@ -86,9 +86,14 @@ window.__page = function () {
         return;
       }
       tEl.innerHTML = '';
-      tasks.forEach(function (t) {
-        var deleteButton = gcp.el('button', { class: 'secondary', text: 'delete' });
-        deleteButton.addEventListener('click', function () { deleteTask(t.name); });
+      (data.tasks || []).forEach(function (t) {
+        var deleteButton = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        gcp.confirmStep(deleteButton, {
+          question: 'Delete task ' + (t.id || t.name) + '?',
+          onConfirm: function () { return deleteTask(t.name); },
+          onSuccess: function () { showOutcome('deleted ' + (t.id || t.name), 'ok'); return loadTasks(); },
+          onError: function (e) { showOutcome(e.message, 'error'); }
+        });
         var tr = gcp.el('tr', null, [
           gcp.el('td', { text: t.id || '' }),
           gcp.el('td', { text: t.method || '' }),
@@ -106,9 +111,7 @@ window.__page = function () {
   function deleteTask(name) {
     return fetch('/console/api/tasks/task?name=' + encodeURIComponent(name), { method: 'DELETE' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(errorMessage(t)); });
-      showOutcome('deleted ' + name, 'ok');
-      return loadTasks();
-    }).catch(function (e) { showOutcome(e.message, 'error'); });
+    });
   }
   loadQueues();
   gcp.poll(function () { if (state.queue) return loadTasks(); }, 2000);

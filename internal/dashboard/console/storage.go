@@ -56,7 +56,7 @@ window.__page = function () {
           meta ? gcp.el('small', { text: meta }) : null,
         ]);
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; setActive(bucketsEl, b.name); gcp.listLoading(objectsEl); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
+        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; deleteBtn.disabled = true; setActive(bucketsEl, b.name); gcp.listLoading(objectsEl); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
         bucketsEl.appendChild(li);
       });
     }).catch(function (e) {
@@ -81,7 +81,7 @@ window.__page = function () {
           meta ? gcp.el('small', { text: meta }) : null,
         ]);
         li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.object = o.name; setActive(objectsEl, o.name); loadPreview(); });
+        li.addEventListener('click', function () { state.object = o.name; deleteBtn.disabled = false; setActive(objectsEl, o.name); loadPreview(); });
         objectsEl.appendChild(li);
       });
     }).catch(function (e) {
@@ -118,23 +118,34 @@ window.__page = function () {
     }).catch(function (e) { uploadStatus.textContent = 'error: ' + e.message; });
   });
 
-  deleteBtn.addEventListener('click', function () {
-    if (!state.bucket) { deleteStatus.textContent = 'select a bucket first'; return; }
-    fetch('/console/api/storage/object?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object), { method: 'DELETE' }).then(function (res) {
-      if (res.status === 204) {
-        deleteStatus.textContent = 'deleted ' + state.object;
-        loadObjects();
+  var frozenDelete = null;
+  gcp.confirmStep(deleteBtn, {
+    question: function () {
+      frozenDelete = { bucket: state.bucket, object: state.object };
+      return 'Delete object ' + frozenDelete.object + '?';
+    },
+    onConfirm: function () {
+      return fetch('/console/api/storage/object?bucket=' + encodeURIComponent(frozenDelete.bucket) + '&object=' + encodeURIComponent(frozenDelete.object), { method: 'DELETE' }).then(function (res) {
+        if (res.status === 204) return;
+        return res.text().then(function (t) {
+          var msg = t;
+          try { msg = JSON.parse(t).error.message; } catch (e) {}
+          throw new Error(msg);
+        });
+      });
+    },
+    onSuccess: function () {
+      deleteStatus.textContent = 'deleted ' + frozenDelete.object;
+      if (state.bucket === frozenDelete.bucket && state.object === frozenDelete.object) {
+        state.object = '';
         previewTitle.textContent = 'Preview';
         previewMeta.innerHTML = '';
         previewBody.textContent = 'Select an object to preview.';
-      } else {
-        res.text().then(function (t) {
-          var msg = t;
-          try { msg = JSON.parse(t).error.message; } catch (e) {}
-          deleteStatus.textContent = 'error: ' + msg;
-        });
+        deleteBtn.disabled = true;
       }
-    }).catch(function (e) { deleteStatus.textContent = 'error: ' + e.message; });
+      loadObjects();
+    },
+    onError: function (e) { deleteStatus.textContent = 'error: ' + e.message; },
   });
 
   downloadBtn.addEventListener('click', function () {

@@ -60,12 +60,18 @@ window.__page = function () {
         return;
       }
       accountsEl.innerHTML = '';
-      rows.forEach(function (a) {
-        var delBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-        delBtn.addEventListener('click', function () {
-          del('/console/api/iamadmin/accounts?email=' + encodeURIComponent(a.email))
-            .then(function () { if (state.email === a.email) { state.email = ''; keysEl.innerHTML = keysStaticHTML; keysTitle.textContent = 'Keys'; } return loadAccounts(); })
-            .catch(function (e) { createOut.hidden = false; createOut.textContent = 'error: ' + e.message; });
+      (data.accounts || []).forEach(function (a) {
+        var delBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        gcp.confirmStep(delBtn, {
+          question: 'Delete account ' + a.email + '?',
+          onConfirm: function () { return del('/console/api/iamadmin/accounts?email=' + encodeURIComponent(a.email)); },
+          onSuccess: function () {
+            createOut.hidden = false;
+            createOut.textContent = 'deleted ' + a.email;
+            if (state.email === a.email) { state.email = ''; keysEl.innerHTML = keysStaticHTML; keysTitle.textContent = 'Keys'; }
+            loadAccounts().then(function () { setActive(accountsEl, state.email); });
+          },
+          onError: function (e) { createOut.hidden = false; createOut.textContent = 'error: ' + e.message; },
         });
         var li = gcp.el('li', { 'data-key': a.email, text: a.email }, [delBtn]);
         if (a.displayName) li.appendChild(gcp.el('small', { text: a.displayName }));
@@ -95,12 +101,17 @@ window.__page = function () {
         return;
       }
       keysEl.innerHTML = '';
-      rows.forEach(function (k) {
-        var delBtn = gcp.el('button', { class: 'secondary', text: 'delete' });
-        delBtn.addEventListener('click', function () {
-          del('/console/api/iamadmin/keys?account=' + encodeURIComponent(state.email) + '&key=' + encodeURIComponent(k.keyId))
-            .then(loadKeys)
-            .catch(function (e) { createKeyOut.hidden = false; createKeyOut.textContent = 'error: ' + e.message; });
+      (data.keys || []).forEach(function (k) {
+        var delBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
+        gcp.confirmStep(delBtn, {
+          question: 'Delete key ' + k.keyId + '?',
+          onConfirm: function () { return del('/console/api/iamadmin/keys?account=' + encodeURIComponent(state.email) + '&key=' + encodeURIComponent(k.keyId)); },
+          onSuccess: function () {
+            createKeyOut.hidden = false;
+            createKeyOut.textContent = 'deleted ' + k.keyId;
+            loadKeys();
+          },
+          onError: function (e) { createKeyOut.hidden = false; createKeyOut.textContent = 'error: ' + e.message; },
         });
         var dlBtn = gcp.el('button', { class: 'secondary', text: 'download' });
         dlBtn.addEventListener('click', function () {
