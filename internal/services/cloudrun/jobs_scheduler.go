@@ -209,11 +209,12 @@ func (s *Service) finishExecution(execName string, cancelled bool) {
 	rec.CancelledCount = ca
 	rec.RetriedCount = rt
 	rec.CompletionTime = &now
-	if status == jobStatusCancelled {
+	switch status {
+	case jobStatusCancelled:
 		rec.Conditions = nil
-	} else if status == jobStatusFailed {
+	case jobStatusFailed:
 		rec.Conditions = []jobCondition{{Type: jobConditionType, State: jobCondFailed, LastTransitionTime: now}}
-	} else {
+	default:
 		rec.Conditions = []jobCondition{{Type: jobConditionType, State: jobCondSucceeded, LastTransitionTime: now}}
 	}
 	_ = s.storeExecution(rec)

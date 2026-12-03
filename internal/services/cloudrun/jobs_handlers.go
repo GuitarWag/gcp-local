@@ -168,7 +168,7 @@ func (s *Service) jobsList(w http.ResponseWriter, r *http.Request, project, loc 
 }
 
 // jobsGet serves one job.
-func (s *Service) jobsGet(w http.ResponseWriter, r *http.Request, parts []string) {
+func (s *Service) jobsGet(w http.ResponseWriter, _ *http.Request, parts []string) {
 	rec := s.loadJobByParts(parts)
 	if rec == nil {
 		writeJobsError(w, http.StatusNotFound, 5, fmt.Sprintf("Job %s not found.", parts[5]))
@@ -209,7 +209,7 @@ func (s *Service) jobsPatch(w http.ResponseWriter, r *http.Request, parts []stri
 }
 
 // jobsDelete stops children, deletes executions and tasks, then the job.
-func (s *Service) jobsDelete(w http.ResponseWriter, r *http.Request, parts []string) {
+func (s *Service) jobsDelete(w http.ResponseWriter, _ *http.Request, parts []string) {
 	name := jobName(parts[1], parts[3], parts[5])
 	rec := s.loadJob(name)
 	if rec == nil {
