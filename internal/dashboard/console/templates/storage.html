@@ -23,9 +23,7 @@
           </div>
           <div class="panel-list">
             <h5>Not supported <span class="muted">({{len .Unsupported}})</span></h5>
-            <ul>
-              {{if .Unsupported}}{{range .Unsupported}}<li>{{.}}</li>{{end}}{{else}}<li class="list-state" data-list-state="empty"><p class="list-state-sentence">None — the probe counted every REST v1 method in the discovery document as served.</p></li>{{end}}
-            </ul>
+            {{if .Unsupported}}<ul>{{range .Unsupported}}<li>{{.}}</li>{{end}}</ul>{{else}}<div class="list-state" data-list-state="empty"><p class="list-state-sentence">None — the probe counted every REST v1 method in the discovery document as served.</p></div>{{end}}
           </div>
         </div>
       </div>
@@ -40,10 +38,12 @@
 <div class="split">
   <div class="col">
     <h3>Buckets</h3>
+    <div class="result-count" id="buckets-count"></div>
     <ul id="buckets" class="kv">
       <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No buckets yet.</p><p class="list-state-hint">Create one with <code>gcloud storage buckets create gs://&lt;bucket&gt;</code></p></li>
     </ul>
     <h3>Objects</h3>
+    <div class="result-count" id="objects-count"></div>
     <ul id="objects" class="kv">
       <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a bucket to see its objects.</p><p class="list-state-hint">Create one with <code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code></p></li>
     </ul>
@@ -60,6 +60,10 @@
       <h3 id="preview-title">Preview</h3>
       <button id="delete" type="button" class="btn-destructive" disabled>Delete</button>
       <button id="download" type="button">Download</button>
+    </div>
+    <div class="row" id="preview-full" style="display:none">
+      <code class="code" id="preview-full-name"></code>
+      <span id="preview-full-copy"></span>
     </div>
     <div id="preview-meta" class="kv"></div>
     <div id="delete-status" class="status"></div>

@@ -188,12 +188,13 @@ func New(cfg *config.Config, build BuildInfo) (*Gateway, error) {
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.BigQuery.Enabled {
-		svc, err := bigquery.New(store, cfg)
+		svc, err := bigquery.New(store, cfg, g.iam)
 		if err != nil {
 			return nil, fmt.Errorf("init bigquery: %w", err)
 		}
 		g.bq = svc
 		svc.Register(g.mux)
+		g.mux.HandleFunc("POST /admin/bigquery/models", svc.SeedModel)
 		g.health.Set(svc.Name(), health.StatusReady)
 	}
 	if cfg.Services.Bigtable.Enabled {

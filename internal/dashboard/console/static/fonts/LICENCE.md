@@ -2,7 +2,7 @@
 
 These files are vendored into the gcp-local binary so the console serves
 them offline. They are not modified by gcp-local; the Material Symbols
-subset uses `pyftsubset` only to keep the 24 icons the console renders.
+subset uses `pyftsubset` only to keep the 30 icons the console renders.
 
 ## Roboto (roboto-400.woff2, roboto-500.woff2, roboto-700.woff2)
 
@@ -33,13 +33,14 @@ subset uses `pyftsubset` only to keep the 24 icons the console renders.
   https://fonts.google.com/specimen/Material+Symbols+Outlined
 - License: Apache License, Version 2.0
 - Copyright: Copyright 2026 Google LLC.  All Rights Reserved.
-- Subset to the 24 icon ligature names the console uses
+- Subset to the 30 icon ligature names the console uses
   (receipt_long, folder, swap_horiz, database, lock, task_alt, schedule,
   vpn_key, show_chart, table_chart, storage, api, account_tree, build,
   rocket_launch, functions, memory, view_module, hub, key, token, cloud,
-  auto_awesome, dashboard). The file ships under the pinned opsz=20,
-  wght=400, FILL=0, GRAD=0 axes; the source font is static at those axes,
-  so no varLib instancing was needed.
+  auto_awesome, dashboard, chevron_right, content_copy, expand_more,
+  open_in_new, check, expand_less). The file is instanced at the pinned
+  opsz=20, wght=400, FILL=0, GRAD=0 axes (fontTools varLib instancer) and
+  subset with `pyftsubset`.
 
 ---
 

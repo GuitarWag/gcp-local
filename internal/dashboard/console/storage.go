@@ -18,6 +18,9 @@ window.__page = function () {
   var bucketsEl = document.getElementById('buckets');
   var objectsEl = document.getElementById('objects');
   var previewTitle = document.getElementById('preview-title');
+  var previewFull = document.getElementById('preview-full');
+  var previewFullName = document.getElementById('preview-full-name');
+  var previewFullCopy = document.getElementById('preview-full-copy');
   var previewMeta = document.getElementById('preview-meta');
   var previewBody = document.getElementById('preview-body');
   var uploadForm = document.getElementById('upload');
@@ -25,6 +28,8 @@ window.__page = function () {
   var deleteStatus = document.getElementById('delete-status');
   var deleteBtn = document.getElementById('delete');
   var downloadBtn = document.getElementById('download');
+  var bucketsCount = document.getElementById('buckets-count');
+  var objectsCount = document.getElementById('objects-count');
   var state = { bucket: '', object: '' };
 
   function showsRows(el) {
@@ -40,66 +45,140 @@ window.__page = function () {
     });
   }
 
+  function relTime(value) {
+    return gcp.time(value, { relative: true });
+  }
+
+  function metaLine(parts) {
+    var meta = gcp.el('div', { class: 'list-row-meta' });
+    var first = true;
+    parts.forEach(function (p) {
+      var text = p && p.nodeType ? p.textContent : String(p == null ? '' : p);
+      if (!text) return;
+      if (!first) meta.appendChild(document.createTextNode(' · '));
+      first = false;
+      meta.appendChild(p && p.nodeType ? p : document.createTextNode(text));
+    });
+    return first ? null : meta;
+  }
+
+  function rowMeta(li, meta) {
+    if (meta) li.querySelector('.list-row-body').appendChild(meta);
+  }
+
+  function fullResourceName() {
+    if (!state.bucket) return '';
+    if (state.object) return 'gs://' + state.bucket + '/' + state.object;
+    return 'gs://' + state.bucket;
+  }
+
+  function setFullName(text) {
+    previewFull.style.display = text ? '' : 'none';
+    previewFullName.textContent = text;
+    previewFullCopy.innerHTML = '';
+    if (text) previewFullCopy.appendChild(gcp.copyButton(text));
+  }
+
+  function metaSpan(label, value) {
+    var span = gcp.el('span', null, [gcp.el('b', { text: label })]);
+    if (value === '' || value === null || value === undefined) return span;
+    span.appendChild(gcp.el('code', { class: 'code', html: gcp.code(String(value)) }));
+    return span;
+  }
+
+  function countText(n, singular, plural) {
+    return n === 1 ? '1 ' + singular : n + ' ' + plural;
+  }
+
   function loadBuckets() {
     var url = '/console/api/storage/buckets';
     if (!showsRows(bucketsEl)) gcp.listLoading(bucketsEl);
     return gcp.getJSON(url).then(function (data) {
       var buckets = data.buckets || [];
       bucketsEl.innerHTML = '';
+      bucketsCount.textContent = countText(buckets.length, 'bucket', 'buckets');
       if (buckets.length === 0) {
         gcp.listEmpty(bucketsEl, 'No buckets yet.', '<code>gcloud storage buckets create gs://&lt;bucket&gt;</code>');
         return;
       }
       buckets.forEach(function (b) {
-        var meta = [b.class, b.location, b.created].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.el('li', { 'data-name': b.name }, [
-          gcp.el('span', { text: b.name }),
-          meta ? gcp.el('small', { text: meta }) : null,
-        ]);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.bucket = b.name; state.object = ''; deleteBtn.disabled = true; setActive(bucketsEl, b.name); gcp.listLoading(objectsEl); loadObjects(); previewBody.textContent = 'Select an object to preview.'; previewMeta.innerHTML = ''; previewTitle.textContent = 'Preview'; });
+        var meta = metaLine([b.class, b.location, relTime(b.updated)]);
+        var li = gcp.listRow(b.name, '', {
+          full: 'gs://' + b.name,
+          chevron: true,
+          active: state.bucket === b.name,
+        });
+        rowMeta(li, meta);
+        li.dataset.name = b.name;
+        li.addEventListener('click', function () {
+          state.bucket = b.name;
+          state.object = '';
+          deleteBtn.disabled = true;
+          setActive(bucketsEl, b.name);
+          setFullName(fullResourceName());
+          gcp.listLoading(objectsEl);
+          loadObjects();
+          previewBody.textContent = 'Select an object to preview.';
+          previewMeta.innerHTML = '';
+          previewTitle.textContent = 'Preview';
+        });
         bucketsEl.appendChild(li);
       });
     }).catch(function (e) {
       gcp.listError(bucketsEl, url, e.message);
     });
   }
+
   function loadObjects() {
-    if (!state.bucket) return;
+    if (!state.bucket) {
+      objectsEl.innerHTML = '';
+      objectsCount.textContent = '0 objects';
+      return;
+    }
     var url = '/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket);
     if (!showsRows(objectsEl)) gcp.listLoading(objectsEl);
     return gcp.getJSON(url).then(function (data) {
-      var objects = data.objects || [];
       objectsEl.innerHTML = '';
+      var objects = data.objects || [];
+      objectsCount.textContent = countText(objects.length, 'object', 'objects');
       if (objects.length === 0) {
         gcp.listEmpty(objectsEl, 'No objects in this bucket yet.', '<code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code>');
         return;
       }
       objects.forEach(function (o) {
-        var meta = [o.size, o.contentType, o.updated, o.md5].filter(function (v) { return v; }).join(' · ');
-        var li = gcp.el('li', { 'data-name': o.name }, [
-          gcp.el('span', { text: o.name }),
-          meta ? gcp.el('small', { text: meta }) : null,
-        ]);
-        li.style.cursor = 'pointer';
-        li.addEventListener('click', function () { state.object = o.name; deleteBtn.disabled = false; setActive(objectsEl, o.name); loadPreview(); });
+        var meta = metaLine([o.size, o.contentType, relTime(o.updated)]);
+        var li = gcp.listRow(o.name, '', {
+          full: 'gs://' + state.bucket + '/' + o.name,
+          chevron: true,
+          active: state.object === o.name,
+        });
+        rowMeta(li, meta);
+        li.dataset.name = o.name;
+        li.addEventListener('click', function () {
+          state.object = o.name;
+          deleteBtn.disabled = false;
+          setActive(objectsEl, o.name);
+          setFullName(fullResourceName());
+          loadPreview();
+        });
         objectsEl.appendChild(li);
       });
     }).catch(function (e) {
       gcp.listError(objectsEl, url, e.message);
     });
   }
+
   function loadPreview() {
     if (!state.bucket || !state.object) return;
     previewTitle.textContent = 'Preview · ' + state.object;
     return gcp.getJSON('/console/api/storage/preview?bucket=' + encodeURIComponent(state.bucket) + '&object=' + encodeURIComponent(state.object) + '&maxBytes=8192').then(function (data) {
       previewMeta.innerHTML = '';
-      previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: 'mode' }), data.isText ? 'text' : 'hex']));
+      previewMeta.appendChild(metaSpan('mode', data.isText ? 'text' : 'hex'));
       [['type', data.contentType], ['size', data.size], ['updated', data.updated], ['md5', data.md5]].forEach(function (kv) {
         if (!kv[1]) return;
-        previewMeta.appendChild(gcp.el('span', null, [gcp.el('b', { text: kv[0] }), kv[1]]));
+        previewMeta.appendChild(metaSpan(kv[0], kv[1]));
       });
-      previewBody.textContent = data.body || '';
+      previewBody.innerHTML = gcp.code(data.body || '');
     }).catch(function (e) { previewBody.textContent = 'error: ' + e.message; });
   }
 
@@ -139,6 +218,7 @@ window.__page = function () {
       deleteStatus.textContent = 'deleted ' + frozenDelete.object;
       if (state.bucket === frozenDelete.bucket && state.object === frozenDelete.object) {
         state.object = '';
+        setFullName(fullResourceName());
         previewTitle.textContent = 'Preview';
         previewMeta.innerHTML = '';
         previewBody.textContent = 'Select an object to preview.';

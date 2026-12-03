@@ -8,6 +8,36 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-03
+
+### Added
+
+- **Console list rows and times.** The console has one shared list-row component: the short name sits on the left on one line with ellipsis, metadata sits in a smaller grey line under it, the full resource name shows as a title tooltip and in the detail panel with a copy button, and the selected row shows a blue left bar and a tinted background. Times render in the real console format, with relative times where recent change matters. Card and code text wrap inside the cards, and a result count appears above each table. The Cloud Storage page renders its buckets and objects through the component. Part of #666.
+
+### Fixed
+
+- **Console icon font.** The vendored Material Symbols subset keeps only
+  the icons the console renders. The shared list rows and the About panel
+  use four icons outside that set (`chevron_right`, `content_copy`,
+  `expand_more`, `open_in_new`), so those spots rendered the ligature name
+  as raw text instead of the glyph. The subset now covers all 30 icon
+  names, which also fixes the About panel toggle on the Pub/Sub page. Two
+  more icons are now in the subset: the copy button success icon
+  (`check`) and the About panel open toggle (`expand_less`).
+
+## [0.59.0] - 2026-12-03
+
+### Added
+
+- **BigQuery ML models, routines and service account email.** The emulator
+  now serves BigQuery ML models (list/get/patch/delete), user-defined
+  routines (insert/list/get/update/delete) and the projects.getServiceAccount
+  call on `/bigquery/v2`, so the real SDKs in Go, Python and TypeScript can
+  use them. Routine IAM verbs (getIamPolicy/setIamPolicy/testIamPermissions)
+  are served on the routine resource paths. Models have no real insert route
+  in the API, so tests seed them through the test-only admin route
+  POST /admin/bigquery/models. Tracked in #749.
+
 ## [0.58.0] - 2026-12-03
 
 ### Added
@@ -1511,7 +1541,9 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.60.0
+[0.59.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.59.0
 [0.58.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.58.0
 [0.57.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.57.0
 [0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0

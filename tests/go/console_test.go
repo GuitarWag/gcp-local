@@ -4310,6 +4310,44 @@ func TestConsoleTasksCreateTimeAndDelete(t *testing.T) {
 	}
 }
 
+// TestConsoleStorageSharedListRows verifies the storage page wires the
+// shared row component through the inlined page JS: the buckets and
+// objects lists are built with gcp.listRow (short name, grey meta line,
+// full-name tooltip, active row, chevron) and the page carries a
+// result-count line above each list.
+func TestConsoleStorageSharedListRows(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console/storage"))
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("page status = %d", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	html := string(body)
+	for _, needle := range []string{"gcp.listRow", "result-count", "buckets-count", "objects-count", "preview-full-name"} {
+		if !strings.Contains(html, needle) {
+			t.Errorf("page body missing %q", needle)
+		}
+	}
+	// The buckets list renders through the shared row component: the page
+	// wires gcp.listRow and app.js gives every row the shared list-row class.
+	jsResp, err := http.Get(em.URL("/console/static/app.js"))
+	if err != nil {
+		t.Fatalf("app.js: %v", err)
+	}
+	defer jsResp.Body.Close()
+	if jsResp.StatusCode != http.StatusOK {
+		t.Fatalf("app.js status = %d", jsResp.StatusCode)
+	}
+	jsBody, _ := io.ReadAll(jsResp.Body)
+	if !strings.Contains(string(jsBody), "list-row") {
+		t.Errorf("app.js missing shared list-row class")
+	}
+}
+
 // TestConsoleListStatesInBody asserts that every console page with list
 // containers renders the shared list-state shell as server-side markup:
 // each container carries an empty state with its sentence and a <code>
