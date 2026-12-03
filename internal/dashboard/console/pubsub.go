@@ -29,6 +29,14 @@ window.__page = function () {
   }
   function countLabel(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function setCount(el, n, one, many) { el.textContent = countLabel(n, one, many); }
+  var prePeekHTML = peekEl.innerHTML;
+
+  function showsRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
@@ -60,10 +68,18 @@ window.__page = function () {
     detailHead.appendChild(gcp.copyButton(state.topic));
   }
   function loadTopics() {
-    return gcp.getJSON('/console/api/pubsub/topics').then(function (data) {
+    var url = '/console/api/pubsub/topics';
+    if (!showsRows(topicsEl)) gcp.listLoading(topicsEl);
+    return gcp.getJSON(url).then(function (data) {
       var topics = data.topics || [];
-      setCount(topicsCountEl, topics.length, 'topic', 'topics');
       topicsEl.innerHTML = '';
+      if (topics.length === 0) {
+        gcp.listEmpty(topicsEl, 'No topics yet.', '<code>gcloud pubsub topics create &lt;topic&gt;</code>');
+        setCount(topicsCountEl, 0, 'topic', 'topics');
+        renderDetailHead();
+        return;
+      }
+      setCount(topicsCountEl, topics.length, 'topic', 'topics');
       topics.forEach(function (t) {
         var row = gcp.listRow(leaf(t.name), '', {
           full: t.name,
@@ -79,11 +95,14 @@ window.__page = function () {
           peekEl.innerHTML = '';
           peekTitle.textContent = 'Messages (peek)';
           setCount(peekCountEl, 0, 'message', 'messages');
+          gcp.listLoading(subsEl);
           loadSubs();
         });
         topicsEl.appendChild(row);
       });
       renderDetailHead();
+    }).catch(function (e) {
+      gcp.listError(topicsEl, url, e.message);
     });
   }
   function loadCounts() {
@@ -101,11 +120,17 @@ window.__page = function () {
   function loadSubs() {
     var url = '/console/api/pubsub/subscriptions';
     if (state.topic) url += '?topic=' + encodeURIComponent(state.topic);
+    if (!showsRows(subsEl)) gcp.listLoading(subsEl);
     return gcp.getJSON(url).then(function (data) {
       var subs = data.subscriptions || [];
       setCount(subsCountEl, subs.length, 'subscription', 'subscriptions');
       subsEl.innerHTML = '';
       shownSubs = {};
+      if (subs.length === 0) {
+        gcp.listEmpty(subsEl, 'No subscriptions yet.', '<code>gcloud pubsub subscriptions create &lt;subscription&gt; --topic &lt;topic&gt;</code>');
+        if (state.topic) loadCounts();
+        return;
+      }
       subs.forEach(function (sub) {
         shownSubs[sub.name] = sub;
         var row = gcp.listRow(leaf(sub.name), metaForSub(sub, null), {
@@ -118,11 +143,14 @@ window.__page = function () {
           state.sub = sub.name;
           setActive(subsEl, sub.name);
           peekTitle.textContent = 'Messages (peek) · ' + sub.name;
+          gcp.listLoading(peekEl);
           loadPeek();
         });
         subsEl.appendChild(row);
       });
       if (state.topic) loadCounts();
+    }).catch(function (e) {
+      gcp.listError(subsEl, url, e.message);
     });
   }
   function peekRow(m) {
@@ -150,13 +178,20 @@ window.__page = function () {
       return;
     }
     peekTitle.textContent = 'Messages (peek) · ' + state.sub;
-    return gcp.getJSON('/console/api/pubsub/peek?subscription=' + encodeURIComponent(state.sub) + '&limit=20').then(function (data) {
-      peekEl.innerHTML = '';
+    var url = '/console/api/pubsub/peek?subscription=' + encodeURIComponent(state.sub) + '&limit=20';
+    if (!showsRows(peekEl)) gcp.listLoading(peekEl);
+    return gcp.getJSON(url).then(function (data) {
       var msgs = data.messages || [];
       setCount(peekCountEl, msgs.length, 'message', 'messages');
-      if (msgs.length === 0) { peekEl.appendChild(gcp.el('p', { class: 'empty', text: 'no messages' })); return; }
+      peekEl.innerHTML = '';
+      if (msgs.length === 0) {
+        gcp.listEmpty(peekEl, 'No messages in this subscription yet.', 'Pull some with <code>gcloud pubsub subscriptions pull &lt;subscription&gt;</code>');
+        return;
+      }
       msgs.forEach(function (m) { peekEl.appendChild(peekRow(m)); });
-    }).catch(function (e) { peekEl.innerHTML = '<p class="empty">error: ' + e.message + '</p>'; });
+    }).catch(function (e) {
+      gcp.listError(peekEl, url, e.message);
+    });
   }
   pubForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -169,6 +204,7 @@ window.__page = function () {
   });
 
   loadTopics();
+  loadSubs();
   gcp.poll(function () {
     var p = state.topic ? loadCounts() : Promise.resolve();
     if (state.sub) return Promise.all([p, loadPeek()]);

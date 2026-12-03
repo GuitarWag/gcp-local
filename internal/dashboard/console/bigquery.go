@@ -19,14 +19,29 @@ window.__page = function () {
   var queryCount = document.getElementById('query-count');
   var state = { dataset: '' };
 
+  function hasItemRows(el) {
+    if (!el) return false;
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
     });
   }
   function loadDatasets() {
-    return gcp.getJSON('/console/api/bigquery/datasets').then(function (data) {
+    var url = '/console/api/bigquery/datasets';
+    if (!hasItemRows(dsEl)) gcp.listLoading(dsEl);
+    return gcp.getJSON(url).then(function (data) {
       var datasets = data.datasets || [];
+      if (datasets.length === 0) {
+        gcp.listEmpty(dsEl, 'No datasets yet.', '<code>bq mk &lt;dataset&gt;</code>');
+        datasetsCount.textContent = datasets.length + (datasets.length === 1 ? ' dataset' : ' datasets');
+        return;
+      }
       dsEl.innerHTML = '';
       datasets.forEach(function (d) {
         var meta = d.creationTime ? gcp.time(d.creationTime).textContent : '';
@@ -36,6 +51,8 @@ window.__page = function () {
         dsEl.appendChild(row);
       });
       datasetsCount.textContent = datasets.length + (datasets.length === 1 ? ' dataset' : ' datasets');
+    }).catch(function (e) {
+      gcp.listError(dsEl, url, e.message);
     });
   }
   function loadTables() {
@@ -44,8 +61,15 @@ window.__page = function () {
       tablesCount.textContent = '0 tables';
       return;
     }
-    return gcp.getJSON('/console/api/bigquery/tables?dataset=' + encodeURIComponent(state.dataset)).then(function (data) {
+    var url = '/console/api/bigquery/tables?dataset=' + encodeURIComponent(state.dataset);
+    if (!hasItemRows(tblEl)) gcp.listLoading(tblEl);
+    return gcp.getJSON(url).then(function (data) {
       var tables = data.tables || [];
+      if (tables.length === 0) {
+        gcp.listEmpty(tblEl, 'No tables yet.', '<code>bq mk --table &lt;dataset&gt;.&lt;table&gt;</code>');
+        tablesCount.textContent = tables.length + (tables.length === 1 ? ' table' : ' tables');
+        return;
+      }
       tblEl.innerHTML = '';
       tables.forEach(function (t) {
         var created = gcp.el('td');
@@ -59,6 +83,8 @@ window.__page = function () {
         ]));
       });
       tablesCount.textContent = tables.length + (tables.length === 1 ? ' table' : ' tables');
+    }).catch(function (e) {
+      gcp.listError(tblEl, url, e.message);
     });
   }
   qBtn.addEventListener('click', function () {

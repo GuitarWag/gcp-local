@@ -13,9 +13,19 @@ window.__page = function () {
   var tEl = document.getElementById('tasks');
   var tTitle = document.getElementById('tasks-title');
   var countEl = document.getElementById('tasks-count');
+  var queuesURL = '/console/api/tasks/queues';
+  function tasksURL(queue) {
+    return '/console/api/tasks/tasks?queue=' + encodeURIComponent(queue);
+  }
   var tableEl = document.querySelector('table.compact');
   var state = { queue: '' };
 
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.key === key);
@@ -52,21 +62,42 @@ window.__page = function () {
     return gcp.el('td', null, [gcp.time(value)]);
   }
   function loadQueues() {
-    return gcp.getJSON('/console/api/tasks/queues').then(function (data) {
+    if (!showingItems(qEl)) gcp.listLoading(qEl);
+    return gcp.getJSON(queuesURL).then(function (data) {
+      var queues = data.queues || [];
+      if (queues.length === 0) {
+        gcp.listEmpty(qEl, 'No queues yet.', '<code>gcloud tasks queues create &lt;queue&gt;</code>');
+        return;
+      }
       qEl.innerHTML = '';
-      (data.queues || []).forEach(function (q) {
+      queues.forEach(function (q) {
         var li = gcp.listRow(q.id, '', { full: q.name });
         li.dataset.key = q.name;
-        li.addEventListener('click', function () { state.queue = q.name; setActive(qEl, q.name); tTitle.textContent = 'Tasks · ' + q.id; clearOutcome(); loadTasks(); });
+        li.addEventListener('click', function () {
+          state.queue = q.name;
+          setActive(qEl, q.name);
+          tTitle.textContent = 'Tasks · ' + q.id;
+          clearOutcome();
+          tEl.innerHTML = '';
+          loadTasks();
+        });
         qEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(qEl, queuesURL, e.message);
     });
   }
   function loadTasks() {
     if (!state.queue) return;
-    return gcp.getJSON('/console/api/tasks/tasks?queue=' + encodeURIComponent(state.queue)).then(function (data) {
-      tEl.innerHTML = '';
+    if (!showingItems(tEl)) gcp.listLoading(tEl);
+    return gcp.getJSON(tasksURL(state.queue)).then(function (data) {
       var tasks = data.tasks || [];
+      countEl.textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
+      if (tasks.length === 0) {
+        gcp.listEmpty(tEl, 'No tasks yet.', '<code>gcloud tasks create-http-task --queue &lt;queue&gt; --url &lt;url&gt;</code>');
+        return;
+      }
+      tEl.innerHTML = '';
       tasks.forEach(function (t) {
         var deleteButton = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
         var frozenTask = null;
@@ -89,7 +120,8 @@ window.__page = function () {
         ]);
         tEl.appendChild(tr);
       });
-      countEl.textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
+    }).catch(function (e) {
+      gcp.listError(tEl, tasksURL(state.queue), e.message);
     });
   }
   function deleteTask(name) {

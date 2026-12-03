@@ -19,12 +19,19 @@ window.__page = function () {
   var famTbl = document.getElementById('families');
   var rowsTbl = document.getElementById('rows');
   var detailEl = document.getElementById('rowdetail');
-  var emptyEl = document.getElementById('no-tables');
   var detailPanes = document.getElementById('detail-panes');
   var tablesCount = document.getElementById('tables-count');
   var familiesCount = document.getElementById('families-count');
   var rowsCount = document.getElementById('rows-count');
   var state = { table: '', row: '' };
+
+  function hasItemRows(el) {
+    if (!el) return false;
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
 
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -35,10 +42,30 @@ window.__page = function () {
     return state.table.split('/').pop() || state.table;
   }
 
+  function resetRowDetail() {
+    detailEl.innerHTML = '';
+  }
+
+  function resetGatedContainers() {
+    tnameEl.textContent = 'Select a table.';
+    gcp.listEmpty(famTbl, 'Select a table to see its families.', 'Define one with the <code>Bigtable</code> API.');
+    gcp.listEmpty(rowsTbl, 'Select a table to see its rows.', 'Insert one with the <code>Bigtable</code> API.');
+    resetRowDetail();
+  }
+
   function renderFamilies(tables) {
-    famTbl.innerHTML = '';
     var t = tables.filter(function (x) { return x.name === state.table; })[0];
     var families = (t && t.families) || [];
+    familiesCount.textContent = families.length + (families.length === 1 ? ' family' : ' families');
+    if (!t) {
+      gcp.listEmpty(famTbl, 'Select a table to see its families.', 'Define one with the <code>Bigtable</code> API.');
+      return;
+    }
+    if (families.length === 0) {
+      gcp.listEmpty(famTbl, 'No families yet.', 'Define one with the <code>Bigtable</code> API.');
+      return;
+    }
+    famTbl.innerHTML = '';
     families.forEach(function (f) {
       famTbl.appendChild(gcp.el('tr', null, [
         gcp.el('td', { html: gcp.code(f.name || '') }),
@@ -47,23 +74,22 @@ window.__page = function () {
         gcp.el('td', { text: f.valueType || '', class: 'muted' }),
       ]));
     });
-    familiesCount.textContent = families.length + (families.length === 1 ? ' family' : ' families');
   }
 
   function loadTables() {
-    return gcp.getJSON('/console/api/bigtable/tables').then(function (data) {
+    var url = '/console/api/bigtable/tables';
+    if (!hasItemRows(tblUl)) gcp.listLoading(tblUl);
+    return gcp.getJSON(url).then(function (data) {
       var tables = data.tables || [];
-      emptyEl.hidden = tables.length > 0;
       detailPanes.hidden = tables.length === 0;
       tablesCount.textContent = tables.length + (tables.length === 1 ? ' table' : ' tables');
       if (tables.length === 0) {
+        gcp.listEmpty(tblUl, 'No tables yet.', '<code>gcloud bigtable tables create &lt;table&gt; --instance &lt;instance&gt; --column-families &lt;families&gt;</code>');
         state.table = '';
         state.row = '';
-        tblUl.innerHTML = '';
-        renderFamilies([]);
-        rowsTbl.innerHTML = '';
+        resetGatedContainers();
+        familiesCount.textContent = '0 families';
         rowsCount.textContent = '0 rows';
-        clearRowDetail();
         return;
       }
       if (!state.table || !tables.some(function (t) { return t.name === state.table; })) {
@@ -87,6 +113,8 @@ window.__page = function () {
       setActive(tblUl, state.table);
       renderFamilies(tables);
       return loadRows();
+    }).catch(function (e) {
+      gcp.listError(tblUl, url, e.message);
     });
   }
 
@@ -98,11 +126,19 @@ window.__page = function () {
   }
 
   function loadRows() {
-    tnameEl.textContent = state.table;
+    tnameEl.textContent = state.table || 'Select a table.';
     if (!state.table) return;
-    return gcp.getJSON('/console/api/bigtable/rows?table=' + encodeURIComponent(state.table)).then(function (data) {
-      rowsTbl.innerHTML = '';
+    var url = '/console/api/bigtable/rows?table=' + encodeURIComponent(state.table);
+    if (!hasItemRows(rowsTbl)) gcp.listLoading(rowsTbl);
+    return gcp.getJSON(url).then(function (data) {
       var rows = data.rows || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(rowsTbl, 'No rows yet.', 'Insert one with the <code>Bigtable</code> API.');
+        rowsCount.textContent = '0 rows';
+        if (state.row) { state.row = ''; resetRowDetail(); }
+        return;
+      }
+      rowsTbl.innerHTML = '';
       rows.forEach(function (r) {
         var tr = gcp.el('tr', { 'data-key': r.key }, [
           gcp.el('td', { class: 'muted', html: gcp.code(r.key || '') }),
@@ -120,15 +156,13 @@ window.__page = function () {
       if (state.row) {
         var sel = rows.filter(function (r) { return r.key === state.row; })[0];
         if (sel) showRowDetail(sel);
-        else clearRowDetail();
+        else { state.row = ''; resetRowDetail(); }
       } else {
-        clearRowDetail();
+        resetRowDetail();
       }
+    }).catch(function (e) {
+      gcp.listError(rowsTbl, url, e.message);
     });
-  }
-
-  function clearRowDetail() {
-    detailEl.innerHTML = '';
   }
 
   function showRowDetail(r) {

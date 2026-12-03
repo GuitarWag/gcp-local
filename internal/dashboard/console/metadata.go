@@ -54,9 +54,21 @@ window.__page = function () {
   }
   gcp.poll(loadStatus, 3000);
 
-  gcp.getJSON('/console/api/metadata/jwks').then(function (d) {
+  var jwksUrl = '/console/api/metadata/jwks';
+  function hasItems() {
+    for (var i = 0; i < jwksBody.children.length; i++) {
+      if (!jwksBody.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+  if (!hasItems()) gcp.listLoading(jwksBody);
+  gcp.getJSON(jwksUrl).then(function (d) {
     var keys = d.keys || [];
     jwksCount.textContent = keys.length + (keys.length === 1 ? ' key' : ' keys');
+    if (!keys.length) {
+      gcp.listEmpty(jwksBody, 'No signing keys yet.', 'Read them from <code>/computeMetadata/v1/jwks</code>.');
+      return;
+    }
     var k = keys[0];
     if (!k) return;
     jwksBody.innerHTML = '';
@@ -75,6 +87,8 @@ window.__page = function () {
     jwksBody.appendChild(gcp.el('tr', {}, [
       gcp.el('td', { text: 'e' }), codeCell(k.e),
     ]));
+  }).catch(function (e) {
+    gcp.listError(jwksBody, jwksUrl, e.message);
   });
 
   document.getElementById('token-btn').addEventListener('click', function () {

@@ -27,16 +27,18 @@ window.__page = function () {
   var resourceNoun = window.__resourceNoun || 'resources';
   var resources = [];
   var selectedName = '';
+  var emptySentence = '';
+  var emptyHint = '';
 
   var tEl = document.getElementById('resources');
   var countEl = document.getElementById('result-count');
 
-  function bootstrapResources() {
+  function bootstrapData() {
     var el = document.getElementById(basePath + '-bootstrap');
     if (!el || !el.textContent || !el.textContent.trim()) return null;
     try {
       var data = JSON.parse(el.textContent);
-      if (data && Array.isArray(data.resources)) return data.resources;
+      if (data && (Array.isArray(data.resources) || data.emptySentence || data.emptyHint)) return data;
     } catch (e) { /* fall back to the list endpoint */ }
     return null;
   }
@@ -141,6 +143,11 @@ window.__page = function () {
   function render() {
     renderCount();
     tEl.innerHTML = '';
+    if (resources.length === 0) {
+      gcp.listEmpty(tEl, emptySentence, emptyHint);
+      renderPanel();
+      return;
+    }
     resources.forEach(function (r) {
       var tr = gcp.el('tr', null, [
         gcp.el('td', { class: 'mono', html: gcp.code(r.name || '') }),
@@ -161,15 +168,27 @@ window.__page = function () {
     renderPanel();
   }
 
+  function hasRows() {
+    return tEl.querySelector('tr:not(.list-state)') !== null;
+  }
+
   function load() {
-    return gcp.getJSON('/console/api/' + basePath + '/list').then(function (data) {
-      resources = data.resources || [];
+    var url = '/console/api/' + basePath + '/list';
+    if (!hasRows()) gcp.listLoading(tEl);
+    return gcp.getJSON(url).then(function (data) {
+      resources = (data && Array.isArray(data.resources)) ? data.resources : [];
       render();
+    }).catch(function (e) {
+      gcp.listError(tEl, url, e.message);
     });
   }
 
-  var bootstrap = bootstrapResources();
-  if (bootstrap) resources = bootstrap;
+  var bootstrap = bootstrapData();
+  if (bootstrap) {
+    if (Array.isArray(bootstrap.resources)) resources = bootstrap.resources;
+    emptySentence = bootstrap.emptySentence || '';
+    emptyHint = bootstrap.emptyHint || '';
+  }
   render();
   gcp.poll(load, 3000);
 };
@@ -177,39 +196,47 @@ window.__page = function () {
 
 func (s *Service) pageCloudRun(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Run", cloudrunPageID, map[string]any{
-		pageScriptKey: template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" +
+		pageScriptKey:    template.JS("window.__consoleBasePath = '" + cloudrunPageID + "';" +
 			"window.__resourceParent = 'Cloud Run';" +
 			"window.__resourceNoun = 'services';" + cloudrunPageJS),
-		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.CloudRun)),
+		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.CloudRun, "No services yet.", "<code>gcloud run deploy &lt;service&gt;</code>")),
 		"BootstrapID":    cloudrunBootstrapTagID,
 		"ResourceLabel":  "Services",
 		"ResourceNote":   "Cloud Run services. Real Cloud Run boots containers; this emulator proxies invoke requests to a configured backendUrl.",
 		"SelectText":     "Select a service to see its command, env and labels.",
+		"EmptySentence":  "No services yet.",
+		"EmptyHintHTML":  template.HTML("<code>gcloud run deploy &lt;service&gt;</code>"),
 	})
 }
 
 func (s *Service) pageFunctions(w http.ResponseWriter, _ *http.Request) {
 	s.render(w, "cloudrun.html", "Cloud Functions", functionsPageID, map[string]any{
-		pageScriptKey: template.JS("window.__consoleBasePath = '" + functionsPageID + "';" +
+		pageScriptKey:    template.JS("window.__consoleBasePath = '" + functionsPageID + "';" +
 			"window.__resourceParent = 'Cloud Functions';" +
 			"window.__resourceNoun = 'functions';" + cloudrunPageJS),
-		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.Functions)),
+		bootstrapJSONKey: template.JS(s.cloudrunBootstrap(s.opts.Functions, "No functions yet.", "<code>gcloud functions deploy &lt;function&gt;</code>")),
 		"BootstrapID":    functionsBootstrapTagID,
 		"ResourceLabel":  "Functions",
 		"ResourceNote":   "Cloud Functions. Same proxy model as Cloud Run; no subprocess execution.",
 		"SelectText":     "Select a function to see its command, env and labels.",
+		"EmptySentence":  "No functions yet.",
+		"EmptyHintHTML":  template.HTML("<code>gcloud functions deploy &lt;function&gt;</code>"),
 	})
 }
 
-// cloudrunBootstrap server-renders the current resources into the page so
-// the HTML body carries the seeded data. A store error or failed marshal
-// embeds nothing, and the page falls back to the list endpoint.
-func (s *Service) cloudrunBootstrap(svc ConsoleCloudRun) string {
-	resources, err := svc.ConsoleResources()
-	if err != nil {
-		return ""
+// cloudrunBootstrap embeds the current resources and the page's static empty
+// sentence and hint into the page so the HTML body carries the seeded data.
+// A store error or failed marshal embeds nothing, and the page falls back
+// to the list endpoint.
+func (s *Service) cloudrunBootstrap(svc ConsoleCloudRun, emptySentence, emptyHint string) string {
+	payload := map[string]any{
+		"emptySentence": emptySentence,
+		"emptyHint":     emptyHint,
 	}
-	raw, err := json.Marshal(map[string]any{"resources": resources})
+	if resources, err := svc.ConsoleResources(); err == nil {
+		payload["resources"] = resources
+	}
+	raw, err := json.Marshal(payload)
 	if err != nil {
 		return ""
 	}

@@ -10,6 +10,14 @@ const monitoringPageJS = `
 window.__page = function () {
   var tEl = document.getElementById('series');
   var countEl = document.getElementById('series-count');
+
+  function hasItems() {
+    for (var i = 0; i < tEl.children.length; i++) {
+      if (!tEl.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function renderLastValue(lv) {
     if (lv == null) return '-';
     if (lv.doubleValue !== undefined || lv.int64Value !== undefined) {
@@ -29,9 +37,16 @@ window.__page = function () {
     return gcp.el('td', null, [gcp.time(value)]);
   }
   function load() {
-    return gcp.getJSON('/console/api/monitoring/series?limit=200').then(function (data) {
-      tEl.innerHTML = '';
+    var url = '/console/api/monitoring/series?limit=200';
+    if (!hasItems()) gcp.listLoading(tEl);
+    return gcp.getJSON(url).then(function (data) {
       var series = data.series || [];
+      if (!series.length) {
+        countEl.textContent = '0 series';
+        gcp.listEmpty(tEl, 'No time series yet.', 'Write one with the <code>Cloud Monitoring</code> API.');
+        return;
+      }
+      tEl.innerHTML = '';
       series.forEach(function (s) {
         var tr = gcp.el('tr', null, [
           codeCell(s.metricType),
@@ -45,8 +60,11 @@ window.__page = function () {
         tEl.appendChild(tr);
       });
       countEl.textContent = series.length + ' series';
+    }).catch(function (e) {
+      gcp.listError(tEl, url, e.message);
     });
   }
+
   gcp.poll(load, 3000);
 };
 `

@@ -25,6 +25,14 @@ window.__page = function () {
   var createKeyOut = document.getElementById('create-key-out');
   var state = { email: '' };
   var frozenEntry = null;
+  var keysStaticHTML = keysEl.innerHTML;
+
+  function hasItemRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
 
   function setActive(ul, key) {
     Array.prototype.forEach.call(ul.children, function (li) {
@@ -61,9 +69,16 @@ window.__page = function () {
   }
 
   function loadAccounts() {
-    return gcp.getJSON('/console/api/iamadmin/accounts').then(function (data) {
+    var url = '/console/api/iamadmin/accounts';
+    if (!hasItemRows(accountsEl)) gcp.listLoading(accountsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var rows = data.accounts || [];
       accountsEl.innerHTML = '';
-      (data.accounts || []).forEach(function (a) {
+      if (rows.length === 0) {
+        gcp.listEmpty(accountsEl, 'No service accounts yet.', '<code>gcloud iam service-accounts create &lt;account&gt;</code>');
+        return;
+      }
+      rows.forEach(function (a) {
         var delBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
         gcp.confirmStep(delBtn, {
           question: function () {
@@ -76,7 +91,7 @@ window.__page = function () {
             createOut.textContent = 'deleted ' + a.email;
             if (state.email === a.email) {
               state.email = '';
-              keysEl.innerHTML = '';
+              keysEl.innerHTML = keysStaticHTML;
               keysCount.textContent = '';
               hideKeysBar();
               keysTitle.textContent = 'Keys';
@@ -94,11 +109,12 @@ window.__page = function () {
           setActive(accountsEl, a.email);
           keysTitle.textContent = 'Keys';
           renderKeysBar(a.email);
+          gcp.listLoading(keysEl);
           loadKeys();
         });
         accountsEl.appendChild(row);
       });
-    });
+    }).catch(function (e) { gcp.listError(accountsEl, url, e.message); });
   }
 
   function keyIdCell(k) {
@@ -111,9 +127,16 @@ window.__page = function () {
 
   function loadKeys() {
     if (!state.email) return Promise.resolve();
-    return gcp.getJSON('/console/api/iamadmin/keys?account=' + encodeURIComponent(state.email)).then(function (data) {
-      keysEl.innerHTML = '';
+    var url = '/console/api/iamadmin/keys?account=' + encodeURIComponent(state.email);
+    if (!hasItemRows(keysEl)) gcp.listLoading(keysEl);
+    return gcp.getJSON(url).then(function (data) {
       var rows = data.keys || [];
+      keysEl.innerHTML = '';
+      if (rows.length === 0) {
+        gcp.listEmpty(keysEl, 'No keys yet.', '<code>gcloud iam service-accounts keys create &lt;key&gt; --iam-account &lt;email&gt;</code>');
+        keysCount.textContent = '0 keys';
+        return;
+      }
       rows.forEach(function (k) {
         var delBtn = gcp.el('button', { class: 'btn-destructive', text: 'delete' });
         gcp.confirmStep(delBtn, {
@@ -148,7 +171,7 @@ window.__page = function () {
         keysEl.appendChild(tr);
       });
       keysCount.textContent = rows.length + (rows.length === 1 ? ' key' : ' keys');
-    });
+    }).catch(function (e) { gcp.listError(keysEl, url, e.message); });
   }
 
   createForm.addEventListener('submit', function (ev) {

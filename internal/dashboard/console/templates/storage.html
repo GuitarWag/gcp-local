@@ -3,10 +3,14 @@
   <div class="col">
     <h3>Buckets</h3>
     <div class="result-count" id="buckets-count"></div>
-    <ul id="buckets"></ul>
+    <ul id="buckets">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No buckets yet.</p><p class="list-state-hint">Create one with <code>gcloud storage buckets create gs://&lt;bucket&gt;</code></p></li>
+    </ul>
     <h3>Objects</h3>
     <div class="result-count" id="objects-count"></div>
-    <ul id="objects"></ul>
+    <ul id="objects">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a bucket to see its objects.</p><p class="list-state-hint">Create one with <code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code></p></li>
+    </ul>
     <h3>Upload</h3>
     <form id="upload">
       <input type="text" name="object" placeholder="object name (e.g. notes/foo.txt)" required>

@@ -2,9 +2,13 @@
 <div class="split">
   <div class="col">
     <h3>Collections</h3>
-    <ul id="collections" style="list-style: none; padding: 0; margin: 0;"></ul>
+    <ul id="collections">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No collections yet.</p><p class="list-state-hint">Create one with the <code>Cloud Firestore</code> SDK.</p></li>
+    </ul>
     <h3>Documents</h3>
-    <ul id="docs" style="list-style: none; padding: 0; margin: 0;"></ul>
+    <ul id="docs">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">Select a collection to see its documents.</p><p class="list-state-hint">Create one with the <code>Cloud Firestore</code> SDK.</p></li>
+    </ul>
   </div>
   <div class="col">
     <nav id="doc-breadcrumb" class="breadcrumb" hidden></nav>

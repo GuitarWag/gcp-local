@@ -2,14 +2,14 @@
 <div class="split">
   <div class="col">
     <h3>Queues</h3>
-    <ul id="queues"></ul>
+    <ul id="queues"><li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No queues yet.</p><p class="list-state-hint">Create one with <code>gcloud tasks queues create &lt;queue&gt;</code></p></li></ul>
   </div>
   <div class="col">
     <h3 id="tasks-title">Tasks</h3>
     <table class="compact">
       <caption class="result-count" id="tasks-count"></caption>
       <thead><tr><th>ID</th><th>Method</th><th>URL</th><th>Schedule</th><th>Create time</th><th>Action</th></tr></thead>
-      <tbody id="tasks"></tbody>
+      <tbody id="tasks"><tr class="list-state" data-list-state="empty"><td colspan="6"><p class="list-state-sentence">Select a queue to see its tasks.</p><p class="list-state-hint">Create one with <code>gcloud tasks create-http-task --queue &lt;queue&gt; --url &lt;url&gt;</code></p></td></tr></tbody>
     </table>
   </div>
 </div>

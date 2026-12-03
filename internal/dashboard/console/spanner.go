@@ -12,10 +12,8 @@ const (
 	databaseKey   = "database"
 )
 
-const spannerPageJS = `
-window.__page = function () {
+const spannerPageJS = `window.__page = function () {
   var dbsEl = document.getElementById('databases');
-  var emptyEl = document.getElementById('empty-note');
   var dbsCountEl = document.getElementById('dbs-count');
   var detailHead = document.getElementById('detail-head');
   var tablesEl = document.getElementById('tables');
@@ -28,7 +26,14 @@ window.__page = function () {
   var surfaceEl = document.getElementById('surface');
   var state = { database: '' };
   var dbsByName = {};
+  var tablesCmd = '<code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl=\'CREATE TABLE …\'</code>';
 
+  function showsRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function leaf(name) {
     var i = name.lastIndexOf('/');
     return i >= 0 ? name.slice(i + 1) : name;
@@ -57,64 +62,91 @@ window.__page = function () {
     });
   }
   function loadDatabases() {
-    return gcp.getJSON('/console/api/spanner/databases').then(function (data) {
+    var url = '/console/api/spanner/databases';
+    if (!showsRows(dbsEl)) gcp.listLoading(dbsEl);
+    return gcp.getJSON(url).then(function (data) {
       var dbs = data.databases || [];
-      emptyEl.hidden = dbs.length > 0;
-      setCount(dbsCountEl, dbs.length, 'database', 'databases');
-      dbsEl.innerHTML = '';
       dbsByName = {};
-      dbs.forEach(function (db) {
-        dbsByName[db.name] = db;
-        var row = gcp.listRow(db.id,
-          countLabel(db.tables || 0, 'table', 'tables') + ' · ' + countLabel(db.ddlStatements || 0, 'ddl statement', 'ddl statements'), {
-          full: db.name,
-          active: state.database === db.name,
-          chevron: true,
+      setCount(dbsCountEl, dbs.length, 'database', 'databases');
+      if (dbs.length === 0) {
+        gcp.listEmpty(dbsEl, 'No databases yet.', '<code>gcloud spanner databases create &lt;database&gt; --instance &lt;instance&gt;</code>');
+      } else {
+        dbsEl.innerHTML = '';
+        dbs.forEach(function (db) {
+          dbsByName[db.name] = db;
+          var row = gcp.listRow(db.id,
+            countLabel(db.tables || 0, 'table', 'tables') + ' · ' + countLabel(db.ddlStatements || 0, 'ddl statement', 'ddl statements'), {
+              full: db.name,
+              active: state.database === db.name,
+              chevron: true,
+            });
+          row.dataset.name = db.name;
+          row.addEventListener('click', function () {
+            state.database = db.name;
+            setActive(dbsEl, db.name);
+            renderDetailHead();
+            gcp.listLoading(tablesEl);
+            gcp.listLoading(ddlEl);
+            loadDetail();
+          });
+          dbsEl.appendChild(row);
         });
-        row.dataset.name = db.name;
-        row.addEventListener('click', function () {
-          state.database = db.name;
-          setActive(dbsEl, db.name);
-          renderDetailHead();
-          loadDetail();
-        });
-        dbsEl.appendChild(row);
-      });
+      }
       if (state.database && !dbsByName[state.database]) {
         state.database = '';
         detailHead.innerHTML = '';
-        tablesEl.innerHTML = '';
-        ddlEl.innerHTML = '';
+        gcp.listEmpty(tablesEl, 'Select a database to see its tables.', tablesCmd);
+        gcp.listEmpty(ddlEl, 'Select a database to see recorded DDL.', tablesCmd);
         setCount(tablesCountEl, 0, 'table', 'tables');
         setCount(ddlCountEl, 0, 'statement', 'statements');
       }
       renderDetailHead();
+    }).catch(function (e) {
+      gcp.listError(dbsEl, url, e.message);
     });
   }
   function loadDetail() {
     if (!state.database) return Promise.resolve();
-    return Promise.all([
-      gcp.getJSON('/console/api/spanner/tables?database=' + encodeURIComponent(state.database)),
-      gcp.getJSON('/console/api/spanner/ddl?database=' + encodeURIComponent(state.database)),
-    ]).then(function (results) {
-      var tables = results[0].tables || [];
-      var stmts = results[1].statements || [];
-      setCount(tablesCountEl, tables.length, 'table', 'tables');
+    var tablesURL = '/console/api/spanner/tables?database=' + encodeURIComponent(state.database);
+    var ddlURL = '/console/api/spanner/ddl?database=' + encodeURIComponent(state.database);
+    if (!showsRows(tablesEl)) gcp.listLoading(tablesEl);
+    if (!showsRows(ddlEl)) gcp.listLoading(ddlEl);
+    var tablesReq = gcp.getJSON(tablesURL).then(function (t) {
+      var rows = t.tables || [];
+      setCount(tablesCountEl, rows.length, 'table', 'tables');
+      if (rows.length === 0) {
+        gcp.listEmpty(tablesEl, 'No tables yet.', tablesCmd);
+        return;
+      }
       tablesEl.innerHTML = '';
-      tables.forEach(function (t) {
-        tablesEl.appendChild(gcp.listRow(t.name, countLabel(t.rows, 'row', 'rows'), { full: t.name }));
+      rows.forEach(function (tb) {
+        tablesEl.appendChild(gcp.listRow(tb.name, countLabel(tb.rows, 'row', 'rows'), { full: tb.name }));
       });
+    }).catch(function (e) { gcp.listError(tablesEl, tablesURL, e.message); });
+    var ddlReq = gcp.getJSON(ddlURL).then(function (d) {
+      var stmts = d.statements || [];
       setCount(ddlCountEl, stmts.length, 'statement', 'statements');
+      if (stmts.length === 0) {
+        gcp.listEmpty(ddlEl, 'No recorded DDL yet.', tablesCmd);
+        return;
+      }
       ddlEl.innerHTML = '';
       stmts.forEach(function (stmt) {
         ddlEl.appendChild(gcp.listRow(stmt, '', { full: stmt }));
       });
-    });
+    }).catch(function (e) { gcp.listError(ddlEl, ddlURL, e.message); });
+    return Promise.all([tablesReq, ddlReq]);
   }
   function loadSessions() {
-    return gcp.getJSON('/console/api/spanner/sessions').then(function (data) {
+    var url = '/console/api/spanner/sessions';
+    if (!showsRows(sessEl)) gcp.listLoading(sessEl);
+    return gcp.getJSON(url).then(function (data) {
       var sessions = data.sessions || [];
       setCount(sessCountEl, sessions.length, 'session', 'sessions');
+      if (sessions.length === 0) {
+        gcp.listEmpty(sessEl, 'No sessions yet.', 'Open one with the <code>Cloud Spanner</code> SDK.');
+        return;
+      }
       sessEl.innerHTML = '';
       sessions.forEach(function (s) {
         var meta = [];
@@ -126,6 +158,8 @@ window.__page = function () {
         row.querySelector('.list-row-body').appendChild(timeSpan);
         sessEl.appendChild(row);
       });
+    }).catch(function (e) {
+      gcp.listError(sessEl, url, e.message);
     });
   }
   gcp.poll(function () {

@@ -22,9 +22,9 @@ window.__page = function () {
   var ptCopy = document.getElementById('plain-copy');
   var encForm = document.getElementById('enc-form');
   var decForm = document.getElementById('dec-form');
-  var versionsEmpty = document.getElementById('versions-empty');
   var versionsTable = document.getElementById('versions-table');
   var versionsCount = document.getElementById('versions-count');
+  var versionsStaticHTML = versionsTable && versionsTable.tBodies && versionsTable.tBodies[0] ? versionsTable.tBodies[0].innerHTML : '';
   var state = { ring: '', key: '' };
 
   function versionsTbody() {
@@ -33,9 +33,15 @@ window.__page = function () {
   }
   function clearVersions() {
     var tbody = versionsTbody();
-    if (tbody) tbody.innerHTML = '';
-    if (versionsEmpty) versionsEmpty.hidden = true;
+    if (tbody) tbody.innerHTML = versionsStaticHTML;
     if (versionsCount) versionsCount.textContent = '';
+  }
+  function hasItemRows(el) {
+    if (!el) return false;
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
   }
 
   function setActive(ul, key) {
@@ -59,59 +65,76 @@ window.__page = function () {
   }
 
   function loadRings() {
-    return gcp.getJSON('/console/api/kms/keyrings').then(function (data) {
+    var url = '/console/api/kms/keyrings';
+    if (!hasItemRows(ringsEl)) gcp.listLoading(ringsEl);
+    return gcp.getJSON(url).then(function (data) {
+      var rows = data.keyRings || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(ringsEl, 'No key rings yet.', '<code>gcloud kms keyrings create &lt;ring&gt; --location &lt;location&gt;</code>');
+        return;
+      }
       ringsEl.innerHTML = '';
-      (data.keyRings || []).forEach(function (k) {
+      rows.forEach(function (k) {
         var meta = k.createTime ? gcp.time(k.createTime, { relative: true }).textContent : '';
         var row = gcp.listRow(k.id, meta, { full: k.name, active: state.ring === k.name, chevron: true });
         row.dataset.key = k.name;
-        row.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); clearVersions(); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; hideOuts(); });
+        row.addEventListener('click', function () { state.ring = k.name; state.key = ''; setActive(ringsEl, k.name); clearVersions(); gcp.listLoading(keysEl); loadKeys(); cipherTitle.textContent = 'Encrypt / Decrypt'; hideOuts(); });
         ringsEl.appendChild(row);
       });
-    });
+    }).catch(function (e) { gcp.listError(ringsEl, url, e.message); });
   }
   function loadKeys() {
-    if (!state.ring) { keysEl.innerHTML = ''; return; }
-    return gcp.getJSON('/console/api/kms/cryptokeys?keyring=' + encodeURIComponent(state.ring)).then(function (data) {
+    if (!state.ring) return;
+    var url = '/console/api/kms/cryptokeys?keyring=' + encodeURIComponent(state.ring);
+    if (!hasItemRows(keysEl)) gcp.listLoading(keysEl);
+    return gcp.getJSON(url).then(function (data) {
+      var rows = data.cryptoKeys || [];
+      if (rows.length === 0) {
+        gcp.listEmpty(keysEl, 'No keys yet.', '<code>gcloud kms keys create &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt; --purpose encryption</code>');
+        return;
+      }
       keysEl.innerHTML = '';
-      (data.cryptoKeys || []).forEach(function (k) {
+      rows.forEach(function (k) {
         var meta = k.createTime ? gcp.time(k.createTime, { relative: true }).textContent : '';
         var row = gcp.listRow(k.id, meta, { full: k.name, active: state.key === k.name, chevron: true });
         row.dataset.key = k.name;
-        row.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; loadVersions(); });
+        row.addEventListener('click', function () { state.key = k.name; setActive(keysEl, k.name); cipherTitle.textContent = 'Encrypt / Decrypt · ' + k.id; gcp.listLoading(versionsTbody()); loadVersions(); });
         keysEl.appendChild(row);
       });
-    });
+    }).catch(function (e) { gcp.listError(keysEl, url, e.message); });
   }
   function loadVersions() {
+    var tbody = versionsTbody();
     if (!state.key) { clearVersions(); return; }
-    return gcp.getJSON('/console/api/kms/versions?key=' + encodeURIComponent(state.key)).then(function (data) {
-      var tbody = versionsTbody();
+    var url = '/console/api/kms/versions?key=' + encodeURIComponent(state.key);
+    return gcp.getJSON(url).then(function (data) {
       var rows = (data && data.versions) || [];
-      if (tbody) {
-        tbody.innerHTML = '';
-        rows.forEach(function (v) {
-          var tr = gcp.el('tr');
-          var numTd = gcp.el('td', { class: 'num', text: String(v.number) });
-          tr.appendChild(numTd);
-          tr.appendChild(gcp.el('td', { text: v.state || '' }));
-          tr.appendChild(gcp.el('td', { text: v.algorithm || '' }));
-          tr.appendChild(gcp.el('td', { text: v.protectionLevel || '' }));
-          var createTd = gcp.el('td');
-          createTd.appendChild(gcp.time(v.createTime || ''));
-          tr.appendChild(createTd);
-          var generateTd = gcp.el('td');
-          generateTd.appendChild(gcp.time(v.generateTime || ''));
-          tr.appendChild(generateTd);
-          var destroyTd = gcp.el('td');
-          if (v.destroyTime) destroyTd.appendChild(gcp.time(v.destroyTime));
-          tr.appendChild(destroyTd);
-          tbody.appendChild(tr);
-        });
-      }
-      if (versionsEmpty) versionsEmpty.hidden = rows.length > 0;
+      if (!tbody) return;
       if (versionsCount) versionsCount.textContent = rows.length + (rows.length === 1 ? ' version' : ' versions');
-    });
+      if (rows.length === 0) {
+        gcp.listEmpty(tbody, 'No versions yet.', '<code>gcloud kms keys versions create --key &lt;key&gt; --keyring &lt;ring&gt; --location &lt;location&gt;</code>');
+        return;
+      }
+      tbody.innerHTML = '';
+      rows.forEach(function (v) {
+        var tr = gcp.el('tr');
+        var numTd = gcp.el('td', { class: 'num', text: String(v.number) });
+        tr.appendChild(numTd);
+        tr.appendChild(gcp.el('td', { text: v.state || '' }));
+        tr.appendChild(gcp.el('td', { text: v.algorithm || '' }));
+        tr.appendChild(gcp.el('td', { text: v.protectionLevel || '' }));
+        var createTd = gcp.el('td');
+        createTd.appendChild(gcp.time(v.createTime || ''));
+        tr.appendChild(createTd);
+        var generateTd = gcp.el('td');
+        generateTd.appendChild(gcp.time(v.generateTime || ''));
+        tr.appendChild(generateTd);
+        var destroyTd = gcp.el('td');
+        if (v.destroyTime) destroyTd.appendChild(gcp.time(v.destroyTime));
+        tr.appendChild(destroyTd);
+        tbody.appendChild(tr);
+      });
+    }).catch(function (e) { if (tbody) gcp.listError(tbody, url, e.message); });
   }
   function hideOuts() {
     ctBar.hidden = true;

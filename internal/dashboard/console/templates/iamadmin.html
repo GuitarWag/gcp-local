@@ -2,7 +2,9 @@
 <div class="split">
   <div class="col">
     <h3>Service Accounts</h3>
-    <ul id="accounts" style="list-style: none; padding: 0; margin: 0;"></ul>
+    <ul id="accounts">
+      <li class="list-state" data-list-state="empty" style="list-style:none;"><p class="list-state-sentence">No service accounts yet.</p><p class="list-state-hint">Create one with <code>gcloud iam service-accounts create &lt;account&gt;</code></p></li>
+    </ul>
     <h3>Create Service Account</h3>
     <form id="create-form">
       <label>account id<input name="accountId" required placeholder="my-service-account"></label>
@@ -21,7 +23,9 @@
     <p class="result-count" id="keys-count"></p>
     <table class="compact">
       <thead><tr><th>Key ID</th><th>Algorithm</th><th>Type</th><th>Valid After</th><th>Valid Before</th><th></th></tr></thead>
-      <tbody id="keys"></tbody>
+      <tbody id="keys">
+        <tr class="list-state" data-list-state="empty"><td colspan="6"><p class="list-state-sentence">Select a service account to see its keys.</p><p class="list-state-hint">Create one with <code>gcloud iam service-accounts keys create &lt;key&gt; --iam-account &lt;email&gt;</code></p></td></tr>
+      </tbody>
     </table>
     <h3>Create Key</h3>
     <form id="create-key-form">
