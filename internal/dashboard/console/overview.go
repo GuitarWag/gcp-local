@@ -1,15 +1,52 @@
 package console
 
-import (
-	"fmt"
-	"net/http"
-)
+import "net/http"
 
 // icons whose ligature strings collide with page-ID constants declared in
 // other files; declared separately so the page ID and the icon stay distinct.
 const (
 	iconStorage   = "storage"
 	iconFunctions = "functions"
+)
+
+// Page IDs not yet declared elsewhere in the package; older pages keep
+// their own constant next to the page implementation.
+const (
+	loggingPageID     = "logging"
+	storagePageID     = "storage"
+	pubsubPageID      = "pubsub"
+	firestorePageID   = "firestore"
+	secretsPageID     = "secrets"
+	tasksPageID       = "tasks"
+	schedulerPageID   = "scheduler"
+	kmsPageID         = "kms"
+	monitoringPageID  = "monitoring"
+	bigqueryPageID    = "bigquery"
+	cloudsqlPageID    = "cloudsql"
+	memorystorePageID = "memorystore"
+)
+
+// unit constants are the words rendered next to the count in the row cell.
+const (
+	unitEntries     = "entries"
+	unitBuckets     = "buckets"
+	unitTopics      = "topics"
+	unitCollections = "collections"
+	unitSecrets     = "secrets"
+	unitQueues      = "queues"
+	unitJobs        = "jobs"
+	unitKeyRings    = "key rings"
+	unitSeries      = "series"
+	unitDatasets    = "datasets"
+	unitInstances   = "instances"
+	unitServices    = "services"
+	unitWorkflows   = "workflows"
+	unitBuilds      = "builds"
+	unitResources   = "resources"
+	unitKeys        = "keys"
+	unitTables      = "tables"
+	unitDatabases   = "databases"
+	unitAccounts    = "accounts"
 )
 
 // page is one ordered sidebar entry plus the overview row's data source.
@@ -21,17 +58,12 @@ type page struct {
 	Icon       string // material-symbols ligature name
 	Endpoint   string // shown on the overview row; not an exact URL, just the obvious surface
 	Enabled    bool
-	Support    string // "working" | "partial" | "stub", sourced from support.go
-	Note       string // README note, sourced from support.go
-	EnvVar     string // SDK env var or em dash, sourced from support.go
 }
 
-// buildPages builds the ordered sidebar entries and sources each entry's
-// static render fields from the support table in support.go. A page missing
-// a table entry is a programming error, so this fails New instead of
-// rendering a row with empty support facts.
-func buildPages(opts Options) ([]page, error) {
-	pages := []page{
+// buildPages builds the ordered sidebar entries. Presentation fields are
+// static; live data (health, counts) is added at render time.
+func buildPages(opts Options) []page {
+	return []page{
 		{ID: loggingPageID, HealthName: loggingPageID, Label: "Cloud Logging", Href: "/console/" + loggingPageID, Icon: "receipt_long", Endpoint: "/v2/entries:*", Enabled: opts.Logging != nil},
 		{ID: storagePageID, HealthName: storagePageID, Label: "Cloud Storage", Href: "/console/" + storagePageID, Icon: "folder", Endpoint: "/storage/v1/b", Enabled: opts.Storage != nil},
 		{ID: pubsubPageID, HealthName: pubsubPageID, Label: "Pub/Sub", Href: "/console/" + pubsubPageID, Icon: "swap_horiz", Endpoint: "/v1/projects/*/topics, gRPC", Enabled: opts.PubSub != nil},
@@ -56,24 +88,234 @@ func buildPages(opts Options) ([]page, error) {
 		{ID: metadataPageID, HealthName: metadataPageID, Label: "Metadata", Href: "/console/" + metadataPageID, Icon: "cloud", Endpoint: "/computeMetadata/v1", Enabled: opts.Metadata != nil},
 		{ID: geminiPageID, HealthName: geminiPageID, Label: "Gemini", Href: "/console/" + geminiPageID, Icon: "auto_awesome", Endpoint: "/v1beta/models/* (fixture)", Enabled: opts.Gemini != nil},
 	}
-
-	for i := range pages {
-		e, ok := supportTable[pages[i].ID]
-		if !ok {
-			return nil, fmt.Errorf("console: no support entry for page %q", pages[i].ID)
-		}
-		pages[i].Support = e.Level
-		pages[i].Note = e.Note
-		pages[i].EnvVar = e.EnvVar
-	}
-	return pages, nil
 }
 
-// summaryRow builds one overview row: the static render fields from the
-// support table, the live health status, and — for enabled pages with a
-// count source — the resource count and unit word. A count failure leaves
-// Count and Unit unset; the markup renders an em dash. Disabled rows carry
-// no count.
+// countSource returns a page's resource count and the unit word for its
+// rendered cell. ok is false on an adapter error or for pages that carry
+// no count; callers render the em dash for those rows.
+type countSource struct {
+	unit  string
+	count func(*Service) (int, bool)
+}
+
+var countSources = map[string]countSource{
+	loggingPageID: {
+		unit: unitEntries,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Logging.ConsoleEntries(0, "")
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	storagePageID: {
+		unit: unitBuckets,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Storage.ConsoleBuckets()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	pubsubPageID: {
+		unit: unitTopics,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.PubSub.ConsoleTopics()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	firestorePageID: {
+		unit: unitCollections,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Firestore.ConsoleCollections()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	secretsPageID: {
+		unit: unitSecrets,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Secrets.ConsoleSecrets()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	tasksPageID: {
+		unit: unitQueues,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Tasks.ConsoleQueues()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	schedulerPageID: {
+		unit: unitJobs,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Scheduler.ConsoleJobs()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	kmsPageID: {
+		unit: unitKeyRings,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.KMS.ConsoleKeyRings()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	monitoringPageID: {
+		unit: unitSeries,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Monitoring.ConsoleSeries(0)
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	bigqueryPageID: {
+		unit: unitDatasets,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.BigQuery.ConsoleDatasets()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	cloudsqlPageID: {
+		unit: unitInstances,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.CloudSQL.ConsoleInstances()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	serviceusagePageID: {
+		unit: unitServices,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.ServiceUsage.ConsoleServices()
+			if err != nil {
+				return 0, false
+			}
+			n := 0
+			for _, row := range rows {
+				if st, _ := row["state"].(string); st == "ENABLED" {
+					n++
+				}
+			}
+			return n, true
+		},
+	},
+	workflowsPageID: {
+		unit: unitWorkflows,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Workflows.ConsoleWorkflows()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	cloudbuildPageID: {
+		unit: unitBuilds,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.CloudBuild.ConsoleBuilds()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	cloudrunPageID: {
+		unit: unitResources,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.CloudRun.ConsoleResources()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	functionsPageID: {
+		unit: unitResources,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Functions.ConsoleResources()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	memorystorePageID: {
+		unit: unitKeys,
+		count: func(s *Service) (int, bool) {
+			status := s.opts.Memorystore.ConsoleStatus()
+			kv, ok := status["keyCount"]
+			if !ok {
+				return 0, false
+			}
+			n, ok := kv.(int)
+			if !ok {
+				return 0, false
+			}
+			return n, true
+		},
+	},
+	bigtableID: {
+		unit: unitTables,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Bigtable.ConsoleTables()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	spannerPageID: {
+		unit: unitDatabases,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.Spanner.ConsoleDatabases()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+	iamadminPageID: {
+		unit: unitAccounts,
+		count: func(s *Service) (int, bool) {
+			rows, err := s.opts.IAMAdmin.ConsoleAccounts()
+			if err != nil {
+				return 0, false
+			}
+			return len(rows), true
+		},
+	},
+}
+
+// summaryRow builds one overview row: the static render fields, the live
+// health status, and — for enabled pages with a count source — the resource
+// count and unit word. A count failure leaves Count and Unit unset; the
+// markup renders an em dash. Disabled rows carry no count.
 func (s *Service) summaryRow(p page) map[string]any {
 	row := map[string]any{
 		labelKey:   p.Label,
@@ -81,9 +323,6 @@ func (s *Service) summaryRow(p page) map[string]any {
 		"Endpoint": p.Endpoint,
 		"Enabled":  p.Enabled,
 		"Status":   "disabled",
-		"Support":  p.Support,
-		"Note":     p.Note,
-		"EnvVar":   p.EnvVar,
 	}
 	if !p.Enabled {
 		return row

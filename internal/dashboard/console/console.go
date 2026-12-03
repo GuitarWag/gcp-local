@@ -293,10 +293,7 @@ func New(store state.Store, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("static fs: %w", err)
 	}
-	pages, err := buildPages(opts)
-	if err != nil {
-		return nil, err
-	}
+	pages := buildPages(opts)
 	s := &Service{
 		store:   store,
 		opts:    opts,
