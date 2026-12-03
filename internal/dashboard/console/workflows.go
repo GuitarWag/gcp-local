@@ -115,7 +115,7 @@ window.__page = function () {
       return;
     }
     el.innerHTML = '';
-    el.appendChild(gcp.time(value));
+    el.appendChild(gcp.time(value, { relative: true }));
   }
   function clearDetail() {
     panelHead.innerHTML = '';

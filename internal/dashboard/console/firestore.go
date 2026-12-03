@@ -93,7 +93,7 @@ window.__page = function () {
   function metaSpan(label, value) {
     var span = gcp.el('span');
     span.appendChild(gcp.el('b', { text: label }));
-    span.appendChild(gcp.time(value));
+    span.appendChild(gcp.time(value, { relative: true }));
     return span;
   }
   function renderDocDetail(data) {
