@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -175,9 +176,66 @@ window.__page = function () {
 };
 `
 
-func (s *Service) pageStorage(w http.ResponseWriter, _ *http.Request) {
+const storageDescription = "Cloud Storage is a fully managed object store that stores and serves unstructured data as objects in buckets."
+const storageDivergences = "JSON + XML APIs (GET/PUT/DELETE); multipart and chunked resumable uploads with status query + 308 Resume Incomplete"
+const storageDocsURL = "https://cloud.google.com/storage/docs"
+
+type storagePanelSurface struct {
+	Name        string
+	Served      []string
+	Unsupported []string
+}
+
+type storagePanelView struct {
+	Title       string
+	Description string
+	EnvVar      string
+	Caveat      string
+	Divergences template.HTML
+	DocsURL     string
+	StorageKey  string
+	Note        string
+	Surfaces    []storagePanelSurface
+}
+
+type storagePanelDoc struct {
+	Caveat string `json:"caveat"`
+	Rest   struct {
+		Served      []string `json:"served"`
+		Unsupported []string `json:"unsupported"`
+	} `json:"rest"`
+}
+
+func buildStoragePanel(host string) storagePanelView {
+	p := storagePanelView{
+		Title:       "About this service",
+		Description: storageDescription,
+		EnvVar:      "export STORAGE_EMULATOR_HOST=" + host,
+		Divergences: template.HTML(storageDivergences),
+		DocsURL:     storageDocsURL,
+		StorageKey:  "gcp-local:panel:storage",
+	}
+	data, err := storagePanelData()
+	if err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be read."
+		return p
+	}
+	var doc storagePanelDoc
+	if err := json.Unmarshal(data, &doc); err != nil {
+		p.Note = "Method lists unavailable — the embedded panel data could not be parsed."
+		return p
+	}
+	p.Caveat = doc.Caveat
+	p.Surfaces = []storagePanelSurface{
+		{Name: "REST v1", Served: doc.Rest.Served, Unsupported: doc.Rest.Unsupported},
+	}
+	return p
+}
+
+func (s *Service) pageStorage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "storage.html", "Cloud Storage", "storage", map[string]any{
 		"PageScript": template.JS(storagePageJS),
+		"Panel":      buildStoragePanel(r.Host),
 	})
 }
 

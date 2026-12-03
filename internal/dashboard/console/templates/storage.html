@@ -1,4 +1,42 @@
 {{define "content"}}
+<section class="panel" data-panel data-storage-key="{{.Panel.StorageKey}}">
+  <button class="panel-title" type="button" aria-expanded="false">
+    <span class="panel-heading">{{.Panel.Title}}</span>
+    <span class="glyph material-symbols-outlined panel-toggle">expand_more</span>
+  </button>
+  <div class="panel-body" hidden>
+    <div class="panel-card">
+      <p class="panel-description">{{.Panel.Description}}</p>
+      <div class="env-block"><code>{{.Panel.EnvVar}}</code></div>
+      {{if .Panel.Note}}
+      <p class="panel-note">{{.Panel.Note}}</p>
+      {{else}}
+      {{range .Panel.Surfaces}}
+      <div class="panel-surface">
+        <h4>{{.Name}}</h4>
+        <div class="panel-lists">
+          <div class="panel-list">
+            <h5>Supported <span class="muted">({{len .Served}})</span></h5>
+            <ul>
+              {{range .Served}}<li>{{.}}</li>{{end}}
+            </ul>
+          </div>
+          <div class="panel-list">
+            <h5>Not supported <span class="muted">({{len .Unsupported}})</span></h5>
+            <ul>
+              {{range .Unsupported}}<li>{{.}}</li>{{end}}
+            </ul>
+          </div>
+        </div>
+      </div>
+      {{end}}
+      <p class="panel-caveat">{{.Panel.Caveat}}</p>
+      <p class="panel-divergences"><strong>Divergences:</strong> {{.Panel.Divergences}}</p>
+      {{end}}
+      <p class="panel-docs"><a href="{{.Panel.DocsURL}}" target="_blank" rel="noopener">Cloud Storage documentation <span class="glyph material-symbols-outlined">open_in_new</span></a></p>
+    </div>
+  </div>
+</section>
 <div class="split">
   <div class="col">
     <h3>Buckets</h3>

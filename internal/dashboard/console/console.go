@@ -35,6 +35,18 @@ func pubSubPanelData() ([]byte, error) {
 	return pubsubPanelJSON, nil
 }
 
+//go:embed data/storage.json
+var storagePanelJSON []byte
+
+// storagePanelData returns the generated Storage panel data. The embed file
+// is committed, so an empty slice means the build was produced without it.
+func storagePanelData() ([]byte, error) {
+	if len(storagePanelJSON) == 0 {
+		return nil, fmt.Errorf("embed data/storage.json is empty")
+	}
+	return storagePanelJSON, nil
+}
+
 const iamcredentialsPageID = "iamcredentials"
 
 // iconToken is the material-symbols ligature for the IAM Credentials
