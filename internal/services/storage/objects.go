@@ -41,6 +41,25 @@ func (s *Service) handleObjects(w http.ResponseWriter, r *http.Request, bucket s
 	s.writeJSON(w, http.StatusOK, out)
 }
 
+// objectVerbs holds the sub-resource segments real GCS routes under
+// /b/{bucket}/o/{object}/...; none are implemented here.
+var objectVerbs = map[string]bool{
+	"acl": true, "iam": true, "compose": true, "copyTo": true,
+	"rewriteTo": true, "moveTo": true, "restore": true,
+	"viewFullContext": true,
+}
+
+// isObjectSubResource reports whether the path after /o/ targets a
+// sub-resource instead of an object name, using real GCS segment
+// semantics: the verb is the second segment.
+func isObjectSubResource(object, method string) bool {
+	if method == http.MethodPost && object == "bulkRestore" {
+		return true
+	}
+	segs := strings.Split(object, "/")
+	return len(segs) >= 2 && objectVerbs[segs[1]]
+}
+
 func (s *Service) handleObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
 	objName, err := url.PathUnescape(object)
 	if err != nil {
@@ -146,7 +165,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/upload/storage/v1/b/")
 	bucket, suffix := splitFirst(rest)
 	if !strings.HasPrefix(suffix, "o") {
-		s.writeErr(w, http.StatusNotFound, "not found")
+		http.NotFound(w, r)
 		return
 	}
 	if _, err := s.store.Get(nsBuckets, bucket); err != nil {
@@ -185,7 +204,7 @@ func (s *Service) handleDownload(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/download/storage/v1/b/")
 	bucket, suffix := splitFirst(rest)
 	if !strings.HasPrefix(suffix, "o/") {
-		s.writeErr(w, http.StatusNotFound, "not found")
+		http.NotFound(w, r)
 		return
 	}
 	objName, err := url.PathUnescape(strings.TrimPrefix(suffix, "o/"))

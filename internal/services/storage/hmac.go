@@ -225,7 +225,7 @@ func parseHmacListQuery(q url.Values) (*hmacListQuery, string) {
 func (s *Service) handleStorageProjects(w http.ResponseWriter, r *http.Request) {
 	project, rest := splitFirst(strings.TrimPrefix(r.URL.Path, "/storage/v1/projects/"))
 	if project == "" {
-		s.writeErr(w, http.StatusNotFound, "not found")
+		http.NotFound(w, r)
 		return
 	}
 	switch {
@@ -241,7 +241,7 @@ func (s *Service) handleStorageProjects(w http.ResponseWriter, r *http.Request) 
 	case strings.HasPrefix(rest, "hmacKeys/"):
 		accessID := strings.TrimPrefix(rest, "hmacKeys/")
 		if accessID == "" || strings.Contains(accessID, "/") {
-			s.writeErr(w, http.StatusNotFound, "not found")
+			http.NotFound(w, r)
 			return
 		}
 		switch r.Method {
@@ -261,7 +261,7 @@ func (s *Service) handleStorageProjects(w http.ResponseWriter, r *http.Request) 
 		}
 		s.handleServiceAccount(w, project)
 	default:
-		s.writeErr(w, http.StatusNotFound, "not found")
+		http.NotFound(w, r)
 	}
 }
 
