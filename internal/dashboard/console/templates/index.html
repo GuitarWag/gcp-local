@@ -24,11 +24,12 @@
 
 <h3>Services <span class="count">{{.EnabledCount}} enabled</span></h3>
 <table class="compact">
-  <thead><tr><th style="width: 30%">Service</th><th style="width: 14%">Status</th><th>Endpoint</th></tr></thead>
+  <thead><tr><th style="width: 30%">Service</th><th style="width: 14%">Status</th><th>Count</th><th>Endpoint</th></tr></thead>
   <tbody>
     {{range .Summary}}
+    {{if .Enabled}}
     <tr>
-      <td>{{if .Enabled}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>
+      <td><a href="{{.Href}}">{{.Label}}</a></td>
       <td>
         {{if eq .Status "ready"}}<span class="pill ok">Ready</span>
         {{else if eq .Status "starting"}}<span class="pill starting">Starting</span>
@@ -37,11 +38,40 @@
         {{else}}<span class="pill muted">{{.Status}}</span>
         {{end}}
       </td>
+      <td class="count">{{if .Unit}}{{.Count}} {{.Unit}}{{else}}—{{end}}</td>
+      <td class="muted">{{.Endpoint}}</td>
+    </tr>
+    {{else}}
+    <tr>
+      <td>{{.Label}}</td>
+      <td>
+        {{if eq .Status "ready"}}<span class="pill ok">Ready</span>
+        {{else if eq .Status "starting"}}<span class="pill starting">Starting</span>
+        {{else if eq .Status "error"}}<span class="pill error">Error</span>
+        {{else if eq .Status "disabled"}}<span class="pill muted">Disabled</span>
+        {{else}}<span class="pill muted">{{.Status}}</span>
+        {{end}}
+      </td>
+      <td class="count"></td>
       <td class="muted">{{.Endpoint}}</td>
     </tr>
     {{end}}
+    {{end}}
   </tbody>
 </table>
+
+<div class="card connect-panel">
+  <div class="connect-head">
+    <div>
+      <div class="label">Connect your app</div>
+      <div class="sub">Export these, then point an SDK at the same port.</div>
+    </div>
+    <button id="copy-env" class="connect-copy" type="button">Copy</button>
+  </div>
+  <pre class="connect-lines mono" id="connect-lines">{{range .Connect.Lines}}{{.}}
+{{end}}</pre>
+  <div class="connect-note sub">The fake credentials file is at <code>{{.Connect.CredsPath}}</code> — gcp-local writes it at startup.</div>
+</div>
 
 <div class="hint-block">
   Pick a service from the sidebar to drill into resources. Pages poll for fresh state every 1–3s.

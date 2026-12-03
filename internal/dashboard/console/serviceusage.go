@@ -11,9 +11,15 @@ const serviceusagePageID = "serviceusage"
 const serviceusagePageJS = `
 window.__page = function () {
   var tEl = document.getElementById('services');
-  var emptyEl = document.getElementById('empty-note');
   var errorEl = document.getElementById('error-note');
+  var servicesURL = '/console/api/serviceusage/services';
 
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function pillClass(state) {
     return state === 'ENABLED' ? 'ok' : 'muted';
   }
@@ -59,13 +65,19 @@ window.__page = function () {
     return tr;
   }
   function load() {
-    return gcp.getJSON('/console/api/serviceusage/services').then(function (data) {
+    if (!showingItems(tEl)) gcp.listLoading(tEl);
+    return gcp.getJSON(servicesURL).then(function (data) {
       var services = data.services || [];
-      emptyEl.hidden = services.length > 0;
+      if (services.length === 0) {
+        gcp.listEmpty(tEl, 'No services yet.', '<code>gcloud services enable &lt;service&gt;</code>');
+        return;
+      }
       tEl.innerHTML = '';
       services.forEach(function (s) {
         tEl.appendChild(rowEl(s));
       });
+    }).catch(function (e) {
+      gcp.listError(tEl, servicesURL, e.message);
     });
   }
   gcp.poll(load, 3000);

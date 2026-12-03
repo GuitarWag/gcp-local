@@ -3053,7 +3053,10 @@ func TestConsoleServiceUsageAPI(t *testing.T) {
 			t.Errorf("overview body missing the sidebar entry: %s", body)
 		}
 		if !strings.Contains(string(body), `<a href="/console/serviceusage">Service Usage</a>`) {
-			t.Errorf("overview body missing the overview row: %s", body)
+			t.Errorf("overview body missing the overview row link: %s", body)
+		}
+		if !strings.Contains(string(body), `>Service Usage</a>`) {
+			t.Errorf("overview body missing the overview row label: %s", body)
 		}
 	})
 
@@ -3241,6 +3244,18 @@ func TestConsoleOverviewDisabledRows(t *testing.T) {
 	}
 	if !strings.Contains(html, `href="/console/storage"`) {
 		t.Error("enabled service /console/storage missing link")
+	}
+
+	// Disabled rows carry no count cell content and no links.
+	rows := consoleRows(t, html)
+	for _, label := range []string{"Gemini", "Memorystore"} {
+		row := rowForLabel(t, rows, label)
+		if c := countCell(row); c != "" {
+			t.Errorf("%s row carries a count: %s", label, row)
+		}
+		if strings.Contains(row, "<a ") {
+			t.Errorf("%s row contains a link: %s", label, row)
+		}
 	}
 
 	resp2, err := http.Get(em.URL("/console/gemini"))
@@ -4178,6 +4193,136 @@ func TestConsoleStorageSharedListRows(t *testing.T) {
 	}
 }
 
+// TestConsoleListStatesInBody asserts that every console page with list
+// containers renders the shared list-state shell as server-side markup:
+// each container carries an empty state with its sentence and a <code>
+// hint element, and the shared "list-state" class is present. Selection-gated
+// containers keep their pre-selection sentence in the static markup.
+func TestConsoleListStatesInBody(t *testing.T) {
+	em := testutil.Start(t)
+
+	type page struct {
+		path      string
+		sentences []string
+	}
+	pages := []page{
+		{"/console/pubsub", []string{
+			"No topics yet.",
+			"No subscriptions yet.",
+			"Select a subscription to see its messages.",
+		}},
+		{"/console/storage", []string{
+			"No buckets yet.",
+			"Select a bucket to see its objects.",
+		}},
+		{"/console/spanner", []string{
+			"No databases yet.",
+			"Select a database to see its tables.",
+			"Select a database to see recorded DDL.",
+			"No sessions yet.",
+		}},
+		{"/console/bigquery", []string{
+			"No datasets yet.",
+			"Select a dataset to see its tables.",
+		}},
+		{"/console/bigtable", []string{
+			"No tables yet.",
+			"Select a table to see its families.",
+			"Select a table to see its rows.",
+		}},
+		{"/console/cloudbuild", []string{
+			"No builds yet.",
+		}},
+		{"/console/cloudrun", []string{
+			"No services yet.",
+		}},
+		{"/console/functions", []string{
+			"No functions yet.",
+		}},
+		{"/console/cloudsql", []string{
+			"No instances yet.",
+			"Select an instance to see its databases.",
+			"Select an instance to see its backup runs.",
+		}},
+		{"/console/firestore", []string{
+			"No collections yet.",
+			"Select a collection to see its documents.",
+		}},
+		{"/console/iamadmin", []string{
+			"No service accounts yet.",
+			"Select a service account to see its keys.",
+		}},
+		{"/console/kms", []string{
+			"No key rings yet.",
+			"Select a key ring to see its keys.",
+			"Select a key to see its versions.",
+		}},
+		{"/console/logging", []string{
+			"No logs yet.",
+		}},
+		{"/console/metadata", []string{
+			"No signing keys yet.",
+		}},
+		{"/console/monitoring", []string{
+			"No time series yet.",
+		}},
+		{"/console/scheduler", []string{
+			"No jobs yet.",
+		}},
+		{"/console/secrets", []string{
+			"No secrets yet.",
+			"Select a secret to see its versions.",
+		}},
+		{"/console/serviceusage", []string{
+			"No services yet.",
+		}},
+		{"/console/tasks", []string{
+			"No queues yet.",
+			"Select a queue to see its tasks.",
+		}},
+		{"/console/workflows", []string{
+			"No workflows yet.",
+			"Select a workflow to see its labels.",
+			"Select a workflow to see its executions.",
+		}},
+	}
+	for _, p := range pages {
+		p := p
+		t.Run(p.path, func(t *testing.T) {
+			resp, err := http.Get(em.URL(p.path))
+			if err != nil {
+				t.Fatalf("get %s: %v", p.path, err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			text := string(body)
+			if !strings.Contains(text, "list-state") {
+				t.Errorf("%s: body missing shared list-state shell class", p.path)
+			}
+			for _, sentence := range p.sentences {
+				idx := strings.Index(text, sentence)
+				if idx < 0 {
+					t.Errorf("%s: body missing sentence %q", p.path, sentence)
+					continue
+				}
+				end := idx + 400
+				if end > len(text) {
+					end = len(text)
+				}
+				if !strings.Contains(text[idx:end], "<code>") {
+					t.Errorf("%s: no <code> hint element after sentence %q", p.path, sentence)
+				}
+			}
+		})
+	}
+}
+
 // consoleExecutionsPoll polls the executions endpoint until the created
 // execution reaches a terminal state and returns the matched row.
 func consoleExecutionsPoll(t *testing.T, em *testutil.Emulator, fullName, exeID string) map[string]any {
@@ -4348,5 +4493,299 @@ func TestConsoleWorkflowsExecutionsErrors(t *testing.T) {
 	resp, body = doJSON(t, http.MethodPost, em.URL("/console/api/workflows/executions?name="+url.QueryEscape(unknown)), map[string]any{})
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST status = %d, want 405 body=%s", resp.StatusCode, body)
+	}
+}
+
+// TestConsoleConnect verifies the Connect panel on the Overview page:
+// one export line per enabled service (with the emulator's real port),
+// the project and credentials lines, the Copy control, and the note
+// that points at the fake credentials file path.
+func TestConsoleConnect(t *testing.T) {
+	em := testutil.Start(t)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	host := em.Host
+	if !strings.Contains(host, ":") {
+		t.Fatalf("emulator host %q missing port", host)
+	}
+	credsPath := ""
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("user home: %v", err)
+	}
+	credsPath = filepath.Join(home, ".gcp-local", "fake-creds.json")
+
+	want := []string{
+		"export STORAGE_EMULATOR_HOST=http://" + host,
+		"export PUBSUB_EMULATOR_HOST=" + host,
+		"export FIRESTORE_EMULATOR_HOST=" + host,
+		"export BIGTABLE_EMULATOR_HOST=" + host,
+		"export SPANNER_EMULATOR_HOST=" + host,
+		"export GOOGLE_CLOUD_PROJECT=local-project",
+		"export GOOGLE_APPLICATION_CREDENTIALS=" + credsPath,
+		`id="copy-env"`,
+		"The fake credentials file is at",
+		credsPath,
+	}
+	for _, s := range want {
+		if !strings.Contains(html, s) {
+			t.Errorf("/console body missing %q", s)
+		}
+	}
+	// 4443 can be a real free port
+	if !strings.HasSuffix(host, ":4443") && strings.Contains(html, ":4443") {
+		t.Errorf("/console body mentions port 4443, want the emulator's real port")
+	}
+}
+
+// TestConsoleConnectDisabledService starts the emulator with pubsub
+// disabled and verifies the Connect panel emits no PUBSUB line while
+// the other enabled lines remain, and the STORAGE line still carries
+// the real host.
+func TestConsoleConnectDisabledService(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	cfg := "services:\n  pubsub:\n    enabled: false\n"
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	em := testutil.StartArgs(t, "--config="+cfgPath)
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	html := string(body)
+
+	if strings.Contains(html, "PUBSUB_EMULATOR_HOST") {
+		t.Errorf("/console body contains PUBSUB_EMULATOR_HOST, want absent")
+	}
+	want := "export STORAGE_EMULATOR_HOST=http://" + em.Host
+	if !strings.Contains(html, want) {
+		t.Errorf("/console body missing %q", want)
+	}
+}
+
+// --- Overview counts acceptance tests (#719) --------------------------------
+
+// consoleRows splits the overview <tbody> into one chunk per row.
+func consoleRows(t *testing.T, html string) []string {
+	t.Helper()
+	start := strings.Index(html, "<tbody>")
+	end := strings.Index(html, "</tbody>")
+	if start < 0 || end < 0 {
+		t.Fatalf("overview table missing tbody: %s", html)
+	}
+	var rows []string
+	for _, r := range strings.Split(html[start:end], "<tr>") {
+		if strings.Contains(r, "</tr>") {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+// stripTags removes tags from a row chunk so the visible text can be
+// compared without coupling to the exact anchor markup.
+func stripTags(row string) string {
+	return regexp.MustCompile(`<[^>]+>`).ReplaceAllString(row, " ")
+}
+
+// rowForLabel returns the rendered row whose visible text carries label.
+func rowForLabel(t *testing.T, rows []string, label string) string {
+	t.Helper()
+	for _, row := range rows {
+		if strings.Contains(stripTags(row), label) {
+			return row
+		}
+	}
+	t.Fatalf("row with label %q not found", label)
+	return ""
+}
+
+// countCell returns the trimmed text of the row's count cell, or "" when
+// the row carries no count cell or carries an empty one.
+func countCell(row string) string {
+	start := strings.Index(row, `<td class="count"`)
+	if start < 0 {
+		return ""
+	}
+	rest := row[start:]
+	end := strings.Index(rest, "</td>")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(stripTags(rest[:end]))
+}
+
+// TestConsoleOverviewCountsRender verifies the /console overview page
+// renders the pinned contract: column order, count cells with count +
+// unit (or em dash), per-label links on enabled rows, and disabled rows
+// without links or counts. No support pill or env line is rendered.
+func TestConsoleOverviewCountsRender(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type = %q", ct)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	page := string(body)
+
+	if strings.Contains(page, "support-") {
+		t.Errorf("page contains a support pill: %s", page)
+	}
+	if strings.Contains(page, `<code class="env">`) {
+		t.Errorf("page contains an env line: %s", page)
+	}
+
+	// Column order: Service, Status, Count, Endpoint.
+	tableStart := strings.Index(page, "<table")
+	if tableStart < 0 {
+		t.Fatal("overview contains no table")
+	}
+	headEnd := strings.Index(page[tableStart:], "</thead>")
+	if headEnd < 0 {
+		t.Fatal("overview table missing </thead>")
+	}
+	thead := page[tableStart : tableStart+headEnd]
+	pos := 0
+	for _, h := range []string{"Service", "Status", "Count", "Endpoint"} {
+		i := strings.Index(thead[pos:], h)
+		if i < 0 {
+			t.Errorf("thead missing %q in column order: %s", h, thead)
+			break
+		}
+		pos += i + len(h)
+	}
+
+	rows := consoleRows(t, page)
+	if len(rows) == 0 {
+		t.Fatal("overview rendered no rows")
+	}
+
+	for _, row := range rows {
+		if strings.Contains(row, "<a ") {
+			// Enabled row: label is a per-label link; status pill has no anchor.
+			if !strings.Contains(row, `href="/console/`) {
+				t.Errorf("enabled row missing /console link: %s", row)
+			}
+			if c := countCell(row); c == "" {
+				t.Errorf("enabled row missing count cell: %s", row)
+			}
+			continue
+		}
+		if !strings.Contains(row, ">Disabled<") {
+			t.Errorf("disabled row missing Disabled pill: %s", row)
+		}
+		if c := countCell(row); c != "" {
+			t.Errorf("disabled row carries a count: %s", row)
+		}
+	}
+}
+
+// TestConsoleOverviewCountsAcceptance creates two topics through the Go
+// Pub/Sub client and verifies the /console overview row shows the count.
+func TestConsoleOverviewCountsAcceptance(t *testing.T) {
+	em := testutil.Start(t)
+	client := newPubSubClient(t, em)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := client.CreateTopic(ctx, "console-count-topic-1"); err != nil {
+		t.Fatalf("create topic 1: %v", err)
+	}
+	if _, err := client.CreateTopic(ctx, "console-count-topic-2"); err != nil {
+		t.Fatalf("create topic 2: %v", err)
+	}
+
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	rows := consoleRows(t, string(body))
+	pubSub := rowForLabel(t, rows, "Pub/Sub")
+	if c := countCell(pubSub); c != "2 topics" {
+		t.Errorf("Pub/Sub count = %q, want \"2 topics\": %s", c, pubSub)
+	}
+}
+
+// TestConsoleOverviewDisabledRowsAcceptance verifies the default config
+// renders Gemini and Memorystore as disabled rows with no count and no
+// links, and that a direct disabled page returns 404.
+func TestConsoleOverviewDisabledRowsAcceptance(t *testing.T) {
+	em := testutil.Start(t)
+	resp, err := http.Get(em.URL("/console"))
+	if err != nil {
+		t.Fatalf("get /console: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/console status = %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /console body: %v", err)
+	}
+	rows := consoleRows(t, string(body))
+
+	for _, label := range []string{"Gemini", "Memorystore"} {
+		row := rowForLabel(t, rows, label)
+		if !strings.Contains(row, ">Disabled<") {
+			t.Errorf("%s row missing Disabled pill: %s", label, row)
+		}
+		if c := countCell(row); c != "" {
+			t.Errorf("%s row carries a count: %s", label, row)
+		}
+		if strings.Contains(row, "<a ") {
+			t.Errorf("%s row contains a link: %s", label, row)
+		}
+	}
+
+	resp2, err := http.Get(em.URL("/console/gemini"))
+	if err != nil {
+		t.Fatalf("get /console/gemini: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("/console/gemini status = %d, want 404", resp2.StatusCode)
 	}
 }

@@ -8,6 +8,24 @@ Until 1.0.0, breaking changes may land in minor releases.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-03
+
+### Added
+
+The Overview page (/console) now has a Connect panel with the export lines for every enabled service (the same lines `gcp-local env` prints, with the real port), a Copy button, and a note with the fake credentials path.
+
+## [0.56.0] - 2026-12-03
+
+### Added
+
+- **Overview table shows per-service counts.** The Overview page's service table now shows, per service, the count of its main resources in a Count column, read from the same state the service page reads, with an em dash where a service exposes no count or the adapter fails. Closes #668.
+
+## [0.55.0] - 2026-12-03
+
+### Added
+
+- **Console shared list states.** Every console list and table now shows a shared empty state: a short sentence plus a hint naming the gcloud/bq/redis command or the API to create the first resource, a loading state on the first fetch, and an inline error state when a list request fails. Selection-gated containers keep their pre-selection hint visible until you pick a parent resource.
+
 ## [0.54.0] - 2026-12-03
 
 ### Added
@@ -1487,7 +1505,10 @@ First public release.
   (functionally equivalent for emulator use).
 - Default state backend is `memory`, not `boltdb`.
 
-[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/GuitarWag/gcp-local/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.57.0
+[0.56.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.56.0
+[0.55.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.55.0
 [0.54.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.54.0
 [0.53.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.53.0
 [0.52.0]: https://github.com/GuitarWag/gcp-local/releases/tag/v0.52.0

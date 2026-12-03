@@ -19,25 +19,32 @@
 <div class="split" style="margin-top: 16px;">
   <div class="col">
     <h3>Databases</h3>
-    <div id="empty-note" class="hint-block">No databases yet.</div>
-    <ul id="databases" class="kv"></ul>
+    <ul id="databases" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">No databases yet.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases create &lt;database&gt; --instance &lt;instance&gt;</code></p></li>
+    </ul>
   </div>
   <div class="col">
     <h3 id="detail-title">Database</h3>
     <h3>Tables</h3>
     <table class="compact">
       <thead><tr><th>Table</th><th>Rows</th></tr></thead>
-      <tbody id="tables"></tbody>
+      <tbody id="tables">
+        <tr class="list-state" data-list-state="empty"><td colspan="2"><p class="list-state-sentence">Select a database to see its tables.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></td></tr>
+      </tbody>
     </table>
     <h3>Recorded DDL</h3>
-    <ul id="ddl" class="kv"></ul>
+    <ul id="ddl" class="kv">
+      <li class="list-state" data-list-state="empty"><p class="list-state-sentence">Select a database to see recorded DDL.</p><p class="list-state-hint">Create one with <code>gcloud spanner databases ddl update &lt;database&gt; --instance &lt;instance&gt; --ddl='CREATE TABLE …'</code></p></li>
+    </ul>
   </div>
 </div>
 <div style="margin-top: 16px;">
   <h3>Sessions</h3>
   <table class="compact">
     <thead><tr><th>Name</th><th>Database</th><th>Multiplexed</th><th>Created</th><th>Last used</th></tr></thead>
-    <tbody id="sessions"></tbody>
+    <tbody id="sessions">
+      <tr class="list-state" data-list-state="empty"><td colspan="5"><p class="list-state-sentence">No sessions yet.</p><p class="list-state-hint">Open one with the <code>Cloud Spanner</code> SDK.</p></td></tr>
+    </tbody>
   </table>
 </div>
 {{end}}

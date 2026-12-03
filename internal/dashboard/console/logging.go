@@ -14,7 +14,7 @@ window.__page = function () {
   var pauseEl = document.getElementById('pause');
   var paused = false;
   var hovered = false;
-  var seen = new Set();
+  var lastNewest = '';
 
   tail.addEventListener('mouseenter', function () { hovered = true; });
   tail.addEventListener('mouseleave', function () { hovered = false; });
@@ -23,31 +23,45 @@ window.__page = function () {
     pauseEl.textContent = paused ? 'Resume' : 'Pause';
   });
 
+  function hasItems() {
+    for (var i = 0; i < tail.children.length; i++) {
+      if (!tail.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function fetchEntries() {
     if (paused || hovered) { statusEl.textContent = paused ? 'paused' : 'hover paused'; return; }
     var url = '/console/api/logging/entries?limit=200';
     var f = filterEl.value.trim();
     if (f) url += '&filter=' + encodeURIComponent(f);
+    if (!hasItems()) gcp.listLoading(tail);
     return gcp.getJSON(url).then(function (data) {
       var entries = data.entries || [];
-      var added = 0;
+      if (!entries.length) {
+        lastNewest = '';
+        statusEl.textContent = '0 loaded · 0 shown';
+        gcp.listEmpty(tail, 'No logs yet.', '<code>gcloud logging write &lt;log&gt; "&lt;payload&gt;"</code>');
+        return;
+      }
+      var newest = String((entries[0] && entries[0].timestamp) || '');
+      var fresh = newest !== lastNewest;
+      lastNewest = newest;
+      tail.innerHTML = '';
       for (var i = 0; i < entries.length; i++) {
         var e = entries[i];
-        var key = e.insertId || (e.timestamp + '|' + i);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        var row = gcp.el('div', { class: 'log-row s-' + (e.severity || 'DEFAULT') }, [
+        tail.appendChild(gcp.el('div', { class: 'log-row s-' + (e.severity || 'DEFAULT') }, [
           gcp.el('span', { class: 'ts', text: e.timestamp || '' }),
           gcp.el('span', { class: 'sev', text: e.severity || 'DEFAULT' }),
           gcp.el('span', { class: 'msg', text: e.message || '' }),
-        ]);
-        tail.appendChild(row);
-        added++;
+        ]));
       }
-      while (tail.children.length > 500) tail.removeChild(tail.firstChild);
-      if (added > 0 && !hovered) tail.scrollTop = tail.scrollHeight;
+      if (fresh && !hovered) tail.scrollTop = tail.scrollHeight;
       statusEl.textContent = entries.length + ' loaded · ' + tail.children.length + ' shown';
-    }).catch(function (e) { statusEl.textContent = 'error: ' + e.message; });
+    }).catch(function (e) {
+      statusEl.textContent = 'error: ' + e.message;
+      gcp.listError(tail, url, e.message);
+    });
   }
 
   gcp.poll(fetchEntries, 1000);

@@ -31,6 +31,13 @@ window.__page = function () {
   var objectsCount = document.getElementById('objects-count');
   var state = { bucket: '', object: '' };
 
+  function showsRows(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
+
   function setActive(ul, name) {
     Array.prototype.forEach.call(ul.children, function (li) {
       li.classList.toggle('active', li.dataset.name === name);
@@ -66,10 +73,16 @@ window.__page = function () {
   }
 
   function loadBuckets() {
-    return gcp.getJSON('/console/api/storage/buckets').then(function (data) {
-      bucketsEl.innerHTML = '';
+    var url = '/console/api/storage/buckets';
+    if (!showsRows(bucketsEl)) gcp.listLoading(bucketsEl);
+    return gcp.getJSON(url).then(function (data) {
       var buckets = data.buckets || [];
+      bucketsEl.innerHTML = '';
       bucketsCount.textContent = countText(buckets.length, 'bucket', 'buckets');
+      if (buckets.length === 0) {
+        gcp.listEmpty(bucketsEl, 'No buckets yet.', '<code>gcloud storage buckets create gs://&lt;bucket&gt;</code>');
+        return;
+      }
       buckets.forEach(function (b) {
         var meta = [b.class, b.location, relTime(b.updated)].filter(function (v) { return v; }).join(' · ');
         var li = gcp.listRow(b.name, meta, {
@@ -84,6 +97,7 @@ window.__page = function () {
           deleteBtn.disabled = true;
           setActive(bucketsEl, b.name);
           setFullName(fullResourceName());
+          gcp.listLoading(objectsEl);
           loadObjects();
           previewBody.textContent = 'Select an object to preview.';
           previewMeta.innerHTML = '';
@@ -91,6 +105,8 @@ window.__page = function () {
         });
         bucketsEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(bucketsEl, url, e.message);
     });
   }
 
@@ -100,11 +116,17 @@ window.__page = function () {
       objectsCount.textContent = '0 objects';
       return;
     }
-    return gcp.getJSON('/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket)).then(function (data) {
+    var url = '/console/api/storage/objects?bucket=' + encodeURIComponent(state.bucket);
+    if (!showsRows(objectsEl)) gcp.listLoading(objectsEl);
+    return gcp.getJSON(url).then(function (data) {
       objectsEl.innerHTML = '';
-      var objs = data.objects || [];
-      objectsCount.textContent = countText(objs.length, 'object', 'objects');
-      objs.forEach(function (o) {
+      var objects = data.objects || [];
+      objectsCount.textContent = countText(objects.length, 'object', 'objects');
+      if (objects.length === 0) {
+        gcp.listEmpty(objectsEl, 'No objects in this bucket yet.', '<code>gcloud storage cp &lt;file&gt; gs://&lt;bucket&gt;/&lt;object&gt;</code>');
+        return;
+      }
+      objects.forEach(function (o) {
         var meta = [o.size, o.contentType, relTime(o.updated)].filter(function (v) { return v; }).join(' · ');
         var li = gcp.listRow(o.name, meta, {
           full: 'gs://' + state.bucket + '/' + o.name,
@@ -121,6 +143,8 @@ window.__page = function () {
         });
         objectsEl.appendChild(li);
       });
+    }).catch(function (e) {
+      gcp.listError(objectsEl, url, e.message);
     });
   }
 

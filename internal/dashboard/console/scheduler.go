@@ -9,6 +9,13 @@ import (
 const schedulerPageJS = `
 window.__page = function () {
   var jEl = document.getElementById('jobs');
+  var jobsURL = '/console/api/scheduler/jobs';
+  function showingItems(el) {
+    for (var i = 0; i < el.children.length; i++) {
+      if (!el.children[i].classList.contains('list-state')) return true;
+    }
+    return false;
+  }
   function runNow(j, cell) {
     cell.textContent = 'firing…';
     fetch('/console/api/scheduler/run?name=' + encodeURIComponent(j.name), { method: 'POST' })
@@ -28,9 +35,15 @@ window.__page = function () {
       });
   }
   function load() {
-    return gcp.getJSON('/console/api/scheduler/jobs').then(function (data) {
+    if (!showingItems(jEl)) gcp.listLoading(jEl);
+    return gcp.getJSON(jobsURL).then(function (data) {
+      var jobs = data.jobs || [];
+      if (jobs.length === 0) {
+        gcp.listEmpty(jEl, 'No jobs yet.', "<code>gcloud scheduler jobs create http &lt;job&gt; --schedule '&lt;cron&gt;' --uri &lt;url&gt;</code>");
+        return;
+      }
       jEl.innerHTML = '';
-      (data.jobs || []).forEach(function (j) {
+      jobs.forEach(function (j) {
         var cell = gcp.el('td', { text: '' });
         var btnProps = { text: 'Run now', onclick: function () { runNow(j, cell); } };
         if (!j.uri) btnProps.disabled = 'disabled';
@@ -45,6 +58,8 @@ window.__page = function () {
         ]);
         jEl.appendChild(tr);
       });
+    }).catch(function (e) {
+      gcp.listError(jEl, jobsURL, e.message);
     });
   }
   gcp.poll(load, 3000);
