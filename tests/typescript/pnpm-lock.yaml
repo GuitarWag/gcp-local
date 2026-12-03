@@ -39,6 +39,9 @@ importers:
         specifier: ^144.0.0
         version: 144.0.0
     devDependencies:
+      '@google-cloud/run':
+        specifier: 4.2.0
+        version: 4.2.0
       '@types/node':
         specifier: ^20.11.0
         version: 20.19.43
@@ -215,6 +218,10 @@ packages:
   '@google-cloud/pubsub@4.11.0':
     resolution: {integrity: sha512-xWxJAlyUGd6OPp97u8maMcI3xVXuHjxfwh6Dr7P/P+6NK9o446slJobsbgsmK0xKY4nTK8m5uuJrhEKapfZSmQ==}
     engines: {node: '>=14.0.0'}
+
+  '@google-cloud/run@4.2.0':
+    resolution: {integrity: sha512-idLdoweHOA4la4/46Vw0d1DwyRqjseWQkzDqfF6DzX7Zf18bzTNhWdGGAVAk41gdL50DRhAmOOtn2+0tUQpSAA==}
+    engines: {node: '>=22'}
 
   '@google-cloud/spanner-api@0.4.0':
     resolution: {integrity: sha512-W4i/M9+rg/CqeH3fWd9mJfrA+QuYkyMZfJTDYVmQ/6B5lfQhvhK7DkOkz1/yp9+lh+wDJCL+S6J515R+ciNSaQ==}
@@ -1892,6 +1899,12 @@ snapshots:
       p-defer: 3.0.0
     transitivePeerDependencies:
       - encoding
+      - supports-color
+
+  '@google-cloud/run@4.2.0':
+    dependencies:
+      google-gax: 6.17.0
+    transitivePeerDependencies:
       - supports-color
 
   '@google-cloud/spanner-api@0.4.0':

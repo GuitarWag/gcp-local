@@ -7,6 +7,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@google-cloud/run": "4.2.0",
     "@types/node": "^20.11.0",
     "@types/pg": "8.20.0",
     "mysql2": "3.23.1",
