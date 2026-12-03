@@ -355,6 +355,37 @@ func TestBigQueryRoutinesIAM(t *testing.T) {
 	if fmt.Sprint(echo.Permissions) != fmt.Sprint(perms) {
 		t.Errorf("testIamPermissions echo = %#v", echo.Permissions)
 	}
+
+	// delete/recreate: the IAM policy must not carry over to the recreated routine
+	oneBinding := &bigquery.Policy{
+		Version: 1,
+		Bindings: []*bigquery.Binding{
+			{Role: "roles/viewer", Members: []string{"user:bob@example.com"}},
+		},
+	}
+	if _, err := client.Routines.SetIamPolicy(resource, &bigquery.SetIamPolicyRequest{
+		Policy: oneBinding,
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("setIamPolicy before delete: %v", err)
+	}
+	if err := client.Routines.Delete(project, dsName, routineID).Context(ctx).Do(); err != nil {
+		t.Fatalf("routines delete: %v", err)
+	}
+	if _, err := client.Routines.Insert(project, dsName, &bigquery.Routine{
+		RoutineReference: &bigquery.RoutineReference{DatasetId: dsName, RoutineId: routineID, ProjectId: project},
+		RoutineType:      "SCALAR_FUNCTION",
+		Language:         "SQL",
+		DefinitionBody:   "2",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("reinsert routine: %v", err)
+	}
+	recreated, err := client.Routines.GetIamPolicy(resource, &bigquery.GetIamPolicyRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("getIamPolicy after recreate: %v", err)
+	}
+	if len(recreated.Bindings) != 0 {
+		t.Errorf("recreated routine bindings = %#v, want empty", recreated.Bindings)
+	}
 }
 
 func TestBigQueryRoutinesRawRESTErrors(t *testing.T) {

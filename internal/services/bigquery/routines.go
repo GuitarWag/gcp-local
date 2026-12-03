@@ -176,6 +176,7 @@ func (s *Service) routineItem(w http.ResponseWriter, r *http.Request, project, d
 		s.writeJSON(w, http.StatusOK, rt)
 	case http.MethodDelete:
 		delete(s.routines[dsID], segment)
+		_ = s.iam.Delete("projects/" + project + "/datasets/" + dsID + "/routines/" + segment)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		s.writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
