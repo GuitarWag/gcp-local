@@ -27,6 +27,7 @@ internal/
     logging/
     monitoring/
     firestore/        gRPC, no Java
+    gemini/           Config-driven fixture replies (Gemini API)
     bigquery/         SQLite-backed
     bigtable/         gRPC data path on state.Store
     spanner/          gRPC data path, SQLite per database
@@ -226,9 +227,12 @@ To stop every factory loop, create the file `~/.factory/STOP`.
 
 ## What's not done
 
-See README.md "Divergences from the design spec". Short version: Bigtable and
-Spanner cover a subset (no ReadModifyWriteRow, no interleaved tables), Cloud Run / Functions (no container image support — only
-exec a local binary or proxy to a URL), Dataflow / Vertex AI / AlloyDB
+See README.md "Divergences from the design spec". Short version: Bigtable
+implements the data path including `ReadModifyWriteRow`; `PrepareQuery`,
+`ExecuteQuery` and change streams stay `UNIMPLEMENTED`. Spanner covers a
+subset (no partitioned queries, no interleaved tables, no secondary
+indexes). Cloud Run / Functions (no container image support — only exec a
+local binary or proxy to a URL), Dataflow / Vertex AI / AlloyDB
 (not started). BigQuery uses SQLite instead of DuckDB.
 
 ## Don't
