@@ -2,8 +2,11 @@ package gcplocaltest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,5 +151,74 @@ func TestStorageMissingObjectIs404(t *testing.T) {
 	}
 	if len(gerr.Errors) != 1 || gerr.Errors[0].Reason != "duplicate" {
 		t.Errorf("duplicate create: expected reason duplicate, got %+v", gerr.Errors)
+	}
+}
+
+// TestStorageUnimplementedRoutesReturnRouter404 asserts that routes with no
+// implementation answer the router's plain-text 404 (the marker the
+// apicoverage probe treats as unsupported), while implemented routes keep
+// the GCS JSON error shape for missing resources.
+func TestStorageUnimplementedRoutesReturnRouter404(t *testing.T) {
+	em := testutil.Start(t)
+	const bucket = "unimplemented-bucket"
+
+	if resp, body := doJSON(t, http.MethodPost, em.URL("/storage/v1/b"),
+		map[string]any{"name": bucket}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", resp.StatusCode, body)
+	}
+
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/acl"},
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/defaultObjectAcl"},
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/notificationConfigs"},
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/managedFolders"},
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/o/hello.txt/acl"},
+		{http.MethodPost, "/storage/v1/b/" + bucket + "/o/hello.txt/compose"},
+		{http.MethodPost, "/storage/v1/b/" + bucket + "/o/bulkRestore"},
+		{http.MethodGet, "/storage/v1/b/" + bucket + "/storageLayout"},
+		{http.MethodGet, "/storage/v1/projects/" + project + "/unknown-resource"},
+	}
+	for _, tc := range cases {
+		resp, body := doJSON(t, tc.method, em.URL(tc.path), nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s %s: status = %d, want 404 (body %s)", tc.method, tc.path, resp.StatusCode, body)
+			continue
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+			t.Errorf("%s %s: Content-Type = %q, want text/plain", tc.method, tc.path, ct)
+		}
+		if !strings.HasPrefix(string(body), "404 page not found") {
+			t.Errorf("%s %s: body = %q, want 404 page not found prefix", tc.method, tc.path, body)
+		}
+	}
+
+	// Regression guards: implemented routes keep the JSON error shape.
+	resp, body := doJSON(t, http.MethodGet, em.URL("/storage/v1/b/missing-bucket"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing bucket: status = %d, want 404", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), "bucket not found") {
+		t.Errorf("missing bucket: body = %s, want bucket not found", body)
+	}
+	resp, body = doJSON(t, http.MethodGet,
+		em.URL("/storage/v1/projects/"+project+"/hmacKeys/GOOG00000000000000000000000000000000"), nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing hmac key: status = %d, want 404", resp.StatusCode)
+	}
+	var errResp struct {
+		Error struct {
+			Errors []struct {
+				Reason string `json:"reason"`
+			} `json:"errors"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &errResp); err != nil {
+		t.Fatalf("missing hmac key: invalid JSON body %q: %v", body, err)
+	}
+	if len(errResp.Error.Errors) != 1 || errResp.Error.Errors[0].Reason != "notFound" {
+		t.Errorf("missing hmac key: errors = %+v, want one notFound item", errResp.Error.Errors)
 	}
 }

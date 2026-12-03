@@ -313,13 +313,17 @@ func (s *Service) handleBucketPath(w http.ResponseWriter, r *http.Request) {
 		s.handleObjects(w, r, bucket)
 	case strings.HasPrefix(suffix, "o/"):
 		object := strings.TrimPrefix(suffix, "o/")
+		if isObjectSubResource(object, r.Method) {
+			http.NotFound(w, r)
+			return
+		}
 		s.handleObject(w, r, bucket, object)
 	case suffix == "iam":
 		s.iam.HandleGCSPolicy(w, r, bucketResourceName(bucket))
 	case suffix == "iam/testPermissions":
 		s.iam.HandleGCSTestPermissions(w, r)
 	default:
-		s.writeErr(w, http.StatusNotFound, "not found")
+		http.NotFound(w, r)
 	}
 }
 
