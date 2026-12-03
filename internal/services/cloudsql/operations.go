@@ -21,6 +21,16 @@ const (
 	opTypeDeleteDatabase = "DELETE_DATABASE"
 	opTypeBackupVolume   = "BACKUP_VOLUME"
 	opTypeDeleteBackup   = "DELETE_BACKUP"
+	opTypeCreateUser     = "CREATE_USER"
+	opTypeUpdateUser     = "UPDATE_USER"
+	opTypeDeleteUser     = "DELETE_USER"
+	opTypeRestart        = "RESTART"
+	opTypeFailover       = "FAILOVER"
+	opTypePromoteReplica = "PROMOTE_REPLICA"
+	opTypeStartReplica   = "START_REPLICA"
+	opTypeStopReplica    = "STOP_REPLICA"
+	opTypeClone          = "CLONE"
+	opTypeUnspecified    = "SQL_OPERATION_TYPE_UNSPECIFIED"
 )
 
 // Operation is the sqladmin v1beta4 Operation resource. The emulator
