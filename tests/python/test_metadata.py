@@ -1,4 +1,5 @@
 import base64
+import importlib
 import json
 import os
 
@@ -52,17 +53,26 @@ def test_metadata_google_auth_metadata_client(emulator_url, monkeypatch):
     # against the emulator without bringing gcloud or ADC files into play.
     monkeypatch.setenv("GCE_METADATA_HOST", emulator_url.replace("http://", ""))
 
-    from google.auth.compute_engine import _metadata
+    import google.auth.compute_engine._metadata as _metadata
 
-    import google.auth.transport.requests as g_requests
+    # _metadata reads GCE_METADATA_HOST into a module global at import
+    # time. An earlier test in the session may have already imported the
+    # module, so reload it to pick up the override, and reload it again
+    # after the test to restore the default host.
+    importlib.reload(_metadata)
+    try:
+        import google.auth.transport.requests as g_requests
 
-    request = g_requests.Request()
-    # Skip _metadata.ping() — it probes 169.254.169.254 by default rather
-    # than GCE_METADATA_HOST, so without also overriding GCE_METADATA_IP it
-    # never reaches the emulator. get_project_id and get_service_account_*
-    # take the GCE_METADATA_HOST path that ADC actually uses for token
-    # fetches once it's decided it's on GCE.
-    project = _metadata.get_project_id(request)
-    assert project == "local-project"
-    info = _metadata.get_service_account_info(request)
-    assert info["email"].endswith("@local-project.iam.gserviceaccount.com")
+        request = g_requests.Request()
+        # Skip _metadata.ping() — it probes 169.254.169.254 by default rather
+        # than GCE_METADATA_HOST, so without also overriding GCE_METADATA_IP it
+        # never reaches the emulator. get_project_id and get_service_account_*
+        # take the GCE_METADATA_HOST path that ADC actually uses for token
+        # fetches once it's decided it's on GCE.
+        project = _metadata.get_project_id(request)
+        assert project == "local-project"
+        info = _metadata.get_service_account_info(request)
+        assert info["email"].endswith("@local-project.iam.gserviceaccount.com")
+    finally:
+        monkeypatch.delenv("GCE_METADATA_HOST", raising=False)
+        importlib.reload(_metadata)
